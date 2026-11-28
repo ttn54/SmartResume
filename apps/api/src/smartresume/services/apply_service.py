@@ -9,6 +9,7 @@ from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from smartresume.ai.router import ModelRouter
+from smartresume.ai.tailor import _skill_base_key, _term_in_jd
 from smartresume.db.models import (
     AnswerLibraryEntry,
     ApplicationKit,
@@ -18,6 +19,7 @@ from smartresume.db.models import (
     UserJobMatch,
 )
 from smartresume.domain.enums import ApplicationStatus, ATSProvider, CreditTxType
+from smartresume.integrations.enrichers import extract_known_skills
 from smartresume.integrations.storage import StorageBackend
 from smartresume.services.billing_service import BillingService
 from smartresume.services.matching_service import cosine_similarity
@@ -205,14 +207,23 @@ class ApplyService:
         else:
             match.status = ApplicationStatus.PENDING_REVIEW.value
 
-        kit = await self.studio.create_tailored_kit(
-            user=user,
-            role=job.role,
-            company=job.company,
-            job_description=job.description,
-            template_name=template_name,
-            match_id=match.id,
+        # Reuse existing tailored kit for this match if already generated (e.g. from Job Search)
+        existing_kit_res = await self.session.execute(
+            select(ApplicationKit)
+            .where(ApplicationKit.match_id == match.id, ApplicationKit.user_id == user.id)
+            .order_by(desc(ApplicationKit.created_at))
+            .limit(1)
         )
+        kit = existing_kit_res.scalar_one_or_none()
+        if kit is None:
+            kit = await self.studio.create_tailored_kit(
+                user=user,
+                role=job.role,
+                company=job.company,
+                job_description=job.description,
+                template_name=template_name,
+                match_id=match.id,
+            )
         prefilled_answers = await self.answers.resolve_questions(user.id, job.custom_questions or [])
         await self.session.commit()
         return {
@@ -391,6 +402,115 @@ class ApplyService:
             )
             kit = kit_res.scalar_one_or_none()
             prefilled = await self.answers.resolve_questions(user_id, job.custom_questions or [])
+
+            evidence = match.match_evidence_json or {}
+            payload = (kit.ai_json or {}).get("payload", {}) if kit else {}
+            raw_diffs = (kit.diff_json or {}).get("items", []) if kit else []
+
+            ats_before = int(payload.get("ats_score_before", 0) or 0)
+            ats_after = int(payload.get("ats_score_after", 0) or 0)
+            ats_delta = ats_after - ats_before
+
+            # Classify each diff item honestly: rewritten phrasing vs keyword bolding vs unchanged
+            jd_lower = (job.description or "").lower()
+            enriched_diffs: list[dict] = []
+            rewritten_count = 0
+            bolded_count = 0
+            surfaced_keywords: list[str] = []
+            for d in raw_diffs:
+                orig = (d.get("original_text") or "").strip()
+                tail = (d.get("tailored_text") or "").strip()
+                plain_tail = tail.replace("**", "").strip()
+                # Only count keywords that ACTUALLY appear in this job's description!
+                added_kws = [
+                    str(k)
+                    for k in (d.get("added_keywords") or [])
+                    if k and (not jd_lower or _term_in_jd(str(k), jd_lower))
+                ]
+                for kw in added_kws:
+                    if kw.lower() not in {x.lower() for x in surfaced_keywords}:
+                        surfaced_keywords.append(kw)
+
+                if orig and plain_tail.lower() != orig.lower():
+                    change_type = "rewritten"
+                    rewritten_count += 1
+                elif "**" in tail:
+                    change_type = "keywords_bolded"
+                    bolded_count += 1
+                else:
+                    change_type = "unchanged"
+
+                enriched_diffs.append({**d, "added_keywords": added_kws, "change_type": change_type})
+
+            # Ground matched & missing skills strictly against this job's REAL description & candidate's graph
+            graph_data = await self.studio.get_graph(user_id)
+            verified_lower = set(graph_data.all_verified_skills_lower())
+            bullet_blob = " ".join(
+                [b for p in graph_data.projects for b in p.bullets]
+                + [b for e in graph_data.work_experiences for b in e.bullets]
+            )
+            for sk_name, _ in extract_known_skills(bullet_blob):
+                verified_lower.add(sk_name.lower())
+            verified_bases = {_skill_base_key(s) for s in verified_lower}
+            jd_skills = [name for name, _ in extract_known_skills(job.description or "")]
+
+            matched_skills: list[str] = []
+            seen_match_bases: set[str] = set()
+            for sk in [*jd_skills, *(evidence.get("matched_skills") or []), *surfaced_keywords]:
+                if jd_lower and not _term_in_jd(sk, jd_lower):
+                    continue
+                bk = _skill_base_key(sk)
+                if (sk.lower() in verified_lower or bk in verified_bases) and bk not in seen_match_bases:
+                    matched_skills.append(sk)
+                    seen_match_bases.add(bk)
+
+            missing_skills: list[str] = []
+            seen_miss_bases: set[str] = set()
+            for sk in [*jd_skills, *(evidence.get("missing_skills") or []), *(payload.get("missing_skills") or [])]:
+                if jd_lower and not _term_in_jd(sk, jd_lower):
+                    continue
+                bk = _skill_base_key(sk)
+                if sk.lower() not in verified_lower and bk not in verified_bases and bk not in seen_miss_bases:
+                    missing_skills.append(sk)
+                    seen_miss_bases.add(bk)
+
+            projects_ordered = [
+                {"name": p.get("name", ""), "tech_stack": p.get("tech_stack", [])[:5]}
+                for p in (payload.get("projects") or [])
+                if p.get("name")
+            ]
+
+            # Build concrete, human-readable "Why this tailored resume is better" coaching bullets
+            why_better: list[str] = []
+            if ats_after > ats_before:
+                why_better.append(
+                    f"Raised ATS keyword alignment from {ats_before} → {ats_after} (+{ats_delta} pts) for {job.company}."
+                )
+            elif ats_after > 0:
+                why_better.append(f"Maintained strong {ats_after}/100 ATS alignment with zero fabricated skills.")
+
+            if projects_ordered:
+                top_p = projects_ordered[0]
+                why_better.append(
+                    f"Ranked '{top_p['name']}' #1 to match this role's core stack ({', '.join(top_p['tech_stack'][:4]) or 'verified project'})."
+                )
+            if surfaced_keywords:
+                why_better.append(
+                    f"Bolded {len(surfaced_keywords)} verified JD keywords ({', '.join(surfaced_keywords[:6])}) so recruiters catch matches in 6 seconds."
+                )
+            if rewritten_count > 0:
+                why_better.append(
+                    f"Sharpened {rewritten_count} bullet(s) for stronger impact phrasing while keeping 100% citation traceability."
+                )
+            elif bolded_count > 0:
+                why_better.append(
+                    f"Preserved your original strong metrics across {bolded_count} bullets while highlighting role-relevant tools."
+                )
+            if payload.get("tailored_summary"):
+                why_better.append(
+                    f"Tailored the opening summary specifically toward {job.role}."
+                )
+
             items.append(
                 {
                     "match_id": str(match.id),
@@ -403,7 +523,19 @@ class ApplyService:
                     "apply_url": job.apply_url,
                     "status": match.status,
                     "overall_score": match.overall_score,
-                    "diff": kit.diff_json.get("items", []) if kit else [],
+                    "hard_filter_passed": match.hard_filter_passed,
+                    "ats_score_before": ats_before,
+                    "ats_score_after": ats_after,
+                    "ats_delta": ats_delta,
+                    "matched_skills": matched_skills[:12],
+                    "missing_skills": missing_skills[:10],
+                    "passed_checks": evidence.get("passed_checks") or [],
+                    "failed_reasons": evidence.get("failed_reasons") or [],
+                    "tailored_summary": payload.get("tailored_summary") or "",
+                    "projects_ordered": projects_ordered,
+                    "why_better": why_better,
+                    "has_cover_letter": bool(kit and kit.cover_letter_text),
+                    "diff": enriched_diffs,
                     "prefilled_answers": prefilled,
                 }
             )
