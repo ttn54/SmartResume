@@ -21,6 +21,61 @@ def _mdbold_html(text: str) -> Markup:
     escaped = str(escape(text))
     return Markup(_MD_BOLD_RE.sub(r"<strong>\1</strong>", escaped))
 
+
+def _format_gpa(gpa: str) -> str:
+    clean = (gpa or "").strip()
+    if not clean:
+        return ""
+    if "%" in clean:
+        return f"Academic Average: {clean}"
+    return f"GPA: {clean}"
+
+
+def _section_titles(domain: str) -> dict[str, str]:
+    """Return industry-authentic resume section headings for any domain."""
+    d = (domain or "general").lower()
+    if d in {"swe", "data_ml", "hardware_ce"}:
+        return {
+            "skills": "Technical Skills",
+            "experience": "Experience",
+            "projects": "Technical Projects",
+        }
+    if d == "research":
+        return {
+            "skills": "Research & Laboratory Skills",
+            "experience": "Research & Clinical Experience",
+            "projects": "Leadership & Community Involvement",
+        }
+    if d == "healthcare":
+        return {
+            "skills": "Clinical Skills & Competencies",
+            "experience": "Clinical & Healthcare Experience",
+            "projects": "Community & Leadership",
+        }
+    if d == "finance":
+        return {
+            "skills": "Financial & Technical Skills",
+            "experience": "Professional Experience",
+            "projects": "Leadership & Extracurriculars",
+        }
+    if d == "consulting":
+        return {
+            "skills": "Skills & Competencies",
+            "experience": "Professional Experience",
+            "projects": "Leadership & Activities",
+        }
+    if d == "retail_ops":
+        return {
+            "skills": "Skills & Competencies",
+            "experience": "Experience",
+            "projects": "Volunteer & Community",
+        }
+    return {
+        "skills": "Skills & Competencies",
+        "experience": "Experience",
+        "projects": "Projects & Leadership",
+    }
+
 TemplateName = Literal["latex_swe", "harvard", "modern", "classic"]
 
 _TEMPLATE_STYLES: dict[str, dict[str, str]] = {
@@ -160,7 +215,7 @@ _RESUME_HTML_TEMPLATE = """<!DOCTYPE html>
     {% for edu in resume.educations %}
     <div class="entry">
       <div class="entry-head"><span>{{ edu.institution }}</span><span class="date">{{ edu.start_date }}{% if edu.end_date %} – {{ edu.end_date }}{% endif %}</span></div>
-      <div class="entry-sub"><span>{{ edu.degree }}{% if edu.gpa %} — GPA: {{ edu.gpa }}{% endif %}</span><span>{{ edu.location }}</span></div>
+      <div class="entry-sub"><span>{{ edu.degree }}{% if edu.gpa %} — {{ edu.gpa | fmtgpa }}{% endif %}</span><span>{{ edu.location }}</span></div>
       {% if edu.coursework %}
       <ul><li><strong>Relevant Coursework:</strong> {{ edu.coursework | join(', ') }}</li></ul>
       {% endif %}
@@ -171,7 +226,7 @@ _RESUME_HTML_TEMPLATE = """<!DOCTYPE html>
 
   {% if resume.skills_by_category %}
   <section>
-    <h2>{{ 'Technical Skills' if resume.domain_detected in ['swe', 'data_ml'] else 'Skills & Competencies' }}</h2>
+    <h2>{{ headings.skills }}</h2>
     {% for cat, items in resume.skills_by_category.items() %}
     <div class="skills-row"><strong>{{ cat }}:</strong> {{ items | join(', ') }}</div>
     {% endfor %}
@@ -180,11 +235,11 @@ _RESUME_HTML_TEMPLATE = """<!DOCTYPE html>
 
   {% if resume.experiences %}
   <section>
-    <h2>Experience</h2>
+    <h2>{{ headings.experience }}</h2>
     {% for exp in resume.experiences %}
     <div class="entry">
-      <div class="entry-head"><span>{{ exp.title }}{% if exp.company %} — {{ exp.company }}{% endif %}</span><span class="date">{{ exp.start_date }}{% if exp.end_date %} – {{ exp.end_date }}{% endif %}</span></div>
-      {% if exp.location %}<div class="entry-sub"><span>{{ exp.location }}</span></div>{% endif %}
+      <div class="entry-head"><span>{{ exp.title }}</span><span class="date">{{ exp.start_date }}{% if exp.end_date %} – {{ exp.end_date }}{% endif %}</span></div>
+      {% if exp.company or exp.location %}<div class="entry-sub"><span>{{ exp.company }}</span><span>{{ exp.location }}</span></div>{% endif %}
       <ul>
         {% for b in exp.bullets %}<li>{{ b.text | mdbold }}</li>{% endfor %}
       </ul>
@@ -195,11 +250,11 @@ _RESUME_HTML_TEMPLATE = """<!DOCTYPE html>
 
   {% if resume.projects %}
   <section>
-    <h2>{{ 'Technical Projects' if resume.domain_detected in ['swe', 'data_ml'] else 'Volunteer & Projects' }}</h2>
+    <h2>{{ headings.projects }}</h2>
     {% for proj in resume.projects %}
     <div class="entry">
       <div class="entry-head">
-        <span>{{ proj.name }}{% if proj.url %} <span class="meta">({{ proj.url }})</span>{% endif %}{% if proj.tech_stack %} | <span class="meta">{{ proj.tech_stack | join(', ') }}</span>{% endif %}</span>
+        <span>{{ proj.name }}{% if proj.url %} <span class="meta">({{ proj.url }})</span>{% endif %}{% if proj.tech_stack and is_tech_domain %} | <span class="meta">{{ proj.tech_stack | join(', ') }}</span>{% endif %}</span>
         <span class="date">{{ proj.date }}</span>
       </div>
       <ul>
@@ -216,7 +271,7 @@ _RESUME_HTML_TEMPLATE = """<!DOCTYPE html>
     {% for edu in resume.educations %}
     <div class="entry">
       <div class="entry-head"><span>{{ edu.institution }}</span><span class="date">{{ edu.start_date }}{% if edu.end_date %} – {{ edu.end_date }}{% endif %}</span></div>
-      <div class="entry-sub"><span>{{ edu.degree }}{% if edu.gpa %} — GPA: {{ edu.gpa }}{% endif %}</span><span>{{ edu.location }}</span></div>
+      <div class="entry-sub"><span>{{ edu.degree }}{% if edu.gpa %} — {{ edu.gpa | fmtgpa }}{% endif %}</span><span>{{ edu.location }}</span></div>
       {% if edu.coursework %}
       <ul><li><strong>Relevant Coursework:</strong> {{ edu.coursework | join(', ') }}</li></ul>
       {% endif %}
@@ -230,6 +285,7 @@ _RESUME_HTML_TEMPLATE = """<!DOCTYPE html>
 
 _jinja = Environment(loader=BaseLoader(), autoescape=True)
 _jinja.filters["mdbold"] = _mdbold_html
+_jinja.filters["fmtgpa"] = _format_gpa
 
 
 def _ascii_safe(text: str) -> str:
@@ -280,8 +336,16 @@ def render_resume_html(
         contact.get("portfolio_url", ""),
     ]
     contact_line = " | ".join(p for p in parts if p)
+    headings = _section_titles(effective_resume.domain_detected)
     tpl = _jinja.from_string(_RESUME_HTML_TEMPLATE)
-    return tpl.render(contact=contact, contact_line=contact_line, resume=effective_resume, style=style)
+    return tpl.render(
+        contact=contact,
+        contact_line=contact_line,
+        resume=effective_resume,
+        style=style,
+        headings=headings,
+        is_tech_domain=(effective_resume.domain_detected in {"swe", "data_ml", "hardware_ce"}),
+    )
 
 
 def _strip_md(text: str) -> str:
@@ -300,11 +364,13 @@ def render_resume_txt(contact: dict[str, str], resume: TailoredResumePayload) ->
     if resume.tailored_summary:
         lines.extend(["SUMMARY", _strip_md(resume.tailored_summary), ""])
 
+    headings = _section_titles(resume.domain_detected)
+
     def _emit_edu() -> None:
         if resume.educations:
             lines.append("EDUCATION")
             for edu in resume.educations:
-                gpa = f" | GPA: {edu.gpa}" if edu.gpa else ""
+                gpa = f" | {_format_gpa(edu.gpa)}" if edu.gpa else ""
                 lines.append(f"{edu.institution} — {edu.degree}{gpa} ({edu.start_date} - {edu.end_date})")
                 if edu.coursework:
                     lines.append(f"  - Relevant Coursework: {', '.join(edu.coursework)}")
@@ -314,13 +380,13 @@ def render_resume_txt(contact: dict[str, str], resume: TailoredResumePayload) ->
         _emit_edu()
 
     if resume.skills_by_category:
-        lines.append("TECHNICAL SKILLS")
+        lines.append(headings["skills"].upper())
         for cat, items in resume.skills_by_category.items():
             lines.append(f"  {cat}: {', '.join(items)}")
         lines.append("")
 
     if resume.experiences:
-        lines.append("EXPERIENCE")
+        lines.append(headings["experience"].upper())
         for exp in resume.experiences:
             lines.append(f"{exp.title} — {exp.company} ({exp.start_date} - {exp.end_date})")
             for b in exp.bullets:
@@ -328,7 +394,7 @@ def render_resume_txt(contact: dict[str, str], resume: TailoredResumePayload) ->
             lines.append("")
 
     if resume.projects:
-        lines.append("TECHNICAL PROJECTS")
+        lines.append(headings["projects"].upper())
         for proj in resume.projects:
             url = f" ({proj.url})" if proj.url else ""
             tech = f" [{', '.join(proj.tech_stack)}]" if proj.tech_stack else ""
@@ -361,11 +427,13 @@ def render_resume_docx(contact: dict[str, str], resume: TailoredResumePayload) -
         doc.add_heading("Summary", level=1)
         doc.add_paragraph(_strip_md(resume.tailored_summary))
 
+    headings = _section_titles(resume.domain_detected)
+
     def _emit_edu_docx() -> None:
         if resume.educations:
             doc.add_heading("Education", level=1)
             for edu in resume.educations:
-                gpa = f" — GPA: {edu.gpa}" if edu.gpa else ""
+                gpa = f" — {_format_gpa(edu.gpa)}" if edu.gpa else ""
                 doc.add_paragraph(f"{edu.institution} — {edu.degree}{gpa} ({edu.start_date} – {edu.end_date})")
                 if edu.coursework:
                     doc.add_paragraph(f"Relevant Coursework: {', '.join(edu.coursework)}", style="List Bullet")
@@ -374,7 +442,7 @@ def render_resume_docx(contact: dict[str, str], resume: TailoredResumePayload) -
         _emit_edu_docx()
 
     if resume.skills_by_category:
-        doc.add_heading("Technical Skills", level=1)
+        doc.add_heading(headings["skills"], level=1)
         for cat, items in resume.skills_by_category.items():
             p = doc.add_paragraph()
             r_cat = p.add_run(f"{cat}: ")
@@ -382,7 +450,7 @@ def render_resume_docx(contact: dict[str, str], resume: TailoredResumePayload) -
             p.add_run(", ".join(items))
 
     if resume.experiences:
-        doc.add_heading("Experience", level=1)
+        doc.add_heading(headings["experience"], level=1)
         for exp in resume.experiences:
             p = doc.add_paragraph()
             r = p.add_run(f"{exp.title} — {exp.company}  ({exp.start_date} – {exp.end_date})")
@@ -391,7 +459,7 @@ def render_resume_docx(contact: dict[str, str], resume: TailoredResumePayload) -
                 doc.add_paragraph(_strip_md(b.text), style="List Bullet")
 
     if resume.projects:
-        doc.add_heading("Technical Projects", level=1)
+        doc.add_heading(headings["projects"], level=1)
         for proj in resume.projects:
             p = doc.add_paragraph()
             url = f" ({proj.url})" if proj.url else ""
@@ -529,33 +597,56 @@ def _build_pdf_with_density(
         pdf.ln(max(3.0, sec_gap * 0.65))
         pdf.set_text_color(15, 23, 42)
 
+    def _fit_text(text: str, max_w: float) -> str:
+        s = _ascii_safe(text)
+        if pdf.get_string_width(s) <= max_w:
+            return s
+        while len(s) > 8 and pdf.get_string_width(s + "...") > max_w:
+            s = s[:-3].rstrip(" ,|-")
+        return s + "..."
+
     def _header_row(left_bold: str, left_italic: str, right_text: str) -> None:
         pdf.set_x(pdf.l_margin)
-        right_w = 122.0 if right_text else 0.0
-        left_w = pdf.epw - right_w
+        right_safe = _ascii_safe(right_text)
+        pdf.set_font(font_family, "I" if use_serif else "", max(8.2, head_pt - 0.5))
+        right_w = min(145.0, pdf.get_string_width(right_safe) + 8.0) if right_safe else 0.0
+        left_w = max(120.0, pdf.epw - right_w - (6.0 if right_safe else 0.0))
         y_start = pdf.get_y()
-        row_h = head_pt + 3.2
+        row_h = head_pt + 2.8
 
-        bold_txt = _ascii_safe(left_bold)
         pdf.set_font(font_family, "B", head_pt)
+        bold_txt = _fit_text(left_bold, left_w)
         bold_w = min(left_w, pdf.get_string_width(bold_txt) + 2.0)
         pdf.cell(bold_w, row_h, bold_txt, align="L")
 
-        if left_italic and (left_w - bold_w) > 30.0:
-            pdf.set_font(font_family, "I", max(8.2, head_pt - 0.5))
-            ital_txt = _ascii_safe(f" | {left_italic}")
+        if left_italic and (left_w - bold_w) > 36.0:
+            pdf.set_font(font_family, "I", max(8.0, head_pt - 0.6))
             rem_w = left_w - bold_w
-            # Trim gracefully if very long so it never collides with right-aligned date
-            while len(ital_txt) > 8 and pdf.get_string_width(ital_txt) > rem_w:
-                ital_txt = ital_txt[:-4].rstrip(", ") + "..."
+            ital_txt = _fit_text(f" | {left_italic}", rem_w)
             pdf.cell(rem_w, row_h, ital_txt, align="L")
 
-        if right_text:
+        if right_safe:
             pdf.set_xy(pdf.w - pdf.r_margin - right_w, y_start)
-            pdf.set_font(font_family, "I" if use_serif else "", max(8.5, head_pt - 0.5))
-            pdf.cell(right_w, row_h, _ascii_safe(right_text), align="R", new_x="LMARGIN", new_y="NEXT")
+            pdf.set_font(font_family, "I" if use_serif else "", max(8.2, head_pt - 0.5))
+            pdf.cell(right_w, row_h, right_safe, align="R", new_x="LMARGIN", new_y="NEXT")
         else:
             pdf.ln(row_h)
+
+    def _sub_row(left_italic: str, right_italic: str) -> None:
+        if not left_italic and not right_italic:
+            return
+        pdf.set_x(pdf.l_margin)
+        pdf.set_font(font_family, "I", max(8.0, body_pt - 0.2))
+        right_safe = _ascii_safe(right_italic)
+        right_w = min(135.0, pdf.get_string_width(right_safe) + 8.0) if right_safe else 0.0
+        left_w = max(120.0, pdf.epw - right_w - (6.0 if right_safe else 0.0))
+        left_safe = _fit_text(left_italic, left_w) if left_italic else ""
+        pdf.cell(left_w, line_h, left_safe, align="L")
+        if right_safe:
+            pdf.set_x(pdf.w - pdf.r_margin - right_w)
+            pdf.cell(right_w, line_h, right_safe, align="R", new_x="LMARGIN", new_y="NEXT")
+        else:
+            pdf.ln(line_h)
 
     def _bullet(text: str) -> None:
         pdf.set_x(pdf.l_margin + 10)
@@ -578,11 +669,8 @@ def _build_pdf_with_density(
         for edu in resume.educations:
             date_str = f"{edu.start_date} - {edu.end_date}".strip(" -")
             _header_row(edu.institution, "", date_str)
-            pdf.set_x(pdf.l_margin)
-            pdf.set_font(font_family, "I", max(8.5, body_pt - 0.1))
-            sub_left = f"{edu.degree}" + (f"  |  GPA: {edu.gpa}" if edu.gpa else "")
-            pdf.cell(pdf.epw * 0.74, line_h, _ascii_safe(sub_left), align="L")
-            pdf.cell(pdf.epw * 0.26, line_h, _ascii_safe(edu.location), align="R", new_x="LMARGIN", new_y="NEXT")
+            sub_left = f"{edu.degree}" + (f"  |  {_format_gpa(edu.gpa)}" if edu.gpa else "")
+            _sub_row(sub_left, edu.location)
             if edu.coursework:
                 _bullet(f"**Relevant Coursework:** {', '.join(edu.coursework[:8])}")
             pdf.ln(entry_gap * 0.65)
@@ -605,10 +693,10 @@ def _build_pdf_with_density(
     if not resume.experiences:
         _render_education()
 
-    is_tech_resume = resume.domain_detected in {"swe", "data_ml"}
+    headings = _section_titles(resume.domain_detected)
 
     if resume.skills_by_category:
-        _section_heading("Technical Skills" if is_tech_resume else "Skills & Competencies")
+        _section_heading(headings["skills"])
         for cat, items in resume.skills_by_category.items():
             pdf.set_x(pdf.l_margin)
             pdf.set_font(font_family, "", body_pt)
@@ -625,21 +713,22 @@ def _build_pdf_with_density(
         pdf.ln(sec_gap)
 
     if resume.experiences:
-        _section_heading("Experience")
+        _section_heading(headings["experience"])
         for exp in resume.experiences:
             date_str = f"{exp.start_date} - {exp.end_date}".strip(" -")
-            left_title = f"{exp.title} - {exp.company}" if exp.company else exp.title
-            _header_row(left_title, exp.location, date_str)
+            _header_row(exp.title, "", date_str)
+            _sub_row(exp.company, exp.location)
             for b in exp.bullets:
                 _bullet(b.text)
             pdf.ln(entry_gap)
         pdf.ln(sec_gap * 0.4)
 
     if resume.projects:
-        _section_heading("Technical Projects" if is_tech_resume else "Volunteer & Projects")
+        _section_heading(headings["projects"])
+        is_tech_domain = resume.domain_detected in {"swe", "data_ml", "hardware_ce"}
         for proj in resume.projects:
             title = f"{proj.name} ({proj.url})" if proj.url else proj.name
-            tech = ", ".join(proj.tech_stack[:6])
+            tech = ", ".join(proj.tech_stack[:6]) if is_tech_domain else ""
             _header_row(title, tech, proj.date)
             for b in proj.bullets:
                 _bullet(b.text)
@@ -660,7 +749,28 @@ _DENSITY_PROFILES: list[dict[str, float]] = [
     {"margin_x": 34.0, "margin_y": 25.0, "name_pt": 19.0, "section_pt": 10.0, "head_pt": 9.5,  "body_pt": 9.2,  "line_h": 11.9, "sec_gap": 4.2, "entry_gap": 3.0, "bullet_gap": 0.4},
     {"margin_x": 32.0, "margin_y": 22.0, "name_pt": 18.0, "section_pt": 9.6,  "head_pt": 9.1,  "body_pt": 8.8,  "line_h": 11.2, "sec_gap": 3.2, "entry_gap": 2.4, "bullet_gap": 0.0},
     {"margin_x": 28.0, "margin_y": 20.0, "name_pt": 17.2, "section_pt": 9.2,  "head_pt": 8.8,  "body_pt": 8.4,  "line_h": 10.6, "sec_gap": 2.5, "entry_gap": 1.8, "bullet_gap": 0.0},
+    {"margin_x": 25.0, "margin_y": 18.0, "name_pt": 16.5, "section_pt": 8.8,  "head_pt": 8.4,  "body_pt": 8.0,  "line_h": 10.0, "sec_gap": 2.0, "entry_gap": 1.4, "bullet_gap": 0.0},
 ]
+
+
+def _trim_one_trailing_bullet(resume: TailoredResumePayload) -> TailoredResumePayload | None:
+    """Drop the lowest-priority bullet (from projects first, then oldest experience) if still >1 page."""
+    trimmed = resume.model_copy(deep=True)
+    for proj in reversed(trimmed.projects):
+        if len(proj.bullets) > 1:
+            proj.bullets.pop()
+            return trimmed
+    if len(trimmed.projects) > 1 and trimmed.experiences:
+        trimmed.projects.pop()
+        return trimmed
+    for exp in reversed(trimmed.experiences):
+        if len(exp.bullets) > 2:
+            exp.bullets.pop()
+            return trimmed
+    if len(trimmed.experiences) > 3:
+        trimmed.experiences.pop()
+        return trimmed
+    return None
 
 
 def render_resume_pdf(
@@ -669,7 +779,7 @@ def render_resume_pdf(
     template_name: str = "latex_swe",
     style_options: dict[str, object] | None = None,
 ) -> bytes:
-    """Adaptive 1-page ATS-selectable PDF renderer (targets 88–96% vertical fill on 1 US Letter page)."""
+    """Adaptive 1-page ATS-selectable PDF renderer (targets 85–96% vertical fill on 1 US Letter page)."""
     opts = style_options or {}
     if opts.get("show_summary") is False:
         resume = resume.model_copy(update={"tailored_summary": ""})
@@ -687,6 +797,18 @@ def render_resume_pdf(
         best_bytes = pdf_bytes
         for profile in _DENSITY_PROFILES[standard_idx + 1 :]:
             cand_bytes, cand_pages, _ = _build_pdf_with_density(contact, resume, template_name, **profile)
+            best_bytes = cand_bytes
+            if cand_pages == 1:
+                return cand_bytes
+        # Last resort for exceptionally long multi-page resumes: trim lowest-priority bullets cleanly to guarantee 1 page
+        working = resume
+        tightest = _DENSITY_PROFILES[-1]
+        for _ in range(8):
+            nxt = _trim_one_trailing_bullet(working)
+            if nxt is None:
+                break
+            working = nxt
+            cand_bytes, cand_pages, _ = _build_pdf_with_density(contact, working, template_name, **tightest)
             best_bytes = cand_bytes
             if cand_pages == 1:
                 return cand_bytes

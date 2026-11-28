@@ -26,25 +26,62 @@ logger = structlog.get_logger(__name__)
 _PLACEHOLDERS = ("[x]", "[y]", "[z]", "accomplished [x]", "insert metric")
 
 _DOMAIN_SIGNALS: dict[str, tuple[str, ...]] = {
-    "swe": ("software", "engineer", "developer", "backend", "frontend", "fullstack", "api", "distributed", "coding"),
-    "data_ml": ("machine learning", "data scientist", "ml ", "llm", "analytics", "pytorch", "data science"),
+    "swe": (
+        "software engineer", "software developer", "backend", "frontend", "fullstack", "full-stack",
+        "distributed systems", "microservices", "api", "fastapi", "react", "typescript", "kubernetes",
+        "developer", "coding", "devops", "site reliability", "sre",
+    ),
+    "data_ml": (
+        "machine learning", "data scientist", "data science", "ml engineer", "ai engineer",
+        "llm", "nlp", "pytorch", "deep learning", "mlops", "computer vision",
+    ),
+    "hardware_ce": (
+        "computer engineer", "embedded", "firmware", "hardware", "vlsi", "fpga", "verilog",
+        "arduino", "microcontroller", "rtos", "pcb", "systems engineering", "networked",
+    ),
+    "finance": (
+        "financial analyst", "fp&a", "financial planning", "investment banking", "valuation",
+        "financial modeling", "dcf", "lbo", "equity", "portfolio", "audit", "accounting",
+        "budgeting", "forecasting", "variance", "p&l", "treasury", "corporate finance", "excel",
+    ),
+    "consulting": (
+        "management consultant", "strategy consultant", "consulting", "consultant", "case study",
+        "market sizing", "due diligence", "go-to-market", "business strategy", "advisory",
+        "client engagement", "transformation", "strategy analyst",
+    ),
+    "research": (
+        "research assistant", "clinical research", "laboratory", "biotech", "biology", "molecular",
+        "assay", "pcr", "elisa", "flow cytometry", "histology", "neuroscience", "immunology",
+        "wet lab", "bench research", "biomedical", "life sciences",
+    ),
+    "healthcare": (
+        "registered nurse", "nurse", "nursing", "rn ", "bsn", "clinical rotation", "patient care",
+        "nicu", "pediatric", "hospital", "bedside", "triage", "ehr", "hipaa", "pharmacy",
+        "healthcare", "medical assistant", "clinical",
+    ),
     "retail_ops": (
-        "retail", "store", "merchandising", "inventory", "replenishment", "fulfillment", "cashier",
-        "loss prevention", "athlete experience", "floor set", "warehouse", "stocking", "hospitality", "restaurant",
+        "retail", "store associate", "merchandising", "inventory", "replenishment", "fulfillment",
+        "cashier", "loss prevention", "athlete experience", "floor set", "warehouse", "stocking",
+        "hospitality", "restaurant", "barista", "store operations",
+    ),
+    "marketing": (
+        "marketing", "content marketing", "digital marketing", "growth marketing", "social media",
+        "seo", "sem", "brand strategy", "copywriting", "campaign", "performance marketing",
+    ),
+    "sales": (
+        "account executive", "sales development", "sdr", "bdr", "quota", "pipeline",
+        "enterprise sales", "arr", "crm", "salesforce", "business development",
     ),
     "product": ("product manager", "roadmap", "stakeholder", "kpi", "prd", "product strategy"),
-    "design": ("ux", "ui designer", "figma", "wireframe", "design system", "user research"),
-    "finance": ("financial analyst", "valuation", "modeling", "excel", "equity", "portfolio", "audit", "accounting"),
-    "sales": ("account executive", "quota", "pipeline", "enterprise sales", "arr", "crm", "salesforce"),
-    "healthcare": ("nurse", "clinical", "patient care", "rn ", "pharmacy", "medical", "hipaa"),
+    "design": ("ux designer", "ui designer", "product designer", "figma", "wireframe", "design system", "user research"),
 }
 
-_TECH_DOMAINS = {"swe", "data_ml"}
+_TECH_DOMAINS = {"swe", "data_ml", "hardware_ce"}
 
 _NON_SKILL_STOPWORDS = {
     "confident", "access", "about", "overview", "qualifications", "requirements", "responsibilities",
     "duties", "virtual", "cameras", "offers", "sport", "sports", "innovation", "athletes", "athlete",
-    "team", "company", "role", "position", "experience", "ability", "preferred", "required", "work",
+    "team", "teams", "company", "role", "position", "experience", "ability", "preferred", "required", "work",
     "working", "strong", "excellent", "great", "good", "fast", "learner", "energetic", "coachable",
     "accountable", "collaborative", "trustworthy", "inclusive", "diverse", "culture", "environment",
     "background", "check", "verification", "accommodations", "diversity", "inclusion", "belonging",
@@ -52,16 +89,29 @@ _NON_SKILL_STOPWORDS = {
     "opportunity", "opportunities", "high", "school", "diploma", "equivalent", "years", "months",
     "hours", "standing", "walking", "bending", "lifting", "push", "pull", "reach", "stoop",
     "communication", "teamwork", "problem", "solving", "analytical", "creative", "curiosity",
+    "business", "decisions", "process", "projects", "requests", "scope", "objectives", "deadlines",
+    "deadline", "multitask", "adapt", "evolving", "passionate", "motivated", "organized", "detail",
+    "oriented", "verbal", "written", "bachelor", "degree", "progressive", "necessary", "better",
+    "flexible", "remote", "hybrid", "vacation", "parental", "wellness", "volunteer", "community",
+    "communities", "world", "people", "impact", "equity options", "pension", "macbook", "criminal",
+    "convictions", "agencies", "unsolicited", "disability", "disabilities", "equal", "employer",
 }
 
 
 def detect_domain(role: str, job_description: str) -> str:
-    text = f"{role} {job_description}".lower()
-    best_domain, best_hits = "general", 0
+    """Detect job industry domain, weighting role title hits 4x higher than body text."""
+    role_low = (role or "").lower()
+    jd_low = (job_description or "").lower()
+    best_domain, best_score = "general", 0
     for domain, keywords in _DOMAIN_SIGNALS.items():
-        hits = sum(1 for kw in keywords if kw in text)
-        if hits > best_hits:
-            best_domain, best_hits = domain, hits
+        score = 0
+        for kw in keywords:
+            if kw in role_low:
+                score += 4
+            if kw in jd_low:
+                score += 1
+        if score > best_score:
+            best_domain, best_score = domain, score
     return best_domain
 
 
@@ -75,12 +125,18 @@ def scan_resume_ats(resume_text: str, job_description: str) -> ATSScanResult:
     """Deterministic ATS compatibility & keyword gap analyzer (used in app + free SEO tool)."""
     jd_keywords = extract_jd_keywords(job_description)
     lower_resume = resume_text.lower()
+    resume_canonical = {name.lower() for name, _ in extract_known_skills(resume_text)}
+    resume_base = {_skill_base_key(n) for n in resume_canonical}
 
     matched: list[str] = []
     missing: list[str] = []
     for kw in jd_keywords:
         pat = r"\b" + re.escape(kw.lower()) + r"\b" if " " not in kw else re.escape(kw.lower())
-        if re.search(pat, lower_resume):
+        if (
+            kw.lower() in resume_canonical
+            or _skill_base_key(kw) in resume_base
+            or re.search(pat, lower_resume)
+        ):
             matched.append(kw)
         else:
             missing.append(kw)
@@ -97,7 +153,7 @@ def scan_resume_ats(resume_text: str, job_description: str) -> ATSScanResult:
         issues.append("Resume exceeds ~950 words — risks spilling past 1 page for early/mid roles.")
         recs.append("Trim less relevant bullets and prioritize top role-aligned achievements.")
 
-    if not re.search(r"\d+[%xX+]|\$\d+|\d+\s*(?:ms|s|users|requests|clients)", resume_text):
+    if not re.search(r"\d+[%xX+]|\$\d+|\d+\s*(?:ms|s|users|requests|clients|patients|students|residents|lbs|pounds|families)", resume_text, re.I):
         issues.append("Few or no quantified metrics detected.")
         recs.append("Add measurable impact metrics (latency %, revenue, user scale, or time saved).")
 
@@ -117,37 +173,120 @@ def scan_resume_ats(resume_text: str, job_description: str) -> ATSScanResult:
 
 
 def _skill_base_key(name: str) -> str:
-    """Normalize skill variants like 'AWS (EC2)' vs 'AWS' or 'OpenAI API' vs 'OpenAI' for dedup."""
+    """Normalize skill variants like 'AWS (EC2)' vs 'AWS', 'Microsoft Office Suite' vs 'Microsoft Office (...)', 'HTML/CSS' vs 'HTML'."""
     no_parens = re.sub(r"\([^)]*\)", "", name).strip().lower()
-    no_suffix = re.sub(r"\s+(api|apis|framework|architecture)$", "", no_parens).strip()
+    no_suffix = re.sub(r"\s+(api|apis|framework|architecture|suite)$", "", no_parens).strip()
+    if no_suffix in {"html", "html/css", "html5"}:
+        return "html/css"
     return no_suffix or name.strip().lower()
 
 
-def _normalize_category(raw_cat: str, is_tech_domain: bool = True) -> str:
+def _normalize_category(raw_cat: str, domain: str = "swe") -> str:
     low = (raw_cat or "").strip().lower()
-    if is_tech_domain:
+    if domain in {"swe", "data_ml"}:
+        if any(k in low for k in ("cloud", "devops", "infra", "db", "database", "tool", "test", "hardw", "embed", "computer")):
+            return "Cloud, Databases & Tools"
         if any(k in low for k in ("lang",)):
             return "Languages"
-        if any(k in low for k in ("ai", "ml", "data")):
+        if any(k in low for k in ("ai", "ml", "data", "quant", "analyt")):
             return "AI & Data"
         if any(k in low for k in ("backend", "system", "api", "frontend", "web")):
             return "Backend & Full-Stack"
-        if any(k in low for k in ("cloud", "devops", "infra", "db", "database", "tool", "test")):
-            return "Cloud, Databases & Tools"
         return "Technical Skills"
 
-    # Non-IT / multi-industry categories: preserve clean domain labels instead of forcing IT buckets!
+    if domain == "hardware_ce":
+        if any(k in low for k in ("cloud", "db", "database", "tool", "infra", "computer")):
+            return "Cloud & Engineering Tools"
+        if any(k in low for k in ("lang",)):
+            return "Languages"
+        if any(k in low for k in ("hardw", "embed", "circuit", "fpga", "verilog", "arduino")):
+            return "Hardware & Embedded"
+        if any(k in low for k in ("ai", "ml", "data", "backend", "web", "system")):
+            return "Systems & Software"
+        return "Technical Skills"
+
+    if domain == "finance":
+        if any(k in low for k in ("financ", "valuat", "model", "fp&a", "ib", "equity", "budget", "account")):
+            return "Financial Modeling & FP&A"
+        if any(k in low for k in ("tool", "system", "excel", "office", "computer", "software", "cloud", "db", "code", "lang")):
+            return "Systems & Tools"
+        if any(k in low for k in ("strateg", "analyt", "quant", "research", "market", "data")):
+            return "Analytics & Strategy"
+        return "Core Competencies"
+
+    if domain == "consulting":
+        if any(k in low for k in ("strateg", "consult", "business", "market", "financ", "valuat")):
+            return "Strategy & Business Analysis"
+        if any(k in low for k in ("quant", "analyt", "data", "ai", "ml", "research")):
+            return "Quantitative & Analytics"
+        if any(k in low for k in ("lead", "team", "communic", "client")):
+            return "Leadership & Teamwork"
+        if any(k in low for k in ("lang",)):
+            return "Languages"
+        return "Tools & Technical Skills"
+
+    if domain == "research":
+        if any(k in low for k in ("lab", "research", "assay", "bio", "chem", "wet", "micro", "clinical")):
+            return "Laboratory & Research Techniques"
+        if any(k in low for k in ("data", "analyt", "quant", "stat")):
+            return "Data & Quantitative Analysis"
+        if any(k in low for k in ("computer", "software", "tool", "system", "office", "lang", "code")):
+            return "Software & Technical Tools"
+        if any(k in low for k in ("lead", "mentor", "teach", "communic")):
+            return "Leadership & Collaboration"
+        return "Core Competencies"
+
+    if domain == "healthcare":
+        if any(k in low for k in ("clinic", "patient", "care", "nurs", "nicu", "pediat", "medical", "health")):
+            return "Clinical & Patient Care"
+        if any(k in low for k in ("lab", "research", "data", "ehr", "system", "tool", "computer", "office")):
+            return "Healthcare Systems & Research"
+        if any(k in low for k in ("lead", "team", "communic", "teach", "mentor", "educat")):
+            return "Patient Education & Leadership"
+        if any(k in low for k in ("lang",)):
+            return "Languages"
+        return "Core Competencies"
+
+    if domain == "marketing":
+        if any(k in low for k in ("market", "growth", "social", "content", "brand", "seo", "digital", "design")):
+            return "Marketing & Growth"
+        if any(k in low for k in ("strateg", "research", "analyt", "data", "quant")):
+            return "Market Research & Analytics"
+        if any(k in low for k in ("customer", "sales", "client", "service")):
+            return "Customer & Brand Experience"
+        if any(k in low for k in ("lang",)):
+            return "Languages"
+        return "Tools & Platforms"
+
+    if domain == "sales":
+        if any(k in low for k in ("sales", "customer", "client", "account", "revenue", "crm")):
+            return "Sales & Client Relations"
+        if any(k in low for k in ("strateg", "market", "analyt", "financ")):
+            return "Business & Market Strategy"
+        if any(k in low for k in ("lead", "team", "communic")):
+            return "Leadership & Communication"
+        if any(k in low for k in ("lang",)):
+            return "Languages"
+        return "Systems & Tools"
+
+    # retail_ops & general multi-industry categories: preserve clean domain labels, NEVER force IT buckets!
     if any(k in low for k in ("operat", "invent", "merchand", "safety", "kitchen", "logistics")):
         return "Operations & Inventory"
     if any(k in low for k in ("customer", "sales", "service", "hospitality", "client", "retail")):
         return "Customer Experience & Sales"
+    if any(k in low for k in ("financ", "valuat", "model", "fp&a", "account")):
+        return "Financial Analysis & Modeling"
+    if any(k in low for k in ("lab", "research")):
+        return "Laboratory & Research"
+    if any(k in low for k in ("clinic", "patient", "care", "nurs")):
+        return "Clinical & Patient Care"
     if any(k in low for k in ("lead", "team", "interpersonal", "communic", "soft", "collab")):
         return "Leadership & Teamwork"
     if any(k in low for k in ("lang",)):
         return "Languages"
-    if any(k in low for k in ("tool", "system", "pos", "software", "office")):
+    if any(k in low for k in ("tool", "system", "pos", "software", "office", "computer")):
         return "Systems & Tools"
-    if raw_cat and raw_cat.strip().lower() not in {"general", "github verified", "backend & full-stack", "technical skills"}:
+    if raw_cat and raw_cat.strip().lower() not in {"general", "github verified", "backend & full-stack", "technical skills", "ai & data", "cloud, databases & tools"}:
         return raw_cat.strip()
     return "Core Competencies"
 
@@ -155,7 +294,7 @@ def _normalize_category(raw_cat: str, is_tech_domain: bool = True) -> str:
 _CANONICAL_CAT_BY_SKILL: dict[str, str] = {}
 
 
-def _canonical_category_for(skill_name: str, fallback_cat: str, is_tech_domain: bool = True) -> str:
+def _canonical_category_for(skill_name: str, fallback_cat: str, domain: str = "swe") -> str:
     if not _CANONICAL_CAT_BY_SKILL:
         from smartresume.integrations.enrichers import _CANONICAL_TECH
 
@@ -164,18 +303,21 @@ def _canonical_category_for(skill_name: str, fallback_cat: str, is_tech_domain: 
             _CANONICAL_CAT_BY_SKILL[display.lower()] = cat
     low = skill_name.strip().lower()
     base = _skill_base_key(skill_name)
+    # Spoken languages always belong in Languages
+    if any(lang in low for lang in ("mandarin", "french", "spanish", "cantonese", "vietnamese", "korean", "japanese", "german", "arabic", "hindi")):
+        return "Languages"
     if low in _CANONICAL_CAT_BY_SKILL:
-        return _normalize_category(_CANONICAL_CAT_BY_SKILL[low], is_tech_domain=is_tech_domain)
+        return _normalize_category(_CANONICAL_CAT_BY_SKILL[low], domain=domain)
     if base in _CANONICAL_CAT_BY_SKILL:
-        return _normalize_category(_CANONICAL_CAT_BY_SKILL[base], is_tech_domain=is_tech_domain)
-    if is_tech_domain:
+        return _normalize_category(_CANONICAL_CAT_BY_SKILL[base], domain=domain)
+    if domain in _TECH_DOMAINS:
         if any(k in low for k in ("rag", "vector", "faiss", "chroma", "llm", "openai", "anthropic", "gemini", "langchain", "pandas")):
             return "AI & Data"
         if any(k in low for k in ("aws", "azure", "docker", "git", "linux", "postgres", "mongo", "redis", "sqlmodel", "maven", "junit", "nginx", "ci/cd")):
             return "Cloud, Databases & Tools"
         if any(k in low for k in ("html", "css", "c++", "python", "java", "typescript", "javascript", "sql")):
             return "Languages"
-    return _normalize_category(fallback_cat, is_tech_domain=is_tech_domain)
+    return _normalize_category(fallback_cat, domain=domain)
 
 
 def _is_meaningful_skill(term: str) -> bool:
@@ -198,6 +340,116 @@ def _term_in_jd(term: str, jd_lower: str) -> bool:
     return t in jd_lower
 
 
+_INFORMAL_SUMMARY_RE = re.compile(
+    r"\b(my legal name|i prefer to call|my name is|call me|hi,?\s+i am|hello,?\s+i am)\b",
+    re.I,
+)
+
+
+def _synthesize_clean_summary(
+    graph: ExperienceGraphData,
+    *,
+    role: str,
+    company: str,
+    domain: str,
+    matched_skills: list[str],
+) -> str:
+    """Build a crisp, truthful 1-2 sentence executive summary grounded strictly in ExperienceGraph facts."""
+    # Use candidate's existing summary ONLY if it is already professional, third-person, and clean
+    raw_sum = (graph.summary or "").strip()
+    if (
+        raw_sum
+        and 45 <= len(raw_sum) <= 320
+        and not _INFORMAL_SUMMARY_RE.search(raw_sum)
+        and not re.match(r"^(?:i am|i'm|my )\b", raw_sum, re.I)
+    ):
+        return raw_sum
+
+    # Build grounded background phrase from top education or top work role
+    bg_parts: list[str] = []
+    if graph.work_experiences:
+        top_role = graph.work_experiences[0]
+        if top_role.title and top_role.title.lower() not in {"experience", "role"}:
+            if top_role.company:
+                bg_parts.append(f"experience as {top_role.title} at {top_role.company}")
+            else:
+                bg_parts.append(f"hands-on {top_role.title} experience")
+    if graph.educations:
+        ed = graph.educations[0]
+        deg = ed.degree if ed.degree and ed.degree.lower() not in {"degree", "high school diploma"} else ""
+        if deg and ed.institution:
+            gpa_bit = f" ({ed.gpa})" if ed.gpa else ""
+            bg_parts.append(f"{deg} from {ed.institution}{gpa_bit}")
+        elif ed.institution:
+            bg_parts.append(f"academic training at {ed.institution}")
+
+    top_skills = matched_skills[:4] if matched_skills else [s.name for s in graph.skills[:4]]
+    skills_str = ", ".join(top_skills)
+
+    role_clean = (role or "Target Role").strip()
+    comp_clean = (company or "").strip()
+    target_phrase = f"{role_clean} at {comp_clean}" if comp_clean and comp_clean.lower() != "target company" else role_clean
+
+    domain_adj = {
+        "swe": "Detail-oriented software engineering",
+        "data_ml": "Analytical AI and data",
+        "hardware_ce": "Systems-minded computer engineering",
+        "finance": "Analytical finance",
+        "consulting": "Results-oriented strategy and consulting",
+        "research": "Detail-oriented laboratory and clinical research",
+        "healthcare": "Compassionate, detail-oriented clinical",
+        "marketing": "Data-driven marketing and communications",
+        "sales": "Goal-oriented sales and client-relations",
+        "retail_ops": "Reliable, customer-focused operations",
+    }.get(domain, "Results-driven")
+
+    if bg_parts and skills_str:
+        return f"{domain_adj} candidate targeting {target_phrase}, combining {bg_parts[0]} with verified strengths in {skills_str}."
+    if skills_str:
+        return f"{domain_adj} candidate targeting {target_phrase} with verified strengths in {skills_str}."
+    if bg_parts:
+        return f"{domain_adj} candidate targeting {target_phrase} with {bg_parts[0]}."
+    return f"{domain_adj} candidate targeting {target_phrase}."
+
+
+def _polish_bullet(text: str) -> str:
+    clean = re.sub(r"^[•\-\*]\s*", "", (text or "").strip())
+    clean = re.sub(r"\s+", " ", clean).strip()
+    if clean and clean[0].islower():
+        clean = clean[0].upper() + clean[1:]
+    return clean
+
+
+def _bold_verified_terms(text: str, jd_keywords: list[str], budget: int = 2) -> tuple[str, list[str]]:
+    """Bold up to *budget* verified JD keywords or concrete metrics already present in *text*."""
+    if "**" in text or budget <= 0:
+        return text, []
+    out = text
+    added: list[str] = []
+    used = 0
+    # 1. Bold matching JD keywords first (longest first so multi-word phrases win)
+    for kw in sorted(jd_keywords, key=len, reverse=True):
+        if used >= budget:
+            break
+        pat = rf"(?i)(?<!\*)\b({re.escape(kw)})\b(?!\*)"
+        new_out, n = re.subn(pat, r"**\1**", out, count=1)
+        if n > 0:
+            out = new_out
+            added.append(kw)
+            used += 1
+    # 2. If budget remains, bold a concrete quantitative metric (e.g. 50%, $7MM, 10x, 75+ lbs, 350 residents)
+    if used < budget:
+        metric_re = re.compile(
+            r"(?<!\*)(\$?\d[\d,.]*(?:\.\d+)?(?:\s*(?:MM|M|K|%|x|\+|lbs|pounds|students|patients|residents|hospitals|clients|users|requests|FPS)))(?!\*)",
+            re.I,
+        )
+        m = metric_re.search(out)
+        if m and len(m.group(1)) >= 2 and not re.fullmatch(r"20\d\d", m.group(1)):
+            s, e = m.span(1)
+            out = f"{out[:s]}**{out[s:e]}**{out[e:]}"
+    return out, added
+
+
 def validate_and_build_diff(
     graph: ExperienceGraphData,
     payload: TailoredResumePayload,
@@ -216,15 +468,23 @@ def validate_and_build_diff(
     node_labels = graph.all_node_ids()
     valid_node_ids = set(node_labels.keys())
     jd_lower = (job_description or "").lower()
-    is_tech_domain = payload.domain_detected in _TECH_DOMAINS
+    domain = payload.domain_detected or "general"
 
-    # 1. Clean, deduplicate (e.g. 'AWS (EC2)' vs 'AWS', 'OpenAI API' vs 'OpenAI'), and consolidate into <= 4 neat rows
+    # Scrub informal raw personal intros if leaked into summary
+    if payload.tailored_summary and _INFORMAL_SUMMARY_RE.search(payload.tailored_summary):
+        jd_kws = extract_jd_keywords(job_description) if job_description else []
+        matched = [k for k in jd_kws if k.lower() in verified_skills]
+        payload.tailored_summary = _synthesize_clean_summary(
+            graph, role="Target Role", company="", domain=domain, matched_skills=matched
+        )
+
+    # 1. Clean, deduplicate (e.g. 'AWS (EC2)' vs 'AWS', 'OpenAI API' vs 'OpenAI'), and consolidate into <= 5 neat domain-native rows
     if verified_skills:
         cleaned_cats: dict[str, list[str]] = {}
         seen_base: dict[str, tuple[str, int]] = {}  # base_key -> (cat, idx)
 
         def _add_skill(cat: str, skill_name: str) -> None:
-            norm_cat = _canonical_category_for(skill_name, cat, is_tech_domain=is_tech_domain)
+            norm_cat = _canonical_category_for(skill_name, cat, domain=domain)
             base = _skill_base_key(skill_name)
             if base in seen_base:
                 # Prefer the more specific label (e.g. 'AWS (EC2)' over 'AWS', 'OpenAI API' over 'OpenAI')
@@ -241,15 +501,34 @@ def validate_and_build_diff(
                 if s.lower() in verified_skills or _skill_base_key(s) in verified_base_keys:
                     _add_skill(cat, s)
 
-        # Ensure strong verified CV skills aren't dropped, while keeping non-IT resumes concise
-        for sk in graph.skills:
-            if sk.source == "resume" or len(seen_base) < 16:
-                _add_skill(sk.category, sk.name)
+        # Ensure strong verified CV skills aren't dropped, prioritizing JD matches and balancing across categories
+        # so no bucket (e.g. Cloud, Databases & Tools) gets starved when a CV has 30+ skills.
+        prioritized_graph_skills = sorted(
+            graph.skills,
+            key=lambda sk: (not _term_in_jd(sk.name, jd_lower), sk.source != "resume"),
+        )
+        by_norm_cat: dict[str, list[tuple[str, str]]] = {}
+        for sk in prioritized_graph_skills:
+            nc = _canonical_category_for(sk.name, sk.category, domain=domain)
+            by_norm_cat.setdefault(nc, []).append((sk.category, sk.name))
+        # Round-robin across normalized categories up to 28 unique skills
+        cat_queues = list(by_norm_cat.values())
+        while cat_queues and len(seen_base) < 28:
+            next_queues = []
+            for q in cat_queues:
+                if q and len(seen_base) < 28:
+                    raw_c, s_name = q.pop(0)
+                    _add_skill(raw_c, s_name)
+                if q:
+                    next_queues.append(q)
+            cat_queues = next_queues
 
-        # Prioritize JD-matching skills first inside each category
+        # Prioritize JD-matching skills first inside each category, cap per-category items cleanly
         if jd_lower:
             for cat in cleaned_cats:
                 cleaned_cats[cat].sort(key=lambda s: not _term_in_jd(s, jd_lower))
+        for cat in list(cleaned_cats.keys()):
+            cleaned_cats[cat] = cleaned_cats[cat][:9]
 
         payload.skills_by_category = cleaned_cats
 
@@ -401,33 +680,99 @@ def _deterministic_tailor(
     domain = detect_domain(role, job_description)
     jd_keywords = extract_jd_keywords(job_description)
     jd_lower_set = {k.lower() for k in jd_keywords}
+    role_tokens = {
+        w for w in re.findall(r"[a-z]{3,}", (role or "").lower())
+        if w not in {"senior", "junior", "associate", "intern", "lead", "staff", "the", "and", "for"}
+    }
     verified_skills = graph.all_verified_skills_lower()
 
-    # Categorize only verified skills, prioritizing JD matches first
+    # Categorize only verified skills using domain-native categories, prioritizing JD matches first
     cats: dict[str, list[str]] = {}
     for sk in sorted(graph.skills, key=lambda s: s.name.lower() not in jd_lower_set):
-        cats.setdefault(sk.category, [])
-        if sk.name not in cats[sk.category]:
-            cats[sk.category].append(sk.name)
+        norm_cat = _canonical_category_for(sk.name, sk.category, domain=domain)
+        cats.setdefault(norm_cat, [])
+        if sk.name not in cats[norm_cat]:
+            cats[norm_cat].append(sk.name)
     if not cats and verified_skills:
-        cats["Technical Skills"] = sorted({s.title() for s in verified_skills})[:12]
+        fallback_cat = "Technical Skills" if domain in _TECH_DOMAINS else "Core Competencies"
+        cats[fallback_cat] = sorted({s.title() for s in verified_skills})[:12]
 
     missing = [kw for kw in jd_keywords if kw.lower() not in verified_skills][:10]
 
-    # Score & rank projects by verified keyword overlap
+    # Score & rank work experiences by JD keyword + title overlap (preserving recency tie-break)
+    exp_scored: list[tuple[int, int, TailoredExperienceOut]] = []
+    bold_budget_total = 10
+    for idx, exp in enumerate(graph.work_experiences):
+        blob = f"{exp.title} {exp.company} {' '.join(exp.bullets)}".lower()
+        kw_hits = sum(2 for k in jd_lower_set if k in blob)
+        title_hits = sum(3 for t in role_tokens if t in exp.title.lower())
+        relevance = kw_hits + title_hits
+        exp_scored.append((relevance, -idx, TailoredExperienceOut(
+            source_node_id=exp.node_id,
+            title=exp.title,
+            company=exp.company,
+            location=exp.location,
+            start_date=exp.start_date,
+            end_date=exp.end_date,
+            bullets=[],
+        )))
+    exp_scored.sort(key=lambda t: (t[0], t[1]), reverse=True)
+    exp_by_id = {e.node_id: e for e in graph.work_experiences}
+    max_exps = 4 if len(graph.projects) >= 2 else 5
+    max_bullets_per_exp = 3 if len(exp_scored) >= 4 else 4
+
+    tailored_exps: list[TailoredExperienceOut] = []
+    for _score, _neg_idx, out_exp in exp_scored[:max_exps]:
+        src_exp = exp_by_id[out_exp.source_node_id]
+        # Rank bullets within each role by JD keyword overlap + metric presence
+        ranked_bullets = sorted(
+            src_exp.bullets,
+            key=lambda b: (
+                sum(2 for k in jd_lower_set if k in b.lower())
+                + (1 if re.search(r"\d", b) else 0)
+            ),
+            reverse=True,
+        )[:max_bullets_per_exp]
+        bullets: list[TailoredBullet] = []
+        for b in ranked_bullets:
+            polished = _polish_bullet(b)
+            b_budget = 2 if bold_budget_total > 0 else 0
+            bolded, added_kws = _bold_verified_terms(polished, jd_keywords, budget=b_budget)
+            if bolded != polished:
+                bold_budget_total = max(0, bold_budget_total - 1)
+            bullets.append(
+                TailoredBullet(
+                    text=bolded,
+                    source_node_id=src_exp.node_id,
+                    original_text=b,
+                    added_keywords=added_kws,
+                )
+            )
+        out_exp.bullets = bullets
+        tailored_exps.append(out_exp)
+
+    # Score & rank projects / leadership / volunteer entries by verified keyword overlap
     scored_projects: list[TailoredProjectOut] = []
+    max_proj_bullets = 4 if not tailored_exps else (2 if len(tailored_exps) >= 3 else 3)
     for proj in graph.projects:
         all_tech = list(dict.fromkeys([*proj.github_verified_tech, *proj.tech_stack]))
-        overlap = [t for t in all_tech if t.lower() in jd_lower_set]
-        bullets = [
-            TailoredBullet(
-                text=b,
-                source_node_id=proj.node_id,
-                original_text=b,
-                added_keywords=[k for k in overlap if k.lower() in b.lower()],
+        proj_blob = f"{proj.name} {' '.join(all_tech)} {' '.join(proj.bullets)}".lower()
+        overlap = [k for k in jd_keywords if k.lower() in proj_blob]
+        bullets = []
+        for b in proj.bullets[:max_proj_bullets]:
+            polished = _polish_bullet(b)
+            b_budget = 2 if bold_budget_total > 0 else 0
+            bolded, added_kws = _bold_verified_terms(polished, jd_keywords, budget=b_budget)
+            if bolded != polished:
+                bold_budget_total = max(0, bold_budget_total - 1)
+            bullets.append(
+                TailoredBullet(
+                    text=bolded,
+                    source_node_id=proj.node_id,
+                    original_text=b,
+                    added_keywords=added_kws or [k for k in overlap if k.lower() in b.lower()],
+                )
             )
-            for b in proj.bullets[:4]
-        ]
         scored_projects.append(
             TailoredProjectOut(
                 source_node_id=proj.node_id,
@@ -436,41 +781,20 @@ def _deterministic_tailor(
                 url=proj.url,
                 tech_stack=all_tech[:6],
                 github_verified=bool(proj.github_verified_tech),
-                relevance_score=len(overlap),
+                relevance_score=len(overlap) + (1 if proj.bullets else 0),
                 bullets=bullets,
             )
         )
     scored_projects.sort(key=lambda p: p.relevance_score, reverse=True)
-
-    tailored_exps: list[TailoredExperienceOut] = []
-    for exp in graph.work_experiences:
-        matched_in_exp = [s for s in exp.skills if s.lower() in jd_lower_set]
-        bullets = [
-            TailoredBullet(
-                text=b,
-                source_node_id=exp.node_id,
-                original_text=b,
-                added_keywords=[k for k in matched_in_exp if k.lower() in b.lower()],
-            )
-            for b in exp.bullets[:4]
-        ]
-        tailored_exps.append(
-            TailoredExperienceOut(
-                source_node_id=exp.node_id,
-                title=exp.title,
-                company=exp.company,
-                location=exp.location,
-                start_date=exp.start_date,
-                end_date=exp.end_date,
-                bullets=bullets,
-            )
-        )
+    max_projects = 3 if len(tailored_exps) <= 2 else 2
 
     matched_top = [kw for kw in jd_keywords if kw.lower() in verified_skills][:4]
-    summary = graph.summary or (
-        f"Results-driven {role} candidate with verified experience in {', '.join(matched_top)}."
-        if matched_top
-        else f"Results-driven candidate targeting {role} at {company}."
+    summary = _synthesize_clean_summary(
+        graph,
+        role=role,
+        company=company,
+        domain=domain,
+        matched_skills=matched_top,
     )
 
     flat_before = " ".join(
@@ -487,8 +811,8 @@ def _deterministic_tailor(
         tailored_summary=summary,
         skills_by_category=cats,
         experiences=tailored_exps,
-        projects=scored_projects[:3],
-        educations=graph.educations,
+        projects=scored_projects[:max_projects],
+        educations=graph.educations[:2],
         missing_skills=missing,
         ats_score_before=scan_before.score,
         ats_score_after=max(scan_before.score, scan_after.score),
@@ -643,47 +967,62 @@ class TailorEngine:
             f"Dear Hiring Manager,"
         )
 
+        domain = detect_domain(role, job_description)
         if not self._has_live_llm():
             matched = [
                 k for k in extract_jd_keywords(job_description) if k.lower() in graph.all_verified_skills_lower()
             ][:4]
-            skills_phrase = ", ".join(matched) if matched else "backend systems and full-stack software engineering"
-            proj1_name = (
-                tailored_resume.projects[0].name
-                if tailored_resume and tailored_resume.projects
-                else (graph.projects[0].name if graph.projects else "my recent engineering work")
-            )
-            highlight1 = (
-                tailored_resume.projects[0].bullets[0].text.replace("**", "")
-                if tailored_resume and tailored_resume.projects and tailored_resume.projects[0].bullets
-                else (
-                    graph.projects[0].bullets[0]
-                    if graph.projects and graph.projects[0].bullets
-                    else (
-                        graph.work_experiences[0].bullets[0]
-                        if graph.work_experiences and graph.work_experiences[0].bullets
-                        else "building reliable systems end-to-end."
-                    )
+            domain_phrase = {
+                "swe": "software engineering and scalable systems",
+                "data_ml": "machine learning and data-driven engineering",
+                "hardware_ce": "computer engineering and networked systems",
+                "finance": "financial analysis, modeling, and business partnering",
+                "consulting": "strategy, market analysis, and executive problem-solving",
+                "research": "laboratory research and clinical data analysis",
+                "healthcare": "patient-centered clinical care and interdisciplinary teamwork",
+                "marketing": "digital marketing, content strategy, and audience growth",
+                "sales": "client relationships and revenue growth",
+                "retail_ops": "store operations, merchandising, and customer service",
+            }.get(domain, "cross-functional execution and measurable results")
+            skills_phrase = ", ".join(matched) if matched else domain_phrase
+
+            has_exp = bool(tailored_resume and tailored_resume.experiences) or bool(graph.work_experiences)
+            if has_exp:
+                exp0 = (tailored_resume.experiences[0] if tailored_resume and tailored_resume.experiences else graph.work_experiences[0])
+                lead_title = f"{exp0.title} at {exp0.company}" if exp0.company else exp0.title
+                highlight1 = (
+                    (exp0.bullets[0].text if hasattr(exp0.bullets[0], "text") else exp0.bullets[0]).replace("**", "")
+                    if exp0.bullets
+                    else f"delivering measurable impact in {domain_phrase}."
                 )
-            )
-            highlight2 = (
-                tailored_resume.projects[1].bullets[0].text.replace("**", "")
-                if tailored_resume and len(tailored_resume.projects) > 1 and tailored_resume.projects[1].bullets
-                else (
-                    graph.projects[1].bullets[0]
-                    if len(graph.projects) > 1 and graph.projects[1].bullets
-                    else "collaborating effectively to deliver tested, maintainable software under tight deadlines."
+            else:
+                proj0 = (tailored_resume.projects[0] if tailored_resume and tailored_resume.projects else (graph.projects[0] if graph.projects else None))
+                lead_title = f'"{proj0.name}"' if proj0 else "my recent work"
+                highlight1 = (
+                    (proj0.bullets[0].text if hasattr(proj0.bullets[0], "text") else proj0.bullets[0]).replace("**", "")
+                    if proj0 and proj0.bullets
+                    else f"delivering measurable impact in {domain_phrase}."
                 )
-            )
+
+            highlight2 = ""
+            if tailored_resume and len(tailored_resume.experiences) > 1 and tailored_resume.experiences[1].bullets:
+                highlight2 = tailored_resume.experiences[1].bullets[0].text.replace("**", "")
+            elif tailored_resume and tailored_resume.projects and tailored_resume.projects[0].bullets:
+                highlight2 = tailored_resume.projects[0].bullets[0].text.replace("**", "")
+            elif len(graph.projects) > 1 and graph.projects[1].bullets:
+                highlight2 = graph.projects[1].bullets[0]
+            else:
+                highlight2 = f"Collaborating effectively across teams to deliver high-quality results in {domain_phrase}."
+
             body = (
                 f"{formal_header}\n\n"
-                f"{company}'s work in building impactful software systems is directly aligned with my technical goals. "
-                f"With a strong foundation in {skills_phrase}, I want to bring my engineering mindset to the {role} position.\n\n"
-                f"In my recent \"{proj1_name}\" project, I focused on practical, production-minded engineering. "
-                f"{highlight1.rstrip('.')}. This experience strengthened my ability to design clean, scalable software.\n\n"
-                f"Beyond individual technical depth, I adapt quickly to complex engineering challenges. "
+                f"{company}'s commitment to excellence in {domain_phrase} aligns directly with my background and career goals. "
+                f"With verified strengths in {skills_phrase}, I am eager to bring my skills and work ethic to the {role} position.\n\n"
+                f"In my role with {lead_title}, I focused on measurable, high-standard execution. "
+                f"{highlight1.rstrip('.')}. This experience sharpened my ability to deliver reliable outcomes under real-world deadlines.\n\n"
+                f"Beyond individual execution, I adapt quickly and contribute constructively across teams. "
                 f"{highlight2.rstrip('.')}.\n\n"
-                f"I am excited about the opportunity to contribute to {company}'s engineering team. "
+                f"I am excited about the opportunity to contribute to {company} as a {role}. "
                 f"I am available for an interview at your earliest convenience. Thank you for your time and consideration.\n\n"
                 f"Sincerely,\n\n"
                 f"{candidate_name or 'Candidate'}"
@@ -705,18 +1044,18 @@ class TailorEngine:
         )
 
         system_prompt = (
-            f"Write a crisp, formal, {tone}-tone North American software engineering cover letter tailored to the JOB DESCRIPTION "
+            f"Write a crisp, formal, {tone}-tone North American cover letter (detected industry: {domain}) tailored to the JOB DESCRIPTION "
             "using the candidate's TAILORED RESUME FOR THIS JOB (backed strictly by their verified ExperienceGraph).\n\n"
             "EXACT REQUIRED FORMAT (output this exact structure in `body`, plain text, NO markdown asterisks):\n"
             f"{formal_header}\n\n"
-            "[Paragraph 1 — Mission Hook & Positioning (3–4 sentences): Open directly with genuine enthusiasm for the company's specific mission/product from the JD. Introduce the candidate's degree/background (including GPA/academic foundation if present) and core stack, and state excitement for the exact role.]\n\n"
-            "[Paragraph 2 — Deep Dive on Tailored Project #1 (4–5 sentences): Start with what the company values technically from the JD, then dive into the #1 most relevant project from the TAILORED RESUME by name (in quotes), citing concrete architecture, stack, and measurable outcomes.]\n\n"
-            "[Paragraph 3 — Deep Dive on Tailored Project #2 / Collaboration & Adaptability (3–4 sentences): Connect a second JD priority (collaboration, OOP/algorithms, testing, fast iteration, or second tech stack) to a second project or experience from the TAILORED RESUME.]\n\n"
-            "[Paragraph 4 — Closing & Call to Action (2–3 sentences): Tie back to the company's culture/team, summarize why the candidate is a strong fit, state availability for an interview, and thank them for their time and consideration.]\n\n"
+            "[Paragraph 1 — Mission Hook & Positioning (3–4 sentences): Open directly with genuine enthusiasm for the company's specific mission/work from the JD. Introduce the candidate's degree/background (including GPA if present) and core strengths, and state excitement for the exact role.]\n\n"
+            "[Paragraph 2 — Deep Dive on Top Experience or Project #1 (4–5 sentences): Start with what the employer values from the JD, then dive into the #1 most relevant role or project from the TAILORED RESUME by name, citing concrete work, tools/methods, and measurable outcomes.]\n\n"
+            "[Paragraph 3 — Second Experience / Collaboration & Adaptability (3–4 sentences): Connect a second JD priority to a second role, clinical/lab experience, leadership activity, or project from the TAILORED RESUME.]\n\n"
+            "[Paragraph 4 — Closing & Call to Action (2–3 sentences): Tie back to the employer's culture/team, summarize why the candidate is a strong fit, state availability for an interview, and thank them for their time and consideration.]\n\n"
             "Sincerely,\n\n"
             f"{candidate_name or 'Candidate'}\n\n"
             "STRICT RULES:\n"
-            "1. ZERO HALLUCINATIONS: Every project name, metric, language, tool, GPA, and school MUST come directly from the TAILORED RESUME or ExperienceGraph. Never invent a project, award, or skill not present.\n"
+            "1. ZERO HALLUCINATIONS: Every role, project name, metric, skill, GPA, and school MUST come directly from the TAILORED RESUME or ExperienceGraph. Never invent facts not present.\n"
             "2. Keep total body length ~300–370 words so it fits cleanly on 1 single Letter page.\n"
             "3. Zero markdown (`**`, `#`, `-` bullets) — write clean prose paragraphs only.\n"
             "4. Never open Paragraph 1 with 'I am writing to express my interest in...'.\n"
