@@ -9,7 +9,13 @@ from smartresume.api.deps import get_app_settings, get_current_user
 from smartresume.config import Settings
 from smartresume.db.models import User
 from smartresume.db.session import get_db_session
-from smartresume.domain.schemas import AuthResponse, LoginRequest, RegisterRequest, UserResponse
+from smartresume.domain.schemas import (
+    AuthResponse,
+    ChangePasswordRequest,
+    LoginRequest,
+    RegisterRequest,
+    UserResponse,
+)
 from smartresume.services.auth_service import (
     AuthError,
     AuthService,
@@ -100,3 +106,37 @@ async def logout(
 @router.get("/me", response_model=UserResponse)
 async def me(current_user: User = Depends(get_current_user)) -> UserResponse:
     return UserResponse.model_validate(current_user)
+
+
+@router.post("/change-password", response_model=AuthResponse)
+async def change_password(
+    payload: ChangePasswordRequest,
+    response: Response,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    cfg: Settings = Depends(get_app_settings),
+) -> AuthResponse:
+    service = AuthService(session, cfg)
+    try:
+        user, access_token, refresh_token = await service.change_password(
+            user=current_user,
+            current_password=payload.current_password,
+            new_password=payload.new_password,
+        )
+    except AuthError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+    set_auth_cookies(response, access_token=access_token, refresh_token=refresh_token, cfg=cfg)
+    return AuthResponse(user=UserResponse.model_validate(user), access_token=access_token)
+
+
+@router.post("/logout-all", status_code=status.HTTP_204_NO_CONTENT)
+async def logout_all(
+    response: Response,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    cfg: Settings = Depends(get_app_settings),
+) -> None:
+    service = AuthService(session, cfg)
+    await service.revoke_all_refresh_tokens(current_user.id)
+    clear_auth_cookies(response, cfg)

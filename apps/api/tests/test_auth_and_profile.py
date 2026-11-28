@@ -130,3 +130,51 @@ async def test_profile_update_persists(client: AsyncClient) -> None:
 
     me = await client.get("/api/v1/auth/me")
     assert me.json()["full_name"] == "Zen Builder"
+
+
+@pytest.mark.asyncio
+async def test_change_password_and_logout_all(client: AsyncClient) -> None:
+    reg = await client.post(
+        "/api/v1/auth/register",
+        json={"email": "sec@example.com", "password": "OldPassword123!", "full_name": "Old Name"},
+    )
+    assert reg.status_code == 201
+    old_refresh = reg.cookies.get("sr_refresh")
+    assert old_refresh
+
+    # Wrong current password rejected
+    bad = await client.post(
+        "/api/v1/auth/change-password",
+        json={"current_password": "WrongPassword!", "new_password": "NewPassword456!"},
+    )
+    assert bad.status_code == 400
+
+    # Valid password change rotates tokens and revokes previous refresh token
+    changed = await client.post(
+        "/api/v1/auth/change-password",
+        json={"current_password": "OldPassword123!", "new_password": "NewPassword456!"},
+    )
+    assert changed.status_code == 200
+    new_refresh = changed.cookies.get("sr_refresh")
+    assert new_refresh and new_refresh != old_refresh
+
+    # Old refresh token must be revoked
+    client.cookies.set("sr_refresh", old_refresh)
+    assert (await client.post("/api/v1/auth/refresh")).status_code == 401
+
+    # Old password fails login, new password succeeds
+    client.cookies.clear()
+    assert (
+        await client.post("/api/v1/auth/login", json={"email": "sec@example.com", "password": "OldPassword123!"})
+    ).status_code == 401
+    login_new = await client.post(
+        "/api/v1/auth/login", json={"email": "sec@example.com", "password": "NewPassword456!"}
+    )
+    assert login_new.status_code == 200
+    active_refresh = login_new.cookies.get("sr_refresh")
+    assert active_refresh
+
+    # Logout-all revokes all active sessions
+    assert (await client.post("/api/v1/auth/logout-all")).status_code == 204
+    client.cookies.set("sr_refresh", active_refresh)
+    assert (await client.post("/api/v1/auth/refresh")).status_code == 401

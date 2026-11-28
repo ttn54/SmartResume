@@ -239,6 +239,51 @@ class AuthService:
             stored.revoked_at = datetime.now(UTC)
             await self.session.commit()
 
+    async def revoke_all_refresh_tokens(self, user_id: uuid.UUID) -> int:
+        result = await self.session.execute(
+            select(RefreshToken).where(
+                RefreshToken.user_id == user_id,
+                RefreshToken.revoked_at.is_(None),
+            )
+        )
+        now = datetime.now(UTC)
+        rows = list(result.scalars().all())
+        for row in rows:
+            row.revoked_at = now
+        await self.session.commit()
+        return len(rows)
+
+    async def change_password(
+        self,
+        *,
+        user: User,
+        current_password: str,
+        new_password: str,
+    ) -> tuple[User, str, str]:
+        if not user.password_hash or not verify_password(current_password, user.password_hash):
+            raise AuthError("Current password is incorrect.", status_code=400)
+        if current_password == new_password:
+            raise AuthError("New password must be different from your current password.", status_code=400)
+
+        user.password_hash = hash_password(new_password)
+
+        # Revoke all previous refresh tokens so other devices must re-authenticate
+        now = datetime.now(UTC)
+        res = await self.session.execute(
+            select(RefreshToken).where(
+                RefreshToken.user_id == user.id,
+                RefreshToken.revoked_at.is_(None),
+            )
+        )
+        for row in res.scalars().all():
+            row.revoked_at = now
+
+        access_token = create_access_token(user, self.cfg)
+        refresh_token = await self._issue_refresh_token(user.id)
+        await self.session.commit()
+        await self.session.refresh(user)
+        return user, access_token, refresh_token
+
     async def _issue_refresh_token(self, user_id: uuid.UUID) -> str:
         raw = secrets.token_urlsafe(48)
         expires_at = datetime.now(UTC) + timedelta(days=self.cfg.jwt_refresh_token_expire_days)
