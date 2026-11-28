@@ -10,7 +10,11 @@ from typing import Literal
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-_ROOT_ENV = Path(__file__).resolve().parents[4] / ".env"
+_HERE = Path(__file__).resolve()
+_ROOT_ENV = next(
+    (parent / ".env" for parent in _HERE.parents if (parent / ".env").is_file()),
+    Path(".env"),
+)
 
 
 class Settings(BaseSettings):
