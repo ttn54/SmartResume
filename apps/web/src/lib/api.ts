@@ -91,7 +91,18 @@ export async function apiFetch<T>(
     let detail = `Request failed (${res.status})`;
     try {
       const errBody = await res.json();
-      detail = errBody.detail || detail;
+      if (errBody?.detail && typeof errBody.detail === "object") {
+        detail = errBody.detail.message || JSON.stringify(errBody.detail);
+        if (
+          res.status === 402 &&
+          errBody.detail.code === "QUOTA_EXCEEDED" &&
+          typeof window !== "undefined"
+        ) {
+          window.dispatchEvent(new CustomEvent("smartresume:quota-exceeded", { detail: errBody.detail }));
+        }
+      } else if (errBody?.detail) {
+        detail = String(errBody.detail);
+      }
     } catch {
       // keep default message
     }

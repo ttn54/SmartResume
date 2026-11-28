@@ -1,17 +1,27 @@
-"""Transparent Stripe Billing + Immutable Double-Entry Credit Ledger."""
+"""Transparent Stripe Billing, Plan Quotas & Immutable Double-Entry Credit Ledger."""
 
 from __future__ import annotations
 
+import hashlib
+import hmac
+import time
 import uuid
 from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Literal
 
-from sqlalchemy import desc, select
+import httpx
+from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from smartresume.config import Settings
 from smartresume.db.models import (
+    ApplicationKit,
     CreditLedgerEntry,
+    InterviewSession,
     StripeEvent,
     Subscription,
+    User,
     UserCreditWallet,
 )
 from smartresume.domain.enums import CreditTxType, PlanCode
@@ -22,6 +32,7 @@ class PlanDefinition:
     code: str
     name: str
     price_usd: int
+    annual_price_usd: int
     billing_interval: str
     monthly_credits: int
     highlights: list[str]
@@ -32,41 +43,45 @@ PRICING_CATALOG: list[PlanDefinition] = [
         code=PlanCode.FREE.value,
         name="Free",
         price_usd=0,
+        annual_price_usd=0,
         billing_interval="month",
         monthly_credits=5,
         highlights=[
-            "Unlimited job search & Match Evidence cards",
-            "Public ATS Resume Scanner & Cover Letter Studio",
             "3 fact-grounded tailored resumes / month",
-            "2 AI Mock Interviews + permanent tracker & export",
+            "2 formal 1-page cover letters / month",
+            "1 AI STAR Mock Interview / month",
+            "Unlimited multi-industry job search & ATS scanner",
+            "Permanent application tracker & CSV export",
         ],
     ),
     PlanDefinition(
         code=PlanCode.PRO_MONTHLY.value,
         name="Pro",
         price_usd=19,
+        annual_price_usd=15,
         billing_interval="month",
         monthly_credits=50,
         highlights=[
-            "Unlimited tailored resumes & cover letters (PDF/DOCX/TXT)",
-            "Hosted shareable resume links (/r/{slug})",
-            "Answer Library + Dedicated Smart Reply Inbox",
-            "50 non-expiring Auto-Apply credits / month (Review Mode)",
-            "Automatic +1 credit refund on failed or expired jobs",
+            "Unlimited tailored resumes & inline live ATS editor",
+            "Unlimited formal 1-page Cover Letters (PDF / DOCX)",
+            "Paste Any Job URL scraper + 1-Click Application Packet .zip",
+            "Hosted shareable resume links (/r/{slug}) + recruiter analytics",
+            "Unlimited AI Mock Interviews + 50 non-expiring credits / mo",
         ],
     ),
     PlanDefinition(
         code=PlanCode.POWER_MONTHLY.value,
-        name="Power (Swarm)",
+        name="Power",
         price_usd=49,
+        annual_price_usd=39,
         billing_interval="month",
         monthly_credits=250,
         highlights=[
-            "Everything in Pro + Hybrid & Full Auto modes",
-            "250 non-expiring Auto-Apply credits / month",
-            "Priority tailoring queue + Live Interview Coach",
-            "Full Public OAuth 2.1 MCP Server read+write access",
-            "Permanent read & ZIP/CSV export even after cancelling",
+            "Everything in Pro + flagship AI model priority routing",
+            "Production Chrome Extension unlimited Workday/Greenhouse autofill",
+            "Dedicated Smart Reply Inbox with automatic forwarding & AI drafts",
+            "250 non-expiring credits / month + Remote MCP Server access",
+            "One-click self-serve cancel — permanent read/export access forever",
         ],
     ),
 ]
@@ -76,13 +91,95 @@ CREDIT_PACKS: dict[str, tuple[int, int]] = {
     "pack_300": (300, 60),
 }
 
+QuotaFeature = Literal["tailor", "cover_letter", "interview"]
+
+# None means unlimited
+PLAN_ENTITLEMENTS: dict[str, dict[str, int | None]] = {
+    PlanCode.FREE.value: {
+        "tailor": 3,
+        "cover_letter": 2,
+        "interview": 1,
+    },
+    PlanCode.PRO_MONTHLY.value: {
+        "tailor": None,
+        "cover_letter": None,
+        "interview": None,
+    },
+    PlanCode.PRO_ANNUAL.value: {
+        "tailor": None,
+        "cover_letter": None,
+        "interview": None,
+    },
+    PlanCode.POWER_MONTHLY.value: {
+        "tailor": None,
+        "cover_letter": None,
+        "interview": None,
+    },
+    PlanCode.POWER_ANNUAL.value: {
+        "tailor": None,
+        "cover_letter": None,
+        "interview": None,
+    },
+}
+
 
 class InsufficientCreditsError(Exception):
     pass
 
 
+class QuotaExceededError(Exception):
+    def __init__(self, feature: str, limit: int, used: int, plan_code: str) -> None:
+        self.feature = feature
+        self.limit = limit
+        self.used = used
+        self.plan_code = plan_code
+        super().__init__(
+            f"Monthly {feature.replace('_', ' ')} limit reached ({used}/{limit} on {plan_code} plan). Upgrade to Pro for unlimited access."
+        )
+
+    def to_http_detail(self) -> dict[str, object]:
+        return {
+            "code": "QUOTA_EXCEEDED",
+            "feature": self.feature,
+            "limit": self.limit,
+            "used": self.used,
+            "plan_code": self.plan_code,
+            "message": str(self),
+            "upgrade_url": "/app/billing",
+        }
+
+
+def verify_stripe_signature(payload_bytes: bytes, sig_header: str, webhook_secret: str) -> bool:
+    """Verify Stripe-Signature header (HMAC-SHA256) with 5-minute replay tolerance."""
+    if not sig_header or not webhook_secret:
+        return False
+    parts: dict[str, list[str]] = {}
+    for item in sig_header.split(","):
+        if "=" in item:
+            k, v = item.strip().split("=", 1)
+            parts.setdefault(k, []).append(v)
+    timestamps = parts.get("t", [])
+    v1_sigs = parts.get("v1", [])
+    if not timestamps or not v1_sigs:
+        return False
+    try:
+        ts = int(timestamps[0])
+    except ValueError:
+        return False
+    if abs(int(time.time()) - ts) > 300:
+        return False
+    signed_payload = f"{ts}.".encode() + payload_bytes
+    expected = hmac.new(webhook_secret.encode("utf-8"), signed_payload, hashlib.sha256).hexdigest()
+    return any(hmac.compare_digest(expected, sig) for sig in v1_sigs)
+
+
+def _month_start_utc() -> datetime:
+    now = datetime.now(UTC)
+    return now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+
+
 class BillingService:
-    """Manages plans and transactional double-entry credit accounting."""
+    """Manages Stripe checkout/portal/webhooks, monthly quotas, and double-entry credits."""
 
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
@@ -104,6 +201,70 @@ class BillingService:
             select(CreditLedgerEntry).where(CreditLedgerEntry.idempotency_key == key)
         )
         return res.scalar_one_or_none() is not None
+
+    async def get_plan_code(self, user_id: uuid.UUID) -> str:
+        res = await self.session.execute(
+            select(Subscription).where(Subscription.user_id == user_id)
+        )
+        sub = res.scalar_one_or_none()
+        if sub is None or sub.status not in {"active", "trialing"}:
+            return PlanCode.FREE.value
+        return sub.plan_code
+
+    async def get_monthly_usage(self, user_id: uuid.UUID) -> dict:
+        plan_code = await self.get_plan_code(user_id)
+        entitlements = PLAN_ENTITLEMENTS.get(plan_code, PLAN_ENTITLEMENTS[PlanCode.FREE.value])
+        since = _month_start_utc()
+
+        tailor_count = int(
+            (
+                await self.session.execute(
+                    select(func.count(ApplicationKit.id)).where(
+                        ApplicationKit.user_id == user_id,
+                        ApplicationKit.created_at >= since,
+                    )
+                )
+            ).scalar_one()
+            or 0
+        )
+        cl_count = int(
+            (
+                await self.session.execute(
+                    select(func.count(ApplicationKit.id)).where(
+                        ApplicationKit.user_id == user_id,
+                        ApplicationKit.created_at >= since,
+                        ApplicationKit.cover_letter_text.is_not(None),
+                    )
+                )
+            ).scalar_one()
+            or 0
+        )
+        interview_count = int(
+            (
+                await self.session.execute(
+                    select(func.count(InterviewSession.id)).where(
+                        InterviewSession.user_id == user_id,
+                        InterviewSession.created_at >= since,
+                    )
+                )
+            ).scalar_one()
+            or 0
+        )
+        return {
+            "plan_code": plan_code,
+            "period_start": since.isoformat(),
+            "tailor": {"used": tailor_count, "limit": entitlements["tailor"]},
+            "cover_letter": {"used": cl_count, "limit": entitlements["cover_letter"]},
+            "interview": {"used": interview_count, "limit": entitlements["interview"]},
+        }
+
+    async def enforce_quota(self, user_id: uuid.UUID, feature: QuotaFeature) -> None:
+        usage = await self.get_monthly_usage(user_id)
+        bucket = usage[feature]
+        limit = bucket["limit"]
+        used = bucket["used"]
+        if limit is not None and used >= limit:
+            raise QuotaExceededError(feature=feature, limit=limit, used=used, plan_code=usage["plan_code"])
 
     async def grant_credits(
         self,
@@ -184,9 +345,23 @@ class BillingService:
             note=note,
         )
 
-    async def switch_plan(self, *, user_id: uuid.UUID, plan_code: str) -> dict:
-        plan = next((p for p in PRICING_CATALOG if p.code == plan_code), None)
-        if plan is None:
+    async def switch_plan(
+        self,
+        *,
+        user_id: uuid.UUID,
+        plan_code: str,
+        stripe_customer_id: str | None = None,
+        stripe_subscription_id: str | None = None,
+        status: str = "active",
+    ) -> dict:
+        valid_codes = {
+            PlanCode.FREE.value,
+            PlanCode.PRO_MONTHLY.value,
+            PlanCode.PRO_ANNUAL.value,
+            PlanCode.POWER_MONTHLY.value,
+            PlanCode.POWER_ANNUAL.value,
+        }
+        if plan_code not in valid_codes:
             raise ValueError(f"Unknown plan_code: {plan_code}")
 
         res = await self.session.execute(
@@ -194,24 +369,35 @@ class BillingService:
         )
         sub = res.scalar_one_or_none()
         if sub is None:
-            sub = Subscription(user_id=user_id, plan_code=plan.code, status="active")
+            sub = Subscription(
+                user_id=user_id,
+                plan_code=plan_code,
+                status=status,
+                stripe_customer_id=stripe_customer_id,
+                stripe_subscription_id=stripe_subscription_id,
+            )
             self.session.add(sub)
         else:
-            sub.plan_code = plan.code
-            sub.status = "active"
+            sub.plan_code = plan_code
+            sub.status = status
             sub.cancel_at_period_end = False
+            if stripe_customer_id:
+                sub.stripe_customer_id = stripe_customer_id
+            if stripe_subscription_id:
+                sub.stripe_subscription_id = stripe_subscription_id
         await self.session.commit()
 
+        monthly_credits = 250 if plan_code.startswith("power") else (50 if plan_code.startswith("pro") else 0)
         balance = (await self._lock_wallet(user_id)).balance
-        if plan.monthly_credits > 0 and plan.code != PlanCode.FREE.value:
+        if monthly_credits > 0 and status == "active":
             balance = await self.grant_credits(
                 user_id=user_id,
-                amount=plan.monthly_credits,
+                amount=monthly_credits,
                 tx_type=CreditTxType.GRANT_SUBSCRIPTION,
-                idempotency_key=f"plan-switch:{user_id}:{plan.code}:{uuid.uuid4().hex[:8]}",
-                note=f"Activated {plan.name} plan (+{plan.monthly_credits} credits)",
+                idempotency_key=f"plan-switch:{user_id}:{plan_code}:{uuid.uuid4().hex[:8]}",
+                note=f"Activated {plan_code} plan (+{monthly_credits} credits)",
             )
-        return {"plan_code": plan.code, "status": "active", "credit_balance": balance}
+        return {"plan_code": plan_code, "status": status, "credit_balance": balance}
 
     async def purchase_credit_pack(self, *, user_id: uuid.UUID, pack_code: str) -> dict:
         if pack_code not in CREDIT_PACKS:
@@ -226,6 +412,99 @@ class BillingService:
         )
         return {"pack_code": pack_code, "credits_added": credits, "credit_balance": balance}
 
+    async def create_stripe_checkout(
+        self,
+        *,
+        user: User,
+        cfg: Settings,
+        mode: Literal["subscription", "payment"],
+        plan_code: str | None = None,
+        pack_code: str | None = None,
+    ) -> dict:
+        if not cfg.stripe_secret_key:
+            raise RuntimeError("Stripe billing is not configured on this server yet.")
+
+        price_map = {
+            PlanCode.PRO_MONTHLY.value: cfg.stripe_price_pro_monthly,
+            PlanCode.PRO_ANNUAL.value: cfg.stripe_price_pro_annual,
+            PlanCode.POWER_MONTHLY.value: cfg.stripe_price_power_monthly,
+            PlanCode.POWER_ANNUAL.value: cfg.stripe_price_power_annual,
+            "pack_100": cfg.stripe_price_pack_100,
+            "pack_300": cfg.stripe_price_pack_300,
+        }
+        key = plan_code if mode == "subscription" else pack_code
+        if not key or key not in price_map:
+            raise ValueError(f"Invalid billing item: {key}")
+
+        base = cfg.app_base_url.rstrip("/")
+        form: dict[str, str] = {
+            "mode": mode,
+            "success_url": f"{base}/app/billing?checkout=success",
+            "cancel_url": f"{base}/app/billing?checkout=cancelled",
+            "allow_promotion_codes": "true",
+            "client_reference_id": str(user.id),
+            "customer_email": user.email,
+            "metadata[user_id]": str(user.id),
+            "line_items[0][quantity]": "1",
+        }
+        if plan_code:
+            form["metadata[plan_code]"] = plan_code
+        if pack_code:
+            creds, _price = CREDIT_PACKS[pack_code]
+            form["metadata[pack_code]"] = pack_code
+            form["metadata[credits]"] = str(creds)
+
+        configured_price_id = price_map[key]
+        if configured_price_id:
+            form["line_items[0][price]"] = configured_price_id
+        else:
+            # Inline price_data fallback so Stripe test mode works even before pre-creating Price IDs
+            if mode == "subscription":
+                is_annual = key.endswith("_annual")
+                is_power = key.startswith("power")
+                unit_amount = (3900 * 12 if is_annual else 4900) if is_power else (1500 * 12 if is_annual else 1900)
+                form["line_items[0][price_data][currency]"] = "usd"
+                form["line_items[0][price_data][unit_amount]"] = str(unit_amount)
+                form["line_items[0][price_data][recurring][interval]"] = "year" if is_annual else "month"
+                form["line_items[0][price_data][product_data][name]"] = f"SmartResume {key.replace('_', ' ').title()}"
+            else:
+                creds, price_usd = CREDIT_PACKS[key]
+                form["line_items[0][price_data][currency]"] = "usd"
+                form["line_items[0][price_data][unit_amount]"] = str(price_usd * 100)
+                form["line_items[0][price_data][product_data][name]"] = f"SmartResume {creds} Credit Pack"
+
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            resp = await client.post(
+                "https://api.stripe.com/v1/checkout/sessions",
+                data=form,
+                headers={"Authorization": f"Bearer {cfg.stripe_secret_key}"},
+            )
+            resp.raise_for_status()
+            data = resp.json()
+        return {"checkout_url": data["url"], "session_id": data["id"]}
+
+    async def create_stripe_portal(self, *, user_id: uuid.UUID, cfg: Settings) -> dict:
+        if not cfg.stripe_secret_key:
+            raise RuntimeError("Stripe billing is not configured on this server yet.")
+        res = await self.session.execute(
+            select(Subscription).where(Subscription.user_id == user_id)
+        )
+        sub = res.scalar_one_or_none()
+        if sub is None or not sub.stripe_customer_id:
+            raise ValueError("No active Stripe customer profile found for this account yet.")
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            resp = await client.post(
+                "https://api.stripe.com/v1/billing_portal/sessions",
+                data={
+                    "customer": sub.stripe_customer_id,
+                    "return_url": f"{cfg.app_base_url.rstrip('/')}/app/billing",
+                },
+                headers={"Authorization": f"Bearer {cfg.stripe_secret_key}"},
+            )
+            resp.raise_for_status()
+            data = resp.json()
+        return {"portal_url": data["url"]}
+
     async def record_stripe_event_once(self, event_id: str, event_type: str) -> bool:
         """Return True if this Stripe event is new and recorded; False if duplicate."""
         res = await self.session.execute(
@@ -237,12 +516,103 @@ class BillingService:
         await self.session.commit()
         return True
 
-    async def get_billing_summary(self, user_id: uuid.UUID) -> dict:
+    async def process_stripe_event(self, event: dict) -> dict:
+        event_id = str(event.get("id") or "")
+        event_type = str(event.get("type") or "")
+        if not event_id or not event_type:
+            raise ValueError("Invalid Stripe event payload.")
+
+        is_new = await self.record_stripe_event_once(event_id, event_type)
+        if not is_new:
+            return {"status": "duplicate_ignored", "event_id": event_id}
+
+        obj = (event.get("data") or {}).get("object") if isinstance(event.get("data"), dict) else {}
+        metadata = obj.get("metadata") if isinstance(obj, dict) and isinstance(obj.get("metadata"), dict) else {}
+
+        # Support both official Stripe event shape and flat test payload shape
+        raw_uid = metadata.get("user_id") or obj.get("client_reference_id") or event.get("user_id")
+        parsed_uid: uuid.UUID | None = None
+        if raw_uid:
+            try:
+                parsed_uid = uuid.UUID(str(raw_uid))
+            except ValueError:
+                parsed_uid = None
+
+        if event_type == "checkout.session.completed":
+            credits_val = int(metadata.get("credits") or event.get("credits") or 0)
+            plan_code = str(metadata.get("plan_code") or "")
+            if parsed_uid and plan_code:
+                await self.switch_plan(
+                    user_id=parsed_uid,
+                    plan_code=plan_code,
+                    stripe_customer_id=str(obj.get("customer") or "") or None,
+                    stripe_subscription_id=str(obj.get("subscription") or "") or None,
+                    status="active",
+                )
+            elif parsed_uid and credits_val > 0:
+                await self.grant_credits(
+                    user_id=parsed_uid,
+                    amount=credits_val,
+                    tx_type=CreditTxType.GRANT_PACK,
+                    idempotency_key=f"stripe:{event_id}",
+                    reference_id=event_id,
+                    note="Stripe checkout credit pack",
+                )
+        elif event_type == "customer.subscription.updated":
+            sub_id = str(obj.get("id") or "")
+            cust_id = str(obj.get("customer") or "")
+            stmt = select(Subscription)
+            if sub_id:
+                stmt = stmt.where(Subscription.stripe_subscription_id == sub_id)
+            elif cust_id:
+                stmt = stmt.where(Subscription.stripe_customer_id == cust_id)
+            elif parsed_uid:
+                stmt = stmt.where(Subscription.user_id == parsed_uid)
+            res = await self.session.execute(stmt)
+            sub = res.scalar_one_or_none()
+            if sub is not None:
+                sub.status = str(obj.get("status") or sub.status)
+                sub.cancel_at_period_end = bool(obj.get("cancel_at_period_end", sub.cancel_at_period_end))
+                if metadata.get("plan_code"):
+                    sub.plan_code = str(metadata["plan_code"])
+                await self.session.commit()
+        elif event_type == "customer.subscription.deleted":
+            sub_id = str(obj.get("id") or "")
+            cust_id = str(obj.get("customer") or "")
+            stmt = select(Subscription)
+            if sub_id:
+                stmt = stmt.where(Subscription.stripe_subscription_id == sub_id)
+            elif cust_id:
+                stmt = stmt.where(Subscription.stripe_customer_id == cust_id)
+            elif parsed_uid:
+                stmt = stmt.where(Subscription.user_id == parsed_uid)
+            res = await self.session.execute(stmt)
+            sub = res.scalar_one_or_none()
+            if sub is not None:
+                sub.plan_code = PlanCode.FREE.value
+                sub.status = "canceled"
+                sub.cancel_at_period_end = False
+                await self.session.commit()
+        elif event_type == "invoice.payment_failed":
+            cust_id = str(obj.get("customer") or "")
+            if cust_id:
+                res = await self.session.execute(
+                    select(Subscription).where(Subscription.stripe_customer_id == cust_id)
+                )
+                sub = res.scalar_one_or_none()
+                if sub is not None:
+                    sub.status = "past_due"
+                    await self.session.commit()
+
+        return {"status": "processed", "event_id": event_id}
+
+    async def get_billing_summary(self, user_id: uuid.UUID, cfg: Settings | None = None) -> dict:
         sub_res = await self.session.execute(
             select(Subscription).where(Subscription.user_id == user_id)
         )
         sub = sub_res.scalar_one_or_none()
         wallet = await self._lock_wallet(user_id)
+        usage = await self.get_monthly_usage(user_id)
         ledger_res = await self.session.execute(
             select(CreditLedgerEntry)
             .where(CreditLedgerEntry.user_id == user_id)
@@ -264,6 +634,9 @@ class BillingService:
             "plan_code": sub.plan_code if sub else PlanCode.FREE.value,
             "subscription_status": sub.status if sub else "active",
             "cancel_at_period_end": sub.cancel_at_period_end if sub else False,
+            "has_stripe_customer": bool(sub and sub.stripe_customer_id),
+            "stripe_configured": bool(cfg and cfg.stripe_secret_key),
             "credit_balance": wallet.balance,
+            "usage": usage,
             "ledger": entries,
         }

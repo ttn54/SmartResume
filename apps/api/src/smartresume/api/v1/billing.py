@@ -1,22 +1,23 @@
-"""Transparent public pricing, billing summary, plan switching, credit packs & Stripe webhook."""
+"""Transparent public pricing, billing summary, Stripe Checkout/Portal, usage quotas & verified webhooks."""
 
 from __future__ import annotations
 
-import uuid
+import json
 from dataclasses import asdict
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from smartresume.api.deps import get_current_user
+from smartresume.api.deps import get_app_settings, get_current_user
+from smartresume.config import Settings
 from smartresume.db.models import User
 from smartresume.db.session import get_db_session
-from smartresume.domain.enums import CreditTxType
 from smartresume.services.billing_service import (
     CREDIT_PACKS,
     PRICING_CATALOG,
     BillingService,
+    verify_stripe_signature,
 )
 
 router = APIRouter(tags=["billing"])
@@ -30,21 +31,14 @@ class PurchasePackRequest(BaseModel):
     pack_code: str
 
 
-class StripeWebhookPayload(BaseModel):
-    id: str
-    type: str
-    user_id: uuid.UUID | None = None
-    credits: int = 0
-
-
 @router.get("/pricing")
 async def public_pricing() -> dict:
     """100% transparent public pricing — never hidden behind a quiz or login wall."""
     return {
         "currency": "USD",
         "guarantees": [
-            "Non-expiring Auto-Apply credits",
-            "Automatic +1 credit refund on failed, closed, or Chrome-Extension-handoff submissions",
+            "Non-expiring credits",
+            "Automatic +1 credit refund on failed or closed submissions",
             "One-click self-serve cancel — permanent free read & export access to your history",
         ],
         "plans": [asdict(p) for p in PRICING_CATALOG],
@@ -59,8 +53,65 @@ async def public_pricing() -> dict:
 async def get_billing_summary(
     current_user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
+    cfg: Settings = Depends(get_app_settings),
 ) -> dict:
-    return await BillingService(session).get_billing_summary(current_user.id)
+    return await BillingService(session).get_billing_summary(current_user.id, cfg=cfg)
+
+
+@router.get("/billing/usage")
+async def get_billing_usage(
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> dict:
+    return await BillingService(session).get_monthly_usage(current_user.id)
+
+
+@router.post("/billing/checkout/subscription")
+async def checkout_subscription(
+    payload: SwitchPlanRequest,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    cfg: Settings = Depends(get_app_settings),
+) -> dict:
+    try:
+        return await BillingService(session).create_stripe_checkout(
+            user=current_user, cfg=cfg, mode="subscription", plan_code=payload.plan_code
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=status.HTTP_501_NOT_IMPLEMENTED, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+
+@router.post("/billing/checkout/credits")
+async def checkout_credits(
+    payload: PurchasePackRequest,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    cfg: Settings = Depends(get_app_settings),
+) -> dict:
+    try:
+        return await BillingService(session).create_stripe_checkout(
+            user=current_user, cfg=cfg, mode="payment", pack_code=payload.pack_code
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=status.HTTP_501_NOT_IMPLEMENTED, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+
+@router.post("/billing/portal")
+async def billing_portal(
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    cfg: Settings = Depends(get_app_settings),
+) -> dict:
+    try:
+        return await BillingService(session).create_stripe_portal(user_id=current_user.id, cfg=cfg)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=status.HTTP_501_NOT_IMPLEMENTED, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
 
 @router.post("/billing/plan")
@@ -68,7 +119,13 @@ async def switch_plan(
     payload: SwitchPlanRequest,
     current_user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
+    cfg: Settings = Depends(get_app_settings),
 ) -> dict:
+    if cfg.app_env == "production" or cfg.stripe_secret_key:
+        raise HTTPException(
+            status_code=status.HTTP_402_PAYMENT_REQUIRED,
+            detail="Direct plan switching requires Stripe Checkout in production.",
+        )
     try:
         return await BillingService(session).switch_plan(
             user_id=current_user.id, plan_code=payload.plan_code
@@ -82,7 +139,13 @@ async def buy_credit_pack(
     payload: PurchasePackRequest,
     current_user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
+    cfg: Settings = Depends(get_app_settings),
 ) -> dict:
+    if cfg.app_env == "production" or cfg.stripe_secret_key:
+        raise HTTPException(
+            status_code=status.HTTP_402_PAYMENT_REQUIRED,
+            detail="Credit packs require Stripe Checkout in production.",
+        )
     try:
         return await BillingService(session).purchase_credit_pack(
             user_id=current_user.id, pack_code=payload.pack_code
@@ -91,23 +154,30 @@ async def buy_credit_pack(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
 
+@router.post("/billing/webhook")
 @router.post("/webhooks/stripe")
 async def stripe_webhook(
-    payload: StripeWebhookPayload,
+    request: Request,
     session: AsyncSession = Depends(get_db_session),
+    cfg: Settings = Depends(get_app_settings),
 ) -> dict:
-    billing = BillingService(session)
-    is_new = await billing.record_stripe_event_once(payload.id, payload.type)
-    if not is_new:
-        return {"status": "duplicate_ignored", "event_id": payload.id}
-
-    if payload.type == "checkout.session.completed" and payload.user_id and payload.credits > 0:
-        await billing.grant_credits(
-            user_id=payload.user_id,
-            amount=payload.credits,
-            tx_type=CreditTxType.GRANT_PACK,
-            idempotency_key=f"stripe:{payload.id}",
-            reference_id=payload.id,
-            note="Stripe checkout credit pack",
+    raw_body = await request.body()
+    if cfg.stripe_webhook_secret:
+        sig = request.headers.get("stripe-signature", "")
+        if not verify_stripe_signature(raw_body, sig, cfg.stripe_webhook_secret):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid Stripe signature.")
+    elif cfg.app_env == "production":
+        raise HTTPException(
+            status_code=status.HTTP_501_NOT_IMPLEMENTED,
+            detail="STRIPE_WEBHOOK_SECRET is required in production.",
         )
-    return {"status": "processed", "event_id": payload.id}
+
+    try:
+        event = json.loads(raw_body.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Malformed webhook JSON.") from exc
+
+    try:
+        return await BillingService(session).process_stripe_event(event)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc

@@ -1,0 +1,156 @@
+"""Tests for Phase 3: Stripe webhook HMAC signature & idempotency, prod free-mint block, Free vs Pro quotas."""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import time
+
+import pytest
+from httpx import ASGITransport, AsyncClient
+
+from smartresume.api.deps import get_app_settings
+from smartresume.config import Settings
+from smartresume.db.session import DatabaseManager, get_db_session
+from smartresume.main import create_app
+
+
+def _sign_stripe(body: bytes, secret: str) -> str:
+    ts = int(time.time())
+    sig = hmac.new(secret.encode("utf-8"), f"{ts}.".encode() + body, hashlib.sha256).hexdigest()
+    return f"t={ts},v1={sig}"
+
+
+@pytest.mark.asyncio
+async def test_stripe_webhook_signature_idempotency_and_prod_billing_lock(
+    db_manager: DatabaseManager,
+    test_settings: Settings,
+) -> None:
+    wh_secret = "whsec_test_secret_1234567890"
+    prod_cfg = test_settings.model_copy(
+        update={
+            "app_env": "production",
+            "jwt_secret_key": "p" * 64,
+            "stripe_secret_key": "sk_test_fake",
+            "stripe_webhook_secret": wh_secret,
+        }
+    )
+    app = create_app(prod_cfg)
+    app.dependency_overrides[get_app_settings] = lambda: prod_cfg
+
+    async def _override_session():
+        async with db_manager.session_factory() as session:
+            yield session
+
+    app.dependency_overrides[get_db_session] = _override_session
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver") as client:
+        reg = await client.post(
+            "/api/v1/auth/register",
+            json={"email": "payer@smartresume.dev", "password": "Password123!", "full_name": "Payer"},
+        )
+        assert reg.status_code == 201
+        user_id = reg.json()["user"]["id"]
+
+        # Free self-serve plan/pack minting MUST be blocked in production
+        free_plan = await client.post("/api/v1/billing/plan", json={"plan_code": "pro_monthly"})
+        assert free_plan.status_code == 402
+        free_pack = await client.post("/api/v1/billing/packs", json={"pack_code": "pack_300"})
+        assert free_pack.status_code == 402
+
+        # Invalid Stripe signature rejected with 400
+        sub_event = {
+            "id": "evt_sub_activate_1",
+            "type": "checkout.session.completed",
+            "data": {
+                "object": {
+                    "customer": "cus_123",
+                    "subscription": "sub_123",
+                    "metadata": {"user_id": user_id, "plan_code": "pro_monthly"},
+                }
+            },
+        }
+        raw = json.dumps(sub_event).encode("utf-8")
+        bad = await client.post(
+            "/api/v1/billing/webhook",
+            content=raw,
+            headers={"stripe-signature": "t=123,v1=invalid"},
+        )
+        assert bad.status_code == 400
+
+        # Valid signature activates Pro and grants credits ONCE (idempotent on duplicate)
+        valid_sig = _sign_stripe(raw, wh_secret)
+        ok1 = await client.post("/api/v1/billing/webhook", content=raw, headers={"stripe-signature": valid_sig})
+        assert ok1.status_code == 200
+        assert ok1.json()["status"] == "processed"
+
+        ok2 = await client.post("/api/v1/billing/webhook", content=raw, headers={"stripe-signature": valid_sig})
+        assert ok2.status_code == 200
+        assert ok2.json()["status"] == "duplicate_ignored"
+
+        summary = await client.get("/api/v1/billing/summary")
+        assert summary.json()["plan_code"] == "pro_monthly"
+        assert summary.json()["credit_balance"] == 55  # 5 signup + 50 Pro once
+
+        # Subscription cancellation downgrades cleanly back to free
+        del_event = {
+            "id": "evt_sub_cancel_1",
+            "type": "customer.subscription.deleted",
+            "data": {"object": {"id": "sub_123", "customer": "cus_123"}},
+        }
+        del_raw = json.dumps(del_event).encode("utf-8")
+        del_res = await client.post(
+            "/api/v1/billing/webhook",
+            content=del_raw,
+            headers={"stripe-signature": _sign_stripe(del_raw, wh_secret)},
+        )
+        assert del_res.status_code == 200
+        summary2 = await client.get("/api/v1/billing/summary")
+        assert summary2.json()["plan_code"] == "free"
+
+
+@pytest.mark.asyncio
+async def test_free_quota_enforced_and_pro_unlimited(client: AsyncClient) -> None:
+    reg = await client.post(
+        "/api/v1/auth/register",
+        json={"email": "quota@smartresume.dev", "password": "Password123!", "full_name": "Quota Tester"},
+    )
+    assert reg.status_code == 201
+    await client.put(
+        "/api/v1/experience-graph",
+        json={
+            "summary": "Python developer",
+            "skills": [{"name": "Python", "category": "Languages", "source": "resume"}],
+            "work_experiences": [],
+            "projects": [],
+            "educations": [],
+        },
+    )
+
+    body = {
+        "role": "Backend Engineer",
+        "company": "Acme",
+        "job_description": "Hiring a Python engineer to build scalable APIs and microservices.",
+    }
+    # Free tier allows 3 tailors/month
+    for _ in range(3):
+        r = await client.post("/api/v1/kits/tailor", json=body)
+        assert r.status_code == 201
+
+    # 4th tailor hits HTTP 402 QUOTA_EXCEEDED
+    r4 = await client.post("/api/v1/kits/tailor", json=body)
+    assert r4.status_code == 402
+    assert r4.json()["detail"]["code"] == "QUOTA_EXCEEDED"
+    assert r4.json()["detail"]["feature"] == "tailor"
+
+    # Upgrade to Pro (in test mode) -> 4th tailor succeeds immediately
+    up = await client.post("/api/v1/billing/plan", json={"plan_code": "pro_monthly"})
+    assert up.status_code == 200
+    r5 = await client.post("/api/v1/kits/tailor", json=body)
+    assert r5.status_code == 201
+
+    usage = await client.get("/api/v1/billing/usage")
+    assert usage.status_code == 200
+    assert usage.json()["tailor"]["limit"] is None
+    assert usage.json()["tailor"]["used"] == 4

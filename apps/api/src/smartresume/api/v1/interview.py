@@ -12,6 +12,7 @@ from smartresume.ai.router import ModelRouter
 from smartresume.api.deps import get_current_user, get_model_router
 from smartresume.db.models import User
 from smartresume.db.session import get_db_session
+from smartresume.services.billing_service import BillingService, QuotaExceededError
 from smartresume.services.interview_service import InterviewService
 
 router = APIRouter(prefix="/interviews", tags=["interview"])
@@ -22,6 +23,11 @@ class StartInterviewRequest(BaseModel):
     company: str = Field(..., min_length=1, max_length=160)
     mode: str = "mock"
     match_id: uuid.UUID | None = None
+    kit_id: uuid.UUID | None = None
+
+
+class ThankYouRequest(BaseModel):
+    interviewer_name: str = Field(default="Hiring Team", max_length=120)
 
 
 class AnswerInterviewRequest(BaseModel):
@@ -44,13 +50,37 @@ async def start_interview(
     session: AsyncSession = Depends(get_db_session),
     router_ai: ModelRouter = Depends(get_model_router),
 ) -> dict:
+    try:
+        await BillingService(session).enforce_quota(current_user.id, "interview")
+    except QuotaExceededError as exc:
+        raise HTTPException(status_code=status.HTTP_402_PAYMENT_REQUIRED, detail=exc.to_http_detail()) from exc
     return await InterviewService(session, router_ai).start_session(
         user_id=current_user.id,
         role=payload.role,
         company=payload.company,
         mode=payload.mode,
         match_id=payload.match_id,
+        kit_id=payload.kit_id,
     )
+
+
+@router.post("/{session_id}/thank-you")
+async def generate_thank_you(
+    session_id: uuid.UUID,
+    payload: ThankYouRequest = ThankYouRequest(),
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    router_ai: ModelRouter = Depends(get_model_router),
+) -> dict:
+    try:
+        return await InterviewService(session, router_ai).generate_thank_you_email(
+            user_id=current_user.id,
+            session_id=session_id,
+            candidate_name=current_user.full_name,
+            interviewer_name=payload.interviewer_name,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
 
 
 @router.post("/{session_id}/answer")
