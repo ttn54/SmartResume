@@ -49,6 +49,7 @@ class ModelRouter:
         self.cfg = cfg or settings
         self._gemini_client = None
         self._openai_client = None
+        self._openrouter_client = None
 
     def _get_gemini(self):
         if self._gemini_client is None:
@@ -69,8 +70,27 @@ class ModelRouter:
                 raise RuntimeError("OPENAI_API_KEY is not configured.")
             from openai import AsyncOpenAI
 
-            self._openai_client = AsyncOpenAI(api_key=self.cfg.openai_api_key)
+            kwargs: dict[str, str] = {"api_key": self.cfg.openai_api_key}
+            if self.cfg.openai_base_url:
+                kwargs["base_url"] = self.cfg.openai_base_url
+            self._openai_client = AsyncOpenAI(**kwargs)
         return self._openai_client
+
+    def _get_openrouter(self):
+        if self._openrouter_client is None:
+            if not self.cfg.openrouter_api_key:
+                raise RuntimeError("OPENROUTER_API_KEY is not configured.")
+            from openai import AsyncOpenAI
+
+            self._openrouter_client = AsyncOpenAI(
+                api_key=self.cfg.openrouter_api_key,
+                base_url="https://openrouter.ai/api/v1",
+                default_headers={
+                    "HTTP-Referer": self.cfg.app_base_url,
+                    "X-Title": self.cfg.app_name,
+                },
+            )
+        return self._openrouter_client
 
     def select_model(self, tier: Literal["fast", "strong"] = "fast") -> str:
         return self.cfg.default_fast_model if tier == "fast" else self.cfg.default_strong_model
@@ -84,14 +104,43 @@ class ModelRouter:
         tier: Literal["fast", "strong"] = "fast",
         temperature: float = 0.2,
     ) -> tuple[T, LLMCallMetadata]:
-        """Generate a Pydantic-validated structured output with provider fallback."""
+        """Generate a Pydantic-validated structured output with provider routing."""
         started = time.perf_counter()
+        if self.cfg.primary_llm_provider == "openrouter":
+            chosen = self.select_model(tier)
+            if "/" not in chosen:
+                chosen = f"google/{chosen}"
+            return await self._call_openai_compat_json(
+                client=self._get_openrouter(),
+                provider="openrouter",
+                system_prompt=system_prompt,
+                user_prompt=user_prompt,
+                response_model=response_model,
+                model=chosen,
+                temperature=temperature,
+                started=started,
+            )
+
         if self.cfg.primary_llm_provider == "openai":
+            chosen = self.select_model(tier)
+            if chosen.startswith("gemini"):
+                chosen = "gpt-4.1-nano" if tier == "fast" else "gpt-4o-mini"
+            if self.cfg.openai_base_url:
+                return await self._call_openai_compat_json(
+                    client=self._get_openai(),
+                    provider="openai-compat",
+                    system_prompt=system_prompt,
+                    user_prompt=user_prompt,
+                    response_model=response_model,
+                    model=chosen,
+                    temperature=temperature,
+                    started=started,
+                )
             parsed, meta = await self._call_openai_structured(
                 system_prompt=system_prompt,
                 user_prompt=user_prompt,
                 response_model=response_model,
-                model="gpt-4o-mini" if tier == "fast" else "gpt-4o",
+                model=chosen,
                 temperature=temperature,
                 started=started,
             )
@@ -164,6 +213,44 @@ class ModelRouter:
 
         assert last_err is not None
         raise last_err
+
+    async def _call_openai_compat_json(
+        self,
+        *,
+        client,
+        provider: str,
+        system_prompt: str,
+        user_prompt: str,
+        response_model: type[T],
+        model: str,
+        temperature: float,
+        started: float,
+    ) -> tuple[T, LLMCallMetadata]:
+        schema_json = response_model.model_json_schema()
+        sys_full = (
+            f"{system_prompt}\n\n"
+            f"Respond with ONLY a single valid JSON object conforming strictly to this JSON schema:\n{schema_json}"
+        )
+        completion = await client.chat.completions.create(
+            model=model,
+            temperature=temperature,
+            response_format={"type": "json_object"},
+            messages=[
+                {"role": "system", "content": sys_full},
+                {"role": "user", "content": user_prompt},
+            ],
+        )
+        raw = _strip_json_fences(completion.choices[0].message.content or "")
+        parsed = response_model.model_validate_json(raw)
+        usage = completion.usage
+        meta = LLMCallMetadata(
+            provider=provider,
+            model_name=model,
+            prompt_tokens=int(getattr(usage, "prompt_tokens", 0) or 0),
+            completion_tokens=int(getattr(usage, "completion_tokens", 0) or 0),
+            latency_ms=int((time.perf_counter() - started) * 1000),
+        )
+        return parsed, meta
 
     async def _call_openai_structured(
         self,

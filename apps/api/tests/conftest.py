@@ -27,6 +27,7 @@ def test_settings(tmp_path: Path) -> Settings:
         cookie_secure=False,
         gemini_api_key="",
         openai_api_key="",
+        openrouter_api_key="",
     )
 
 

@@ -65,9 +65,11 @@ class Settings(BaseSettings):
     github_client_secret: str = ""
 
     # ── AI ModelRouter ───────────────────────────────────────────────────────
-    primary_llm_provider: Literal["gemini", "openai"] = "gemini"
+    primary_llm_provider: Literal["gemini", "openai", "openrouter"] = "gemini"
     gemini_api_key: str = ""
     openai_api_key: str = ""
+    openai_base_url: str = ""
+    openrouter_api_key: str = ""
     anthropic_api_key: str = ""
     default_fast_model: str = "gemini-2.5-flash-lite"
     default_strong_model: str = "gemini-2.5-flash-lite"

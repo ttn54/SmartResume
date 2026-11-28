@@ -58,7 +58,10 @@ class InboxService:
     async def _classify(self, sender: str, subject: str, body: str) -> EmailClassification:
         if self.router is not None:
             cfg = self.router.cfg
-            has_key = bool(cfg.openai_api_key if cfg.primary_llm_provider == "openai" else cfg.gemini_api_key)
+            if cfg.primary_llm_provider == "openrouter":
+                has_key = bool(cfg.openrouter_api_key)
+            else:
+                has_key = bool(cfg.openai_api_key if cfg.primary_llm_provider == "openai" else cfg.gemini_api_key)
             if has_key:
                 try:
                     out, _ = await self.router.generate_structured(

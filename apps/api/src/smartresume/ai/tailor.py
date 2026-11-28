@@ -105,40 +105,140 @@ def scan_resume_ats(resume_text: str, job_description: str) -> ATSScanResult:
     )
 
 
+def _skill_base_key(name: str) -> str:
+    """Normalize skill variants like 'AWS (EC2)' vs 'AWS' or 'OpenAI API' vs 'OpenAI' for dedup."""
+    no_parens = re.sub(r"\([^)]*\)", "", name).strip().lower()
+    no_suffix = re.sub(r"\s+(api|apis|framework|architecture)$", "", no_parens).strip()
+    return no_suffix or name.strip().lower()
+
+
+def _normalize_category(raw_cat: str) -> str:
+    low = (raw_cat or "").lower()
+    if any(k in low for k in ("lang",)):
+        return "Languages"
+    if any(k in low for k in ("ai", "ml", "data")):
+        return "AI & Data"
+    if any(k in low for k in ("backend", "system", "api", "frontend", "web")):
+        return "Backend & Full-Stack"
+    if any(k in low for k in ("cloud", "devops", "infra", "db", "database", "tool", "test")):
+        return "Cloud, Databases & Tools"
+    return "Backend & Full-Stack"
+
+
+_CANONICAL_CAT_BY_SKILL: dict[str, str] = {}
+
+
+def _canonical_category_for(skill_name: str, fallback_cat: str) -> str:
+    if not _CANONICAL_CAT_BY_SKILL:
+        from smartresume.integrations.enrichers import _CANONICAL_TECH
+
+        for needle, display, cat in _CANONICAL_TECH:
+            _CANONICAL_CAT_BY_SKILL[needle] = _normalize_category(cat)
+            _CANONICAL_CAT_BY_SKILL[display.lower()] = _normalize_category(cat)
+    low = skill_name.strip().lower()
+    base = _skill_base_key(skill_name)
+    if low in _CANONICAL_CAT_BY_SKILL:
+        return _CANONICAL_CAT_BY_SKILL[low]
+    if base in _CANONICAL_CAT_BY_SKILL:
+        return _CANONICAL_CAT_BY_SKILL[base]
+    if any(k in low for k in ("rag", "vector", "faiss", "chroma", "llm", "openai", "anthropic", "gemini", "langchain", "pandas")):
+        return "AI & Data"
+    if any(k in low for k in ("aws", "azure", "docker", "git", "linux", "postgres", "mongo", "redis", "sqlmodel", "maven", "junit", "nginx", "ci/cd")):
+        return "Cloud, Databases & Tools"
+    if any(k in low for k in ("html", "css", "c++", "python", "java", "typescript", "javascript", "sql")):
+        return "Languages"
+    return _normalize_category(fallback_cat)
+
+
+def _term_in_jd(term: str, jd_lower: str) -> bool:
+    t = term.strip().lower()
+    if not t or len(t) < 2:
+        return False
+    if " " not in t and len(t) <= 4:
+        return bool(re.search(r"\b" + re.escape(t) + r"\b", jd_lower))
+    return t in jd_lower
+
+
 def validate_and_build_diff(
     graph: ExperienceGraphData,
     payload: TailoredResumePayload,
+    job_description: str = "",
 ) -> tuple[TailoredResumePayload, list[ResumeDiffItem]]:
-    """Enforce zero-hallucination guarantees and produce transparent side-by-side diffs."""
-    verified_skills = graph.all_verified_skills_lower()
+    """Enforce zero-hallucination guarantees, dedup skills, compute honest ATS math & side-by-side diffs."""
+    verified_skills = set(graph.all_verified_skills_lower())
+    # Also include canonical skills explicitly evidenced inside verified project/work bullets (e.g. CI/CD, GitHub, JUnit)
+    bullet_blob = " ".join(
+        [b for p in graph.projects for b in p.bullets]
+        + [b for e in graph.work_experiences for b in e.bullets]
+    )
+    for sk_name, _ in extract_known_skills(bullet_blob):
+        verified_skills.add(sk_name.lower())
+    verified_base_keys = {_skill_base_key(s) for s in verified_skills}
     node_labels = graph.all_node_ids()
     valid_node_ids = set(node_labels.keys())
+    jd_lower = (job_description or "").lower()
 
-    # 1. Strip any skill from skills_by_category not present in verified graph,
-    #    and prevent the LLM from over-trimming strong verified skills.
+    # 1. Clean, deduplicate (e.g. 'AWS (EC2)' vs 'AWS', 'OpenAI API' vs 'OpenAI'), and consolidate into <= 4 neat rows
     if verified_skills:
         cleaned_cats: dict[str, list[str]] = {}
-        seen_in_cats: set[str] = set()
+        seen_base: dict[str, tuple[str, int]] = {}  # base_key -> (cat, idx)
+
+        def _add_skill(cat: str, skill_name: str) -> None:
+            norm_cat = _canonical_category_for(skill_name, cat)
+            base = _skill_base_key(skill_name)
+            if base in seen_base:
+                # Prefer the more specific label (e.g. 'AWS (EC2)' over 'AWS', 'OpenAI API' over 'OpenAI')
+                prev_cat, prev_idx = seen_base[base]
+                if len(skill_name) > len(cleaned_cats[prev_cat][prev_idx]):
+                    cleaned_cats[prev_cat][prev_idx] = skill_name
+                return
+            cleaned_cats.setdefault(norm_cat, [])
+            seen_base[base] = (norm_cat, len(cleaned_cats[norm_cat]))
+            cleaned_cats[norm_cat].append(skill_name)
+
         for cat, sks in payload.skills_by_category.items():
-            kept: list[str] = []
             for s in sks:
-                if s.lower() in verified_skills and s.lower() not in seen_in_cats:
-                    kept.append(s)
-                    seen_in_cats.add(s.lower())
-            if kept:
-                cleaned_cats[cat] = kept
-        # Re-attach verified graph skills if LLM over-trimmed below 70% of candidate's verified skills
-        if len(seen_in_cats) < int(len(graph.skills) * 0.7):
-            for sk in graph.skills:
-                if sk.name.lower() not in seen_in_cats:
-                    target_cat = sk.category or "Technical Skills"
-                    cleaned_cats.setdefault(target_cat, []).append(sk.name)
-                    seen_in_cats.add(sk.name.lower())
+                if s.lower() in verified_skills or _skill_base_key(s) in verified_base_keys:
+                    _add_skill(cat, s)
+
+        # Ensure strong verified CV skills aren't dropped, while avoiding 'General' / 'GitHub Verified' clutter
+        for sk in graph.skills:
+            if sk.source == "resume" or len(seen_base) < 16:
+                _add_skill(sk.category, sk.name)
+
+        # Prioritize JD-matching skills first inside each category
+        if jd_lower:
+            for cat in cleaned_cats:
+                cleaned_cats[cat].sort(key=lambda s: not _term_in_jd(s, jd_lower))
+
         payload.skills_by_category = cleaned_cats
-        # Never report skills the candidate already has verified in their graph as "missing"
-        payload.missing_skills = [
-            m for m in payload.missing_skills if m.lower() not in verified_skills
-        ]
+
+        # Compute 100% honest missing_skills directly from the real JD
+        if jd_lower:
+            jd_canonical = [name for name, _ in extract_known_skills(job_description)]
+            honest_missing: list[str] = []
+            seen_miss: set[str] = set()
+            for kw in jd_canonical:
+                bk = _skill_base_key(kw)
+                if kw.lower() not in verified_skills and bk not in verified_base_keys and bk not in seen_miss:
+                    honest_missing.append(kw)
+                    seen_miss.add(bk)
+            for m in payload.missing_skills:
+                bk = _skill_base_key(m)
+                if (
+                    _term_in_jd(m, jd_lower)
+                    and m.lower() not in verified_skills
+                    and bk not in verified_base_keys
+                    and bk not in seen_miss
+                ):
+                    honest_missing.append(m)
+                    seen_miss.add(bk)
+            payload.missing_skills = honest_missing[:10]
+        else:
+            payload.missing_skills = [
+                m for m in payload.missing_skills
+                if m.lower() not in verified_skills and _skill_base_key(m) not in verified_base_keys
+            ]
 
     # 2. Restore exact education metadata (GPA, coursework, dates, location) & project URLs/tech grounding
     edu_by_inst = {e.institution.lower(): e for e in graph.educations}
@@ -166,7 +266,7 @@ def validate_and_build_diff(
         if src_proj is not None:
             if not proj.url and src_proj.url:
                 proj.url = src_proj.url
-            # Ensure project tech_stack stays grounded to this specific project's stack + bullets
+            # Ensure project tech_stack stays grounded to this specific project's own stack + bullets
             allowed_proj_blob = " ".join(
                 [*src_proj.tech_stack, *src_proj.github_verified_tech, *src_proj.bullets]
             ).lower()
@@ -176,8 +276,19 @@ def validate_and_build_diff(
             elif src_proj.tech_stack:
                 proj.tech_stack = list(src_proj.tech_stack)[:7]
 
-    # 3. Validate bullet citations & strip placeholders
+    # 3. Validate bullet citations, strip ungrounded bolding (only bold JD-relevant terms or metrics!), & build diffs
     diffs: list[ResumeDiffItem] = []
+
+    def _clean_bolding(text: str) -> str:
+        if not jd_lower:
+            return text
+        def _repl(match: re.Match[str]) -> str:
+            inner = match.group(1)
+            # Keep bold if the term matches the JD or is a concrete metric (e.g. 10x, 60-FPS, 6-developer)
+            if _term_in_jd(inner, jd_lower) or re.search(r"\d", inner):
+                return f"**{inner}**"
+            return inner
+        return re.sub(r"\*\*(.+?)\*\*", _repl, text)
 
     def _clean_bullets(
         section: Literal["experience", "project"],
@@ -188,6 +299,9 @@ def validate_and_build_diff(
         for b in bullets:
             if any(ph in b.text.lower() for ph in _PLACEHOLDERS):
                 continue
+            b.text = _clean_bolding(b.text)
+            if jd_lower:
+                b.added_keywords = [k for k in b.added_keywords if _term_in_jd(k, jd_lower)]
             verified = b.source_node_id in valid_node_ids
             if not verified and node_id in valid_node_ids:
                 b.source_node_id = node_id
@@ -210,6 +324,25 @@ def validate_and_build_diff(
         exp.bullets = _clean_bullets("experience", exp.source_node_id, exp.bullets)
     for proj in payload.projects:
         proj.bullets = _clean_bullets("project", proj.source_node_id, proj.bullets)
+
+    # 4. Compute honest deterministic ATS scores instead of trusting hallucinated LLM numbers
+    if jd_lower:
+        flat_before = " ".join(
+            [graph.summary]
+            + [s.name for s in graph.skills]
+            + [b for e in graph.work_experiences for b in e.bullets]
+            + [b for p in graph.projects for b in p.bullets]
+        )
+        flat_after = " ".join(
+            [payload.tailored_summary]
+            + [s for sks in payload.skills_by_category.values() for s in sks]
+            + [b.text.replace("**", "") for e in payload.experiences for b in e.bullets]
+            + [b.text.replace("**", "") for p in payload.projects for b in p.bullets]
+        )
+        scan_before = scan_resume_ats(flat_before, job_description)
+        scan_after = scan_resume_ats(flat_after, job_description)
+        payload.ats_score_before = scan_before.score
+        payload.ats_score_after = scan_after.score
 
     return payload, diffs
 
@@ -327,6 +460,8 @@ class TailorEngine:
 
     def _has_live_llm(self) -> bool:
         cfg = self.router.cfg
+        if cfg.primary_llm_provider == "openrouter":
+            return bool(cfg.openrouter_api_key)
         if cfg.primary_llm_provider == "openai":
             return bool(cfg.openai_api_key)
         return bool(cfg.gemini_api_key)
@@ -374,7 +509,7 @@ class TailorEngine:
             payload = _deterministic_tailor(
                 graph, role=role, company=company, job_description=job_description
             )
-            cleaned, diffs = validate_and_build_diff(graph, payload)
+            cleaned, diffs = validate_and_build_diff(graph, payload, job_description=job_description)
             return cleaned, diffs, "deterministic-offline"
 
         has_work = len(graph.work_experiences) > 0
@@ -387,23 +522,23 @@ class TailorEngine:
             f"You are SmartResume's Elite Fact-Grounded ATS Resume Tailor (detected domain: {domain}).\n\n"
             "RULE 0 — ZERO HALLUCINATIONS (ABSOLUTE):\n"
             "- Every fact, metric, tool, methodology, company, GPA, coursework, and date MUST trace directly to the candidate's ExperienceGraph JSON.\n"
-            "- NEVER invent unverified buzzwords or methodologies (e.g. do NOT write 'Agile', 'Scrum', 'Kubernetes', or 'CI/CD' unless explicitly present in the candidate's ExperienceGraph).\n"
-            "- For each project's `tech_stack`, ONLY list technologies actually used in THAT specific project (from its own `tech_stack`, `github_verified_tech`, or `bullets`). Never leak tools from another project or the Skills list.\n"
-            "- NEVER invent skills in `skills_by_category`; put JD-only required tools into `missing_skills`.\n"
-            "- NEVER duplicate the same project twice.\n\n"
-            "RULE 1 — 10/10 HUMAN ENGINEER WRITING STYLE & 1-PAGE DENSITY:\n"
-            "- `tailored_summary`: Write 1–2 razor-sharp sentences tailored to the target role using ONLY verified skills/projects from the ExperienceGraph (implied first-person, NO candidate name, NO markdown `**` in summary, NO generic clichés).\n"
+            "- NEVER invent unverified tools or buzzwords not present in the ExperienceGraph.\n"
+            "- For each project's `tech_stack`, ONLY list technologies actually used in THAT specific project (from its own `tech_stack`, `github_verified_tech`, or `bullets`). Never leak tools from another project.\n"
+            "- NEVER invent skills in `skills_by_category`; put JD-required skills the candidate lacks into `missing_skills`.\n"
+            "- Proofread every tool/proper noun carefully (e.g. 'Apache Maven', never typos).\n\n"
+            "RULE 1 — GENUINE TAILORING (DO NOT JUST COPY-PASTE VERBATIM!):\n"
+            "- `tailored_summary`: Write 1–2 concise sentences in your own words grounded in the candidate's ACTUAL degree, stack, and top projects tailored to this role. NEVER copy-paste phrases verbatim from the job description marketing text (no 'transform AI ideas into secure, scalable enterprise solutions' or 'demonstrated programming ability').\n"
             + depth_rule
-            + "- Rewrite bullets using Google XYZ / concrete engineering impact: strong action verb + exact system/algorithm built + concrete metric or technical outcome. Preserve EVERY real metric, algorithm (e.g. AST parser, BFS, 10x throughput, 60-FPS, 6-developer team, JUnit), and architectural detail from the candidate's source bullets.\n"
+            + "- ACTIVELY REWRITE at least 5–7 bullets (NOT verbatim copies!) so each bullet highlights the engineering angle this JD cares about most while keeping 100% factual accuracy. Example of honest tailoring:\n"
+            "  Original: 'Engineered a scraping pipeline using Asyncio and HTTPX with semaphore-based rate limiting, increasing data throughput by 10x while respecting server constraints.'\n"
+            "  Tailored for an automation/API role: 'Engineered an asynchronous **Python** **data processing** and **API** **automation** pipeline using Asyncio and HTTPX with semaphore-based rate limiting, increasing throughput by **10x** while enforcing server rate limits.'\n"
             "- STRICTLY FORBIDDEN AI-SLOP FILLER: Never append hollow participial fluff like ', showcasing robust backend logic', "
-            "', demonstrating efficient handling...', ', ensuring robust deployment practices', ', directly supporting...', or ', highlighting strong...'. "
-            "End every bullet on a real technical fact or concrete metric.\n"
-            "- Bold 5–8 exact verified JD-relevant keywords across bullets using **double asterisks** (e.g. **Python**, **FastAPI**, **Docker**, **PostgreSQL**, **AWS (EC2)**) so recruiters spot matches in 6 seconds.\n"
-            "- Every TailoredBullet MUST cite the exact `source_node_id` from ExperienceGraph, include verbatim `original_text`, and list `added_keywords`.\n"
+            "', demonstrating efficient handling...', or ', ensuring robust deployment practices'. End every bullet on a real technical fact or concrete metric.\n"
+            "- BOLDING RULE: Wrap ONLY 5–8 exact verified terms that ACTUALLY APPEAR IN THE JOB DESCRIPTION (or key metrics like **10x**) in **double asterisks**. Never bold tools the JD didn't ask for.\n"
+            "- Every TailoredBullet MUST cite the exact `source_node_id`, include verbatim `original_text`, and list in `added_keywords` ONLY terms that actually appear in the JOB DESCRIPTION.\n"
             "- Rank the most JD-relevant projects first. Preserve exact dates, URLs, titles, companies, GPA, and coursework.\n\n"
-            "RULE 2 — FULL VERIFIED SKILLS & HONEST ATS SCORING:\n"
-            "- Preserve ALL verified skills from ExperienceGraph organized into 4 clean, JD-prioritized categories (put JD-matching skills FIRST inside each category; do NOT drop strong verified skills like SQL, C, gRPC, TCP Sockets, Git, Linux).\n"
-            "- Estimate honest `ats_score_before` and `ats_score_after` (0–100)."
+            "RULE 2 — CLEAN 4-CATEGORY VERIFIED SKILLS:\n"
+            "- Organize verified skills into AT MOST 4 clean categories: `Languages`, `Backend & Full-Stack`, `AI & Data`, `Cloud, Databases & Tools` (never create a 'General' bucket and never duplicate variants like 'AWS' + 'AWS (EC2)' or 'OpenAI' + 'OpenAI API'). Put JD-matching skills FIRST inside each category."
         )
         user_prompt = (
             f"TARGET COMPANY: {company}\nTARGET ROLE: {role}\n\n"
@@ -417,7 +552,7 @@ class TailorEngine:
                 user_prompt=user_prompt,
                 response_model=TailoredResumePayload,
                 tier="strong",
-                temperature=0.2,
+                temperature=0.25,
             )
             model_used = meta.model_name
         except Exception as exc:
@@ -425,7 +560,7 @@ class TailorEngine:
             payload = _deterministic_tailor(
                 graph, role=role, company=company, job_description=job_description
             )
-        cleaned, diffs = validate_and_build_diff(graph, payload)
+        cleaned, diffs = validate_and_build_diff(graph, payload, job_description=job_description)
         return cleaned, diffs, model_used
 
     async def generate_cover_letter(
@@ -437,44 +572,110 @@ class TailorEngine:
         company: str,
         job_description: str,
         tone: Literal["professional", "friendly", "confident"] = "professional",
+        tailored_resume: TailoredResumePayload | None = None,
+        job_location: str = "",
     ) -> CoverLetterOutput:
+        from datetime import datetime
+
+        today_str = datetime.now().strftime("%B %d, %Y").replace(" 0", " ")
+        loc_line = f"\n{job_location.strip()}" if job_location and job_location.strip() else ""
+        formal_header = (
+            f"{today_str}\n\n"
+            f"Hiring Manager\n"
+            f"{company}{loc_line}\n\n"
+            f"Re: {role}\n\n"
+            f"Dear Hiring Manager,"
+        )
+
         if not self._has_live_llm():
             matched = [
                 k for k in extract_jd_keywords(job_description) if k.lower() in graph.all_verified_skills_lower()
             ][:4]
-            skills_phrase = ", ".join(matched) if matched else "delivering measurable production impact"
-            highlight = (
-                graph.projects[0].bullets[0]
-                if graph.projects and graph.projects[0].bullets
+            skills_phrase = ", ".join(matched) if matched else "backend systems and full-stack software engineering"
+            proj1_name = (
+                tailored_resume.projects[0].name
+                if tailored_resume and tailored_resume.projects
+                else (graph.projects[0].name if graph.projects else "my recent engineering work")
+            )
+            highlight1 = (
+                tailored_resume.projects[0].bullets[0].text.replace("**", "")
+                if tailored_resume and tailored_resume.projects and tailored_resume.projects[0].bullets
                 else (
-                    graph.work_experiences[0].bullets[0]
-                    if graph.work_experiences and graph.work_experiences[0].bullets
-                    else "building reliable systems end-to-end."
+                    graph.projects[0].bullets[0]
+                    if graph.projects and graph.projects[0].bullets
+                    else (
+                        graph.work_experiences[0].bullets[0]
+                        if graph.work_experiences and graph.work_experiences[0].bullets
+                        else "building reliable systems end-to-end."
+                    )
+                )
+            )
+            highlight2 = (
+                tailored_resume.projects[1].bullets[0].text.replace("**", "")
+                if tailored_resume and len(tailored_resume.projects) > 1 and tailored_resume.projects[1].bullets
+                else (
+                    graph.projects[1].bullets[0]
+                    if len(graph.projects) > 1 and graph.projects[1].bullets
+                    else "collaborating effectively to deliver tested, maintainable software under tight deadlines."
                 )
             )
             body = (
-                f"Dear Hiring Team at {company},\n\n"
-                f"I am excited to apply for the {role} role at {company}. My verified background in {skills_phrase} "
-                f"aligns directly with your team's goals.\n\n"
-                f"In my recent work, I focused on {highlight.rstrip('.')}. I value transparent engineering, "
-                f"measurable outcomes, and shipping high-leverage work quickly.\n\n"
-                f"I would welcome the opportunity to discuss how I can contribute to {company}.\n\n"
-                f"Best regards,\n{candidate_name or 'Candidate'}"
+                f"{formal_header}\n\n"
+                f"{company}'s work in building impactful software systems is directly aligned with my technical goals. "
+                f"With a strong foundation in {skills_phrase}, I want to bring my engineering mindset to the {role} position.\n\n"
+                f"In my recent \"{proj1_name}\" project, I focused on practical, production-minded engineering. "
+                f"{highlight1.rstrip('.')}. This experience strengthened my ability to design clean, scalable software.\n\n"
+                f"Beyond individual technical depth, I adapt quickly to complex engineering challenges. "
+                f"{highlight2.rstrip('.')}.\n\n"
+                f"I am excited about the opportunity to contribute to {company}'s engineering team. "
+                f"I am available for an interview at your earliest convenience. Thank you for your time and consideration.\n\n"
+                f"Sincerely,\n\n"
+                f"{candidate_name or 'Candidate'}"
             )
             return CoverLetterOutput(
                 tone=tone,
-                subject_line=f"Application for {role} — {candidate_name or 'Candidate'}",
+                subject_line=f"Re: {role}",
                 body=body,
             )
 
+        is_coop_or_intern = any(
+            kw in role.lower() for kw in ("co-op", "coop", "intern", "student")
+        )
+        sfu_in_edu = any("simon fraser" in e.institution.lower() for e in graph.educations)
+        coop_note = (
+            "If natural, in the closing paragraph mention availability for an interview directly or through the SFU Co-op office.\n"
+            if (is_coop_or_intern and sfu_in_edu)
+            else ""
+        )
+
         system_prompt = (
-            f"Write a concise, grounded, {tone}-tone cover letter using ONLY verified facts from ExperienceGraph. "
-            "No clichés, no fabricated experience, 3 short paragraphs."
+            f"Write a crisp, formal, {tone}-tone North American software engineering cover letter tailored to the JOB DESCRIPTION "
+            "using the candidate's TAILORED RESUME FOR THIS JOB (backed strictly by their verified ExperienceGraph).\n\n"
+            "EXACT REQUIRED FORMAT (output this exact structure in `body`, plain text, NO markdown asterisks):\n"
+            f"{formal_header}\n\n"
+            "[Paragraph 1 — Mission Hook & Positioning (3–4 sentences): Open directly with genuine enthusiasm for the company's specific mission/product from the JD. Introduce the candidate's degree/background (including GPA/academic foundation if present) and core stack, and state excitement for the exact role.]\n\n"
+            "[Paragraph 2 — Deep Dive on Tailored Project #1 (4–5 sentences): Start with what the company values technically from the JD, then dive into the #1 most relevant project from the TAILORED RESUME by name (in quotes), citing concrete architecture, stack, and measurable outcomes.]\n\n"
+            "[Paragraph 3 — Deep Dive on Tailored Project #2 / Collaboration & Adaptability (3–4 sentences): Connect a second JD priority (collaboration, OOP/algorithms, testing, fast iteration, or second tech stack) to a second project or experience from the TAILORED RESUME.]\n\n"
+            "[Paragraph 4 — Closing & Call to Action (2–3 sentences): Tie back to the company's culture/team, summarize why the candidate is a strong fit, state availability for an interview, and thank them for their time and consideration.]\n\n"
+            "Sincerely,\n\n"
+            f"{candidate_name or 'Candidate'}\n\n"
+            "STRICT RULES:\n"
+            "1. ZERO HALLUCINATIONS: Every project name, metric, language, tool, GPA, and school MUST come directly from the TAILORED RESUME or ExperienceGraph. Never invent a project, award, or skill not present.\n"
+            "2. Keep total body length ~300–370 words so it fits cleanly on 1 single Letter page.\n"
+            "3. Zero markdown (`**`, `#`, `-` bullets) — write clean prose paragraphs only.\n"
+            "4. Never open Paragraph 1 with 'I am writing to express my interest in...'.\n"
+            + coop_note
+        )
+        tailored_section = (
+            f"\n\nTAILORED RESUME FOR THIS JOB:\n{tailored_resume.model_dump_json()}"
+            if tailored_resume is not None
+            else ""
         )
         user_prompt = (
-            f"CANDIDATE: {candidate_name}\nCOMPANY: {company}\nROLE: {role}\n\n"
-            f"JOB DESCRIPTION:\n{job_description[:6000]}\n\n"
-            f"EXPERIENCE GRAPH:\n{graph.model_dump_json()}"
+            f"CANDIDATE: {candidate_name}\nCOMPANY: {company}\nROLE: {role}\nLOCATION: {job_location}\n\n"
+            f"JOB DESCRIPTION:\n{job_description[:6000]}"
+            f"{tailored_section}\n\n"
+            f"VERIFIED EXPERIENCE GRAPH:\n{graph.model_dump_json()}"
         )
         try:
             out, _ = await self.router.generate_structured(
@@ -485,10 +686,13 @@ class TailorEngine:
                 temperature=0.3,
             )
             out.tone = tone
+            out.subject_line = f"Re: {role}"
+            # Strip any stray markdown bolding
+            out.body = re.sub(r"\*\*(.*?)\*\*", r"\1", out.body).strip()
             return out
         except Exception:
             return CoverLetterOutput(
                 tone=tone,
-                subject_line=f"Application for {role} at {company}",
-                body=f"Dear {company} Team,\n\nI am excited to apply for the {role} position.\n\nSincerely,\n{candidate_name}",
+                subject_line=f"Re: {role}",
+                body=f"{formal_header}\n\nI am excited to apply for the {role} position at {company}.\n\nSincerely,\n\n{candidate_name}",
             )
