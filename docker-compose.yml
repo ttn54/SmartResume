@@ -1,0 +1,121 @@
+services:
+  # ── PostgreSQL 16 + pgvector ───────────────────────────────────────────────
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: smartresume_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-smartresume}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-smartresume_prod_change_me}
+      POSTGRES_DB: ${POSTGRES_DB:-smartresume}
+    volumes:
+      - smartresume_pgdata:/var/lib/postgresql/data
+      - ./infra/init-db.sql:/docker-entrypoint-initdb.d/01-init-db.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-smartresume} -d ${POSTGRES_DB:-smartresume}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  # ── Redis 7 (Rate limits, cache, ARQ queues) ───────────────────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: smartresume_redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - smartresume_redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  # ── RustFS (S3-compatible Object Storage for Resumes & Proofs) ─────────────
+  rustfs:
+    image: rustfs/rustfs:latest
+    container_name: smartresume_rustfs
+    restart: unless-stopped
+    environment:
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ADDRESS: 0.0.0.0:9000
+      RUSTFS_CONSOLE_ADDRESS: 0.0.0.0:9001
+      RUSTFS_CONSOLE_ENABLE: "false"
+      RUSTFS_ACCESS_KEY: ${S3_ACCESS_KEY_ID:-smartresume_s3}
+      RUSTFS_SECRET_KEY: ${S3_SECRET_ACCESS_KEY:-smartresume_s3_secret}
+    volumes:
+      - smartresume_s3data:/data
+
+  # ── FastAPI Backend + Alembic Auto-Migration ───────────────────────────────
+  api:
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+    image: smartresume-api:latest
+    container_name: smartresume_api
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      APP_ENV: production
+      APP_BASE_URL: ${APP_BASE_URL:-https://smartresume.dev}
+      API_BASE_URL: ${API_BASE_URL:-https://smartresume.dev}
+      CORS_ORIGINS: ${CORS_ORIGINS:-https://smartresume.dev,https://www.smartresume.dev}
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-smartresume}:${POSTGRES_PASSWORD:-smartresume_prod_change_me}@postgres:5432/${POSTGRES_DB:-smartresume}
+      REDIS_URL: redis://redis:6379/0
+      STORAGE_BACKEND: ${STORAGE_BACKEND:-s3}
+      S3_ENDPOINT_URL: ${S3_INTERNAL_ENDPOINT_URL:-http://rustfs:9000}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rustfs:
+        condition: service_started
+
+  # ── Next.js 15 Production Web Frontend ─────────────────────────────────────
+  web:
+    build:
+      context: ./apps/web
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_BASE_URL: ""
+    image: smartresume-web:latest
+    container_name: smartresume_web
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+
+  # ── Unified Same-Origin Gateway (Drop-in replacement for titanswarm_ui:8501) ─
+  gateway:
+    image: nginx:1.27-alpine
+    container_name: smartresume_gateway
+    restart: unless-stopped
+    ports:
+      - "8501:8501"
+      - "8080:80"
+    volumes:
+      - ./infra/nginx.gateway.conf:/etc/nginx/conf.d/default.conf:ro
+    networks:
+      default:
+        aliases:
+          - smartresume_gateway
+          - titanswarm_ui
+    depends_on:
+      api:
+        condition: service_healthy
+      web:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8501/api/v1/health || exit 1"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+volumes:
+  smartresume_pgdata:
+  smartresume_redis:
+  smartresume_s3data:

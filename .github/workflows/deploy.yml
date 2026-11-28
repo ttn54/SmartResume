@@ -1,0 +1,72 @@
+name: Deploy SmartResume to Laptop Server
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Prevent concurrent deployments from stepping on each other
+concurrency:
+  group: laptop-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: self-hosted
+    steps:
+      - name: Pull latest SmartResume code
+        run: |
+          set -e
+          cd /home/zen/server-infra/app
+          git fetch origin && git reset --hard origin/main
+          echo "✓ Repo updated to $(git rev-parse --short HEAD)"
+
+      - name: Verify production environment file
+        run: |
+          set -e
+          if [ ! -f /home/zen/server-infra/app/.env ]; then
+            echo "::error::.env file missing at /home/zen/server-infra/app/.env"
+            exit 1
+          fi
+          echo "✓ .env file present"
+
+      - name: Stop legacy TitanSwarm containers (if any) & deploy SmartResume
+        run: |
+          set -e
+          cd /home/zen/server-infra/app
+          export DOCKER_BUILDKIT=1
+
+          # Cleanly remove any old TitanSwarm containers still holding port 8501
+          docker rm -f titanswarm_ui titanswarm_daemon 2>/dev/null || true
+
+          # Build & start SmartResume production stack
+          docker compose up -d --build --remove-orphans
+
+          echo ""
+          echo "=== Running containers ==="
+          docker ps --format '{{.Names}}  {{.Status}}'
+
+      - name: Reconnect external nginx proxy to app_default
+        run: |
+          set -e
+          if docker inspect titanswarm_proxy >/dev/null 2>&1; then
+            docker network connect app_default titanswarm_proxy 2>/dev/null || true
+            # Reload nginx so upstream DNS resolves the newly created gateway alias immediately
+            docker exec titanswarm_proxy nginx -s reload 2>/dev/null || true
+            echo "✓ titanswarm_proxy connected to app_default and reloaded"
+          fi
+
+      - name: Verify live healthcheck
+        run: |
+          set -e
+          for i in 1 2 3 4 5 6 7 8 9 10; do
+            if curl -fsS http://127.0.0.1:8501/api/v1/health; then
+              echo ""
+              echo "✓ SmartResume live and healthy on https://smartresume.dev"
+              exit 0
+            fi
+            sleep 3
+          done
+          echo "::error::SmartResume healthcheck failed!"
+          docker compose logs --tail=50 api web gateway
+          exit 1

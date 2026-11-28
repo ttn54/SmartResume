@@ -25,6 +25,11 @@ build/
 node_modules/
 .next/
 out/
+tsconfig.tsbuildinfo
+
+# Personal test resumes & private architecture docs
+*.pdf
+docs/
 
 # OS & Editors
 .DS_Store
