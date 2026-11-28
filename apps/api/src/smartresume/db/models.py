@@ -86,9 +86,46 @@ class RefreshToken(UUIDPrimaryKeyMixin, Base):
     token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    rotated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
     )
+
+
+class AuthToken(UUIDPrimaryKeyMixin, Base):
+    """Hashed single-use or revocable tokens: password_reset, email_verify, extension_api."""
+
+    __tablename__ = "auth_tokens"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    purpose: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    label: Mapped[str] = mapped_column(String(120), default="", nullable=False)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+
+
+class SavedJobSearch(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """User-saved multi-industry job search presets with optional daily email digest."""
+
+    __tablename__ = "saved_job_searches"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    query: Mapped[str] = mapped_column(String(200), nullable=False)
+    location: Mapped[str] = mapped_column(String(120), default="", nullable=False)
+    remote_only: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    industry: Mapped[str] = mapped_column(String(64), default="general", nullable=False)
+    notify_daily: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class Organization(UUIDPrimaryKeyMixin, TimestampMixin, Base):
@@ -265,6 +302,9 @@ class UserJobMatch(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     hard_filter_passed: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     match_evidence_json: Mapped[dict] = mapped_column(JSONType, default=dict, nullable=False)
     applied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    is_bookmarked: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    notes: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    next_followup_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 # ── 4. Tailored Kits, Hosted Resumes, Apply Runs & Smart Inbox ───────────────
@@ -302,7 +342,10 @@ class HostedResume(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         Uuid(as_uuid=True), ForeignKey("application_kits.id", ondelete="CASCADE"), nullable=False
     )
     is_public: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    allow_download: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     view_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    last_viewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    analytics_json: Mapped[dict] = mapped_column(JSONType, default=dict, nullable=False)
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
@@ -345,6 +388,7 @@ class InboundEmail(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     classification: Mapped[str] = mapped_column(
         String(32), default=EmailClassification.OTHER.value, nullable=False
     )
+    draft_reply: Mapped[str] = mapped_column(Text, default="", nullable=False)
     forwarded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     received_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False

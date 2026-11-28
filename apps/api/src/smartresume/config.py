@@ -7,7 +7,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _HERE = Path(__file__).resolve()
@@ -54,10 +54,11 @@ class Settings(BaseSettings):
     local_storage_dir: str = ".local_storage"
 
     # ── Auth & Security ──────────────────────────────────────────────────────
-    jwt_secret_key: str = Field(default_factory=lambda: secrets.token_hex(32))
+    jwt_secret_key: str = Field(default="")
     jwt_algorithm: str = "HS256"
     jwt_access_token_expire_minutes: int = Field(default=60, ge=5, le=1440)
     jwt_refresh_token_expire_days: int = Field(default=30, ge=1, le=90)
+    jwt_refresh_grace_seconds: int = Field(default=15, ge=0, le=120)
     cookie_secure: bool = False
     cookie_domain: str = ""
     access_cookie_name: str = "sr_access"
@@ -67,6 +68,15 @@ class Settings(BaseSettings):
     google_client_secret: str = ""
     github_client_id: str = ""
     github_client_secret: str = ""
+
+    # ── Transactional Email (Resend / SMTP) ──────────────────────────────────
+    resend_api_key: str = ""
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_username: str = ""
+    smtp_password: str = ""
+    smtp_use_tls: bool = True
+    mail_from_address: str = "SmartResume <noreply@smartresume.dev>"
 
     # ── AI ModelRouter ───────────────────────────────────────────────────────
     primary_llm_provider: Literal["gemini", "openai", "openrouter"] = "gemini"
@@ -86,6 +96,25 @@ class Settings(BaseSettings):
     inbound_email_webhook_secret: str = ""
     stripe_secret_key: str = ""
     stripe_webhook_secret: str = ""
+    stripe_price_pro_monthly: str = ""
+    stripe_price_pro_annual: str = ""
+    stripe_price_power_monthly: str = ""
+    stripe_price_power_annual: str = ""
+    stripe_price_pack_100: str = ""
+    stripe_price_pack_300: str = ""
+
+    @model_validator(mode="after")
+    def _validate_jwt_secret(self) -> Settings:
+        key = (self.jwt_secret_key or "").strip()
+        if self.app_env == "production":
+            if not key or len(key) < 32 or key.lower().startswith("change-me"):
+                raise ValueError(
+                    "JWT_SECRET_KEY must be explicitly configured (>= 32 chars, non-placeholder) "
+                    "when APP_ENV=production."
+                )
+        elif not key:
+            self.jwt_secret_key = secrets.token_hex(32)
+        return self
 
     @property
     def cors_origin_list(self) -> list[str]:

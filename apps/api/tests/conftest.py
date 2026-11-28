@@ -24,6 +24,7 @@ def test_settings(tmp_path: Path) -> Settings:
         storage_backend="local",
         local_storage_dir=str(tmp_path / "storage"),
         jwt_secret_key="test-secret-key-at-least-32-bytes-long-for-hs256",
+        jwt_refresh_grace_seconds=0,
         cookie_secure=False,
         gemini_api_key="",
         openai_api_key="",
