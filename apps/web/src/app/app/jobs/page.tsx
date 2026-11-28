@@ -1,0 +1,711 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useMemo, useState } from "react";
+import {
+  CheckCircle2,
+  ChevronRight,
+  ExternalLink,
+  FileText,
+  Loader2,
+  MapPin,
+  RefreshCw,
+  Search,
+  Send,
+  Sparkles,
+  X,
+  XCircle,
+} from "lucide-react";
+import { KitSummary, ResumePreviewPane, TemplateId } from "@/components/ResumePreviewPane";
+import { apiFetch } from "@/lib/api";
+
+interface MatchedJob {
+  match_id: string;
+  job_id: string;
+  company: string;
+  role: string;
+  location: string;
+  work_mode: string;
+  ats_provider: string;
+  apply_url: string;
+  salary_min: number | null;
+  salary_max: number | null;
+  salary_currency: string;
+  description: string;
+  required_skills: string[];
+  posted_at: string | null;
+  status: string;
+  overall_score: number;
+  hard_filter_passed: boolean;
+  evidence: {
+    passed_checks: string[];
+    failed_reasons: string[];
+    matched_skills: string[];
+    missing_skills: string[];
+  };
+}
+
+const AVATAR_PALETTE = [
+  "bg-indigo-600",
+  "bg-emerald-600",
+  "bg-sky-600",
+  "bg-violet-600",
+  "bg-amber-600",
+  "bg-rose-600",
+  "bg-teal-600",
+  "bg-slate-800",
+];
+
+function companyColor(name: string): string {
+  let hash = 0;
+  for (let i = 0; i < name.length; i += 1) {
+    hash = (hash * 31 + name.charCodeAt(i)) % AVATAR_PALETTE.length;
+  }
+  return AVATAR_PALETTE[Math.abs(hash) % AVATAR_PALETTE.length];
+}
+
+function relativeTime(iso: string | null): string {
+  if (!iso) return "Recently";
+  const diffDays = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 86400000));
+  if (diffDays === 0) return "Today";
+  if (diffDays === 1) return "1 day ago";
+  if (diffDays < 7) return `${diffDays} days ago`;
+  const weeks = Math.floor(diffDays / 7);
+  if (weeks < 5) return weeks === 1 ? "1 week ago" : `${weeks} weeks ago`;
+  const months = Math.floor(diffDays / 30);
+  return months === 1 ? "1 month ago" : `${months} months ago`;
+}
+
+export default function JobsPage() {
+  const [jobs, setJobs] = useState<MatchedJob[]>([]);
+  const [query, setQuery] = useState("");
+  const [location, setLocation] = useState("");
+  const [workMode, setWorkMode] = useState("");
+  const [skill, setSkill] = useState("");
+  const [company, setCompany] = useState("");
+  const [seniority, setSeniority] = useState("");
+  const [sort, setSort] = useState<"relevant" | "newest" | "salary">("relevant");
+  const [hideFailed, setHideFailed] = useState(false);
+
+  const [searching, setSearching] = useState(false);
+  const [syncingBoards, setSyncingBoards] = useState(false);
+  const [tailoringId, setTailoringId] = useState<string | null>(null);
+  const [queuingId, setQueuingId] = useState<string | null>(null);
+  const [selectedJob, setSelectedJob] = useState<MatchedJob | null>(null);
+  const [drawerTab, setDrawerTab] = useState<"details" | "resume">("details");
+  const [kitsByJobId, setKitsByJobId] = useState<Record<string, KitSummary>>({});
+  const [toast, setToast] = useState("");
+
+  const buildParams = () => {
+    const params = new URLSearchParams();
+    if (query.trim()) params.set("q", query.trim());
+    if (location.trim()) params.set("location", location.trim());
+    if (workMode) params.set("work_mode", workMode);
+    if (skill) params.set("skill", skill);
+    if (company) params.set("company", company);
+    if (seniority) params.set("seniority", seniority);
+    params.set("sort", sort);
+    params.set("hide_failed", String(hideFailed));
+    return params.toString();
+  };
+
+  const loadJobs = async () => {
+    const data = await apiFetch<MatchedJob[]>(`/api/v1/jobs?${buildParams()}`);
+    setJobs(data);
+  };
+
+  // Preload previously created kits so already-tailored jobs show "View Resume" immediately
+  useEffect(() => {
+    apiFetch<KitSummary[]>("/api/v1/kits")
+      .then((kitList) => {
+        const byMatch: Record<string, KitSummary> = {};
+        for (const k of kitList) {
+          if (k.match_id && !byMatch[k.match_id]) {
+            byMatch[k.match_id] = k;
+          }
+        }
+        setKitsByJobId((prev) => ({ ...byMatch, ...prev }));
+      })
+      .catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
+    loadJobs().catch(() => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [workMode, skill, company, seniority, sort, hideFailed]);
+
+  const handleSearch = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    setSearching(true);
+    setToast("");
+    try {
+      if (query.trim().length >= 2) {
+        const live = await apiFetch<{ fetched_live: number }>("/api/v1/jobs/live-search", {
+          method: "POST",
+          body: JSON.stringify({
+            role: query.trim(),
+            location: location.trim(),
+            results_wanted: 18,
+          }),
+        });
+        if (live.fetched_live > 0) {
+          setToast(
+            `Found ${live.fetched_live} live openings for "${query.trim()}"${location ? ` in ${location}` : ""}.`
+          );
+        }
+      }
+      await loadJobs();
+    } catch (err) {
+      setToast(err instanceof Error ? err.message : "Search failed");
+    } finally {
+      setSearching(false);
+    }
+  };
+
+  const syncCompanyBoards = async () => {
+    setSyncingBoards(true);
+    setToast("");
+    try {
+      const res = await apiFetch<{ total_synced: number }>("/api/v1/jobs/sync-live", {
+        method: "POST",
+        body: JSON.stringify({ per_board_limit: 8 }),
+      });
+      setToast(`Refreshed ${res.total_synced} live roles from top tech company ATS boards.`);
+      await loadJobs();
+    } catch (err) {
+      setToast(err instanceof Error ? err.message : "Sync failed");
+    } finally {
+      setSyncingBoards(false);
+    }
+  };
+
+  // Primary Action: Tailor Resume right inside Job Search & immediately show live 1-page preview
+  const tailorForJob = async (e: React.MouseEvent, job: MatchedJob, forceRegenerate = false) => {
+    e.stopPropagation();
+    setSelectedJob(job);
+    setDrawerTab("resume");
+
+    const existing = kitsByJobId[job.match_id] || kitsByJobId[job.job_id];
+    if (existing && !forceRegenerate) {
+      return;
+    }
+
+    setTailoringId(job.job_id);
+    setToast("");
+    try {
+      const jdText =
+        job.description && job.description.trim().length >= 20
+          ? job.description
+          : `${job.role} at ${job.company} (${job.location}). Required skills: ${(job.required_skills || []).join(", ")}.`;
+      const kit = await apiFetch<KitSummary>("/api/v1/kits/tailor", {
+        method: "POST",
+        body: JSON.stringify({
+          role: job.role,
+          company: job.company,
+          job_description: jdText,
+          template_name: "latex_swe",
+          match_id: job.match_id,
+        }),
+      });
+      setKitsByJobId((prev) => ({ ...prev, [job.job_id]: kit, [job.match_id]: kit }));
+    } catch (err) {
+      setToast(err instanceof Error ? err.message : "Tailoring failed");
+    } finally {
+      setTailoringId(null);
+    }
+  };
+
+  // Optional Secondary Action: Send to Review Queue / Auto-Apply
+  const queueForAutoApply = async (job: MatchedJob) => {
+    setQueuingId(job.job_id);
+    setToast("");
+    try {
+      await apiFetch(`/api/v1/jobs/${job.job_id}/queue`, { method: "POST", body: JSON.stringify({}) });
+      setToast(`Sent ${job.role} at ${job.company} to Review Queue.`);
+      await loadJobs();
+    } catch (err) {
+      setToast(err instanceof Error ? err.message : "Failed to queue job");
+    } finally {
+      setQueuingId(null);
+    }
+  };
+
+  const uniqueCompanies = useMemo(
+    () => Array.from(new Set(jobs.map((j) => j.company))).sort().slice(0, 30),
+    [jobs]
+  );
+  const uniqueSkills = useMemo(
+    () => Array.from(new Set(jobs.flatMap((j) => j.required_skills || []))).sort().slice(0, 30),
+    [jobs]
+  );
+
+  const hasFilters = Boolean(workMode || skill || company || seniority || hideFailed);
+  const activeKit = selectedJob ? kitsByJobId[selectedJob.match_id] || kitsByJobId[selectedJob.job_id] : null;
+
+  return (
+    <div className={`mx-auto space-y-6 transition-all ${selectedJob ? "max-w-7xl" : "max-w-5xl"}`}>
+      {/* Clean Header */}
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">Search Jobs</h1>
+          <p className="mt-1 text-sm text-slate-500">
+            Click <strong>Tailor Resume</strong> on any role to generate &amp; preview a 1-page tailored resume right here.
+          </p>
+        </div>
+        <button
+          onClick={syncCompanyBoards}
+          disabled={syncingBoards}
+          className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-600 transition hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
+        >
+          <RefreshCw className={`h-3.5 w-3.5 ${syncingBoards ? "animate-spin" : ""}`} />
+          {syncingBoards ? "Refreshing..." : "Refresh Top Tech Boards"}
+        </button>
+      </div>
+
+      {/* Unified Split Pill Search Bar */}
+      <form
+        onSubmit={handleSearch}
+        className="flex flex-col gap-2 rounded-3xl border border-slate-200 bg-white p-2 shadow-sm dark:border-slate-800 dark:bg-slate-900 md:flex-row md:items-center md:rounded-full"
+      >
+        <div className="flex flex-1 items-center gap-2.5 px-3.5 py-1.5">
+          <Search className="h-4 w-4 shrink-0 text-slate-400" />
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Job title, keyword, or company (e.g. Software engineer intern)"
+            className="w-full bg-transparent text-sm outline-none placeholder:text-slate-400"
+          />
+        </div>
+
+        <div className="hidden h-6 w-px bg-slate-200 dark:bg-slate-800 md:block" />
+
+        <div className="flex items-center gap-2 px-3.5 py-1.5 md:w-64">
+          <MapPin className="h-4 w-4 shrink-0 text-slate-400" />
+          <input
+            value={location}
+            onChange={(e) => setLocation(e.target.value)}
+            placeholder="City, country, or Remote"
+            className="w-full bg-transparent text-sm outline-none placeholder:text-slate-400"
+          />
+        </div>
+
+        <button
+          type="submit"
+          disabled={searching}
+          className="inline-flex items-center justify-center gap-1.5 rounded-full bg-emerald-500 px-6 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-600 disabled:opacity-60"
+        >
+          {searching ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+          {searching ? "Searching..." : "Search"}
+        </button>
+      </form>
+
+      {/* Compact Filter Pill Row */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            value={workMode}
+            onChange={(e) => setWorkMode(e.target.value)}
+            className="rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-700 outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200"
+          >
+            <option value="">Work mode</option>
+            <option value="remote">Remote</option>
+            <option value="hybrid">Hybrid</option>
+            <option value="onsite">On-site</option>
+          </select>
+
+          <select
+            value={skill}
+            onChange={(e) => setSkill(e.target.value)}
+            className="rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-700 outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200"
+          >
+            <option value="">Skills</option>
+            {uniqueSkills.map((sk) => (
+              <option key={sk} value={sk}>
+                {sk}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={company}
+            onChange={(e) => setCompany(e.target.value)}
+            className="rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-700 outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200"
+          >
+            <option value="">Company</option>
+            {uniqueCompanies.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={seniority}
+            onChange={(e) => setSeniority(e.target.value)}
+            className="rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-700 outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200"
+          >
+            <option value="">Seniority</option>
+            <option value="intern">Intern / Co-op</option>
+            <option value="junior">Junior / Entry</option>
+            <option value="mid">Mid-level</option>
+            <option value="senior">Senior</option>
+            <option value="staff">Staff / Lead</option>
+          </select>
+
+          <button
+            type="button"
+            onClick={() => setHideFailed((v) => !v)}
+            className={`rounded-full border px-3.5 py-1.5 text-xs font-medium transition ${
+              hideFailed
+                ? "border-indigo-500 bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300"
+                : "border-slate-200 bg-white text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
+            }`}
+          >
+            {hideFailed ? "✓ Only Passing Filters" : "Hide Blocked"}
+          </button>
+
+          {hasFilters && (
+            <button
+              type="button"
+              onClick={() => {
+                setWorkMode("");
+                setSkill("");
+                setCompany("");
+                setSeniority("");
+                setHideFailed(false);
+              }}
+              className="text-xs font-medium text-slate-500 hover:text-indigo-600"
+            >
+              Reset
+            </button>
+          )}
+        </div>
+
+        <select
+          value={sort}
+          onChange={(e) => setSort(e.target.value as "relevant" | "newest" | "salary")}
+          className="rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-700 outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200"
+        >
+          <option value="relevant">Most Relevant</option>
+          <option value="newest">Newest First</option>
+          <option value="salary">Highest Salary</option>
+        </select>
+      </div>
+
+      {toast && (
+        <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300">
+          {toast}
+        </div>
+      )}
+
+      {/* Split View: Left = Live Job List, Right = Sticky Job Details + Live 1-Page Resume Preview */}
+      <div className={selectedJob ? "grid items-start gap-5 xl:grid-cols-12" : ""}>
+        <div className={`space-y-2.5 ${selectedJob ? "xl:col-span-5" : ""}`}>
+          {jobs.map((job) => {
+            const initials = job.company.slice(0, 2).toUpperCase();
+            const hasTailored = Boolean(kitsByJobId[job.match_id] || kitsByJobId[job.job_id]);
+            const isTailoring = tailoringId === job.job_id;
+            const isSelected = selectedJob?.match_id === job.match_id;
+            return (
+              <div
+                key={job.match_id}
+                onClick={() => {
+                  setSelectedJob(job);
+                  setDrawerTab(hasTailored ? "resume" : "details");
+                }}
+                className={`group flex cursor-pointer items-center justify-between gap-3 rounded-2xl border px-4 py-3.5 transition ${
+                  isSelected
+                    ? "border-indigo-600 bg-indigo-50/50 shadow-xs dark:border-indigo-500 dark:bg-indigo-950/30"
+                    : "border-slate-200/80 bg-white hover:border-indigo-300 hover:shadow-sm dark:border-slate-800 dark:bg-slate-900/90 dark:hover:border-indigo-700"
+                }`}
+              >
+                <div className="flex min-w-0 items-center gap-3">
+                  <div
+                    className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-xs font-bold text-white shadow-xs ${companyColor(
+                      job.company
+                    )}`}
+                  >
+                    {initials}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="truncate text-[14px] font-semibold group-hover:text-indigo-600 dark:group-hover:text-indigo-400">
+                        {job.role}
+                      </span>
+                      <ChevronRight className="h-4 w-4 shrink-0 text-slate-400 transition group-hover:translate-x-0.5" />
+                    </div>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500">
+                      <span className="font-medium text-slate-700 dark:text-slate-300">{job.company}</span>
+                      <span>·</span>
+                      <span className="truncate">{job.location || job.work_mode}</span>
+                      {job.salary_min && !selectedJob && (
+                        <>
+                          <span>·</span>
+                          <span className="font-medium text-emerald-600 dark:text-emerald-400">
+                            {job.salary_currency || "$"} {Math.round(job.salary_min / 1000)}k
+                            {job.salary_max ? `–${Math.round(job.salary_max / 1000)}k` : "+"}
+                          </span>
+                        </>
+                      )}
+                      <span>·</span>
+                      <span
+                        className={`font-semibold ${
+                          job.hard_filter_passed
+                            ? "text-emerald-600 dark:text-emerald-400"
+                            : "text-rose-500"
+                        }`}
+                      >
+                        {job.hard_filter_passed ? `${job.overall_score}% match` : "Filtered out"}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex shrink-0 items-center gap-3">
+                  {!selectedJob && (
+                    <span className="hidden text-xs text-slate-400 sm:inline">
+                      {relativeTime(job.posted_at)}
+                    </span>
+                  )}
+                  <button
+                    onClick={(e) => tailorForJob(e, job)}
+                    disabled={isTailoring}
+                    className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+                      hasTailored
+                        ? "border border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300"
+                        : "bg-[#6850FA] text-white shadow-sm hover:bg-[#573ee8]"
+                    }`}
+                  >
+                    {isTailoring ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : hasTailored ? (
+                      <FileText className="h-3.5 w-3.5" />
+                    ) : (
+                      <Sparkles className="h-3.5 w-3.5" />
+                    )}
+                    {isTailoring ? "Tailoring..." : hasTailored ? "View" : "Tailor"}
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+
+          {jobs.length === 0 && !searching && (
+            <div className="rounded-2xl border border-dashed border-slate-300 p-12 text-center text-sm text-slate-500 dark:border-slate-700">
+              Type a role (e.g. <strong>Software engineer intern</strong>) and location (e.g.{" "}
+              <strong>Burnaby, Canada</strong>) above and click <strong>Search</strong> to pull live jobs immediately.
+            </div>
+          )}
+        </div>
+
+        {/* Inline Right Pane (Zero gray backdrop — jobs stay visible & clickable on the left!) */}
+        {selectedJob && (
+          <div className="sticky top-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-lg dark:border-slate-800 dark:bg-slate-950 xl:col-span-7">
+            {/* Pane Header */}
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <div className="text-xs font-semibold uppercase tracking-wide text-indigo-600">
+                  {selectedJob.company} · {selectedJob.ats_provider}
+                </div>
+                <h2 className="mt-1 text-lg font-bold">{selectedJob.role}</h2>
+                <div className="mt-0.5 text-xs text-slate-500">
+                  {selectedJob.location} ({selectedJob.work_mode}) · {relativeTime(selectedJob.posted_at)}
+                </div>
+              </div>
+              <button
+                onClick={() => setSelectedJob(null)}
+                title="Close panel"
+                className="rounded-full p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {/* Action Bar & Tabs */}
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3.5 dark:border-slate-800">
+              <div className="flex items-center gap-1 rounded-full bg-slate-100 p-1 dark:bg-slate-900">
+                <button
+                  type="button"
+                  onClick={() => setDrawerTab("details")}
+                  className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
+                    drawerTab === "details"
+                      ? "bg-white text-slate-900 shadow-xs dark:bg-slate-800 dark:text-white"
+                      : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+                  }`}
+                >
+                  Job &amp; Match ({selectedJob.overall_score}%)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDrawerTab("resume")}
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold transition ${
+                    drawerTab === "resume"
+                      ? "bg-indigo-600 text-white shadow-xs"
+                      : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+                  }`}
+                >
+                  <FileText className="h-3.5 w-3.5" />
+                  Tailored Resume {activeKit ? "✓" : ""}
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={(e) => tailorForJob(e, selectedJob, Boolean(activeKit))}
+                  disabled={tailoringId === selectedJob.job_id}
+                  className="btn-brand inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold text-white"
+                >
+                  {tailoringId === selectedJob.job_id ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Sparkles className="h-3.5 w-3.5" />
+                  )}
+                  {tailoringId === selectedJob.job_id
+                    ? "Tailoring..."
+                    : activeKit
+                    ? "Re-Tailor"
+                    : "Tailor Resume"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => queueForAutoApply(selectedJob)}
+                  disabled={queuingId === selectedJob.job_id}
+                  className="inline-flex items-center gap-1 rounded-full border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-900"
+                >
+                  <Send className="h-3 w-3" />
+                  {queuingId === selectedJob.job_id ? "Queuing..." : "Review Queue"}
+                </button>
+                <a
+                  href={selectedJob.apply_url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 rounded-full border border-slate-300 px-3 py-1.5 text-xs font-semibold hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-900"
+                >
+                  Listing <ExternalLink className="h-3 w-3" />
+                </a>
+              </div>
+            </div>
+
+            {/* Tab Content */}
+            {drawerTab === "resume" ? (
+              <div className="mt-4">
+                {tailoringId === selectedJob.job_id ? (
+                  <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-indigo-300 bg-indigo-50/40 py-20 text-center dark:border-indigo-900 dark:bg-indigo-950/20">
+                    <Loader2 className="h-7 w-7 animate-spin text-indigo-600" />
+                    <div className="mt-3 text-sm font-bold">
+                      Tailoring your 1-page resume for {selectedJob.role} @ {selectedJob.company}...
+                    </div>
+                    <p className="mt-1 text-xs text-slate-500">
+                      Matching verified ExperienceGraph projects &amp; skills with zero hallucinations.
+                    </p>
+                  </div>
+                ) : activeKit ? (
+                  <div className="space-y-3">
+                    <ResumePreviewPane
+                      kit={activeKit}
+                      compact
+                      onTemplateChanged={(kitId, nextTpl: TemplateId) => {
+                        setKitsByJobId((prev) => {
+                          const updated = { ...prev };
+                          for (const key of Object.keys(updated)) {
+                            if (updated[key].id === kitId) {
+                              updated[key] = { ...updated[key], template_name: nextTpl };
+                            }
+                          }
+                          return updated;
+                        });
+                      }}
+                    />
+                    <div className="flex justify-end">
+                      <Link
+                        href="/app/resumes"
+                        className="text-xs font-semibold text-indigo-600 hover:underline dark:text-indigo-400"
+                      >
+                        Manage all saved resumes in Resume Studio →
+                      </Link>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 py-16 text-center dark:border-slate-700">
+                    <Sparkles className="h-7 w-7 text-indigo-600" />
+                    <div className="mt-2 text-sm font-bold">No tailored resume yet for this role</div>
+                    <p className="mt-1 max-w-sm text-xs text-slate-500">
+                      Click <strong>Tailor Resume</strong> above to build a fact-grounded 1-page resume and preview it
+                      instantly here.
+                    </p>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="max-h-[720px] overflow-y-auto pr-1">
+                {/* Transparent Match Evidence Panel */}
+                <div className="mt-4 rounded-2xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-900">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold uppercase tracking-wider text-indigo-600">
+                      Match Evidence &amp; Hard-Filters
+                    </span>
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${
+                        selectedJob.hard_filter_passed
+                          ? "bg-emerald-100 text-emerald-800"
+                          : "bg-rose-100 text-rose-800"
+                      }`}
+                    >
+                      {selectedJob.overall_score}/100
+                    </span>
+                  </div>
+
+                  <div className="mt-3 space-y-1.5 text-xs">
+                    {selectedJob.evidence.passed_checks.map((c) => (
+                      <div key={c} className="flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400">
+                        <CheckCircle2 className="h-3.5 w-3.5 shrink-0" /> {c}
+                      </div>
+                    ))}
+                    {selectedJob.evidence.failed_reasons.map((r) => (
+                      <div key={r} className="flex items-center gap-1.5 text-rose-600">
+                        <XCircle className="h-3.5 w-3.5 shrink-0" /> {r}
+                      </div>
+                    ))}
+                  </div>
+
+                  {(selectedJob.evidence.matched_skills.length > 0 ||
+                    selectedJob.evidence.missing_skills.length > 0) && (
+                    <div className="mt-3 flex flex-wrap gap-1.5 border-t border-slate-200 pt-3 dark:border-slate-800">
+                      {selectedJob.evidence.matched_skills.map((s) => (
+                        <span
+                          key={s}
+                          className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-medium text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
+                        >
+                          ✓ {s}
+                        </span>
+                      ))}
+                      {selectedJob.evidence.missing_skills.map((s) => (
+                        <span
+                          key={s}
+                          className="rounded-full bg-rose-100 px-2.5 py-0.5 text-[11px] font-medium text-rose-800 dark:bg-rose-950 dark:text-rose-300"
+                        >
+                          ✗ {s}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Full Job Description */}
+                <div className="mt-5">
+                  <div className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                    Job Description
+                  </div>
+                  <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+                    {selectedJob.description || "Open listing link above to view full job description."}
+                  </p>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

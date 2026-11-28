@@ -1,0 +1,84 @@
+"""FastAPI application factory for SmartResume."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+import structlog
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+
+from smartresume import __version__
+from smartresume.api.v1 import auth, billing, health, inbox, interview, jobs, profile, studio, tools
+from smartresume.config import Settings, settings
+from smartresume.db.session import init_db_manager
+from smartresume.logging import configure_logging
+from smartresume.mcp import server as mcp_server
+
+logger = structlog.get_logger(__name__)
+
+
+def create_app(cfg: Settings | None = None) -> FastAPI:
+    active_cfg = cfg or settings
+    configure_logging(active_cfg)
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        db_manager = init_db_manager(active_cfg)
+        logger.info("smartresume_api_starting", env=active_cfg.app_env, version=__version__)
+        yield
+        await db_manager.dispose()
+        logger.info("smartresume_api_stopped")
+
+    app = FastAPI(
+        title="SmartResume API",
+        version=__version__,
+        description="Fact-grounded, agent-native AI career automation backend.",
+        lifespan=lifespan,
+    )
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=active_cfg.cors_origin_list,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    @app.exception_handler(Exception)
+    async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+        logger.exception("unhandled_api_error", path=str(request.url.path), error=str(exc))
+        detail = f"Internal server error: {exc}" if active_cfg.app_env != "production" else "Internal server error."
+        return JSONResponse(status_code=500, content={"detail": detail})
+
+    api_prefix = "/api/v1"
+    app.include_router(health.router, prefix=api_prefix)
+    app.include_router(auth.router, prefix=api_prefix)
+    app.include_router(profile.router, prefix=api_prefix)
+    app.include_router(studio.router, prefix=api_prefix)
+    app.include_router(jobs.router, prefix=api_prefix)
+    app.include_router(inbox.router, prefix=api_prefix)
+    app.include_router(billing.router, prefix=api_prefix)
+    app.include_router(interview.router, prefix=api_prefix)
+    app.include_router(tools.router, prefix=api_prefix)
+    # Top-level MCP & llms.txt discovery routes
+    app.include_router(mcp_server.router)
+
+    @app.get("/", tags=["root"])
+    async def root() -> dict[str, str]:
+        return {
+            "app": active_cfg.app_name,
+            "version": __version__,
+            "web_ui": active_cfg.app_base_url,
+            "docs": "/docs",
+            "health": "/api/v1/health",
+            "mcp": "/mcp",
+            "llms_txt": "/llms.txt",
+        }
+
+    return app
+
+
+app = create_app()

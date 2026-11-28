@@ -1,0 +1,57 @@
+name: smartresume
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: smartresume_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-smartresume}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-smartresume_dev}
+      POSTGRES_DB: ${POSTGRES_DB:-smartresume}
+    ports:
+      - "5432:5432"
+    volumes:
+      - smartresume_pgdata:/var/lib/postgresql/data
+      - ./init-db.sql:/docker-entrypoint-initdb.d/01-init-db.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-smartresume} -d ${POSTGRES_DB:-smartresume}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: smartresume_redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - smartresume_redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  rustfs:
+    image: rustfs/rustfs:latest
+    container_name: smartresume_rustfs
+    restart: unless-stopped
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    environment:
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ADDRESS: 0.0.0.0:9000
+      RUSTFS_CONSOLE_ADDRESS: 0.0.0.0:9001
+      RUSTFS_CONSOLE_ENABLE: "true"
+      RUSTFS_ACCESS_KEY: ${S3_ACCESS_KEY_ID:-smartresume_s3}
+      RUSTFS_SECRET_KEY: ${S3_SECRET_ACCESS_KEY:-smartresume_s3_secret}
+    volumes:
+      - smartresume_s3data:/data
+
+volumes:
+  smartresume_pgdata:
+  smartresume_redis:
+  smartresume_s3data:

@@ -1,0 +1,682 @@
+"""Multi-template Resume & Cover Letter renderer: HTML, ATS-selectable PDF, DOCX, TXT."""
+
+from __future__ import annotations
+
+import io
+import re
+from typing import Literal
+
+from docx import Document
+from docx.shared import Pt
+from fpdf import FPDF
+from jinja2 import BaseLoader, Environment
+from markupsafe import Markup, escape
+
+from smartresume.domain.experience import TailoredResumePayload
+
+_MD_BOLD_RE = re.compile(r"\*\*(.+?)\*\*")
+
+
+def _mdbold_html(text: str) -> Markup:
+    escaped = str(escape(text))
+    return Markup(_MD_BOLD_RE.sub(r"<strong>\1</strong>", escaped))
+
+TemplateName = Literal["latex_swe", "harvard", "modern", "classic"]
+
+_TEMPLATE_STYLES: dict[str, dict[str, str]] = {
+    "latex_swe": {
+        "font": "'Georgia', 'Times New Roman', serif",
+        "accent": "#0f172a",
+        "header_align": "center",
+        "border": "1.5px solid #0f172a",
+        "header_bg": "transparent",
+        "header_pad": "0",
+        "header_border": "none",
+        "header_radius": "0",
+        "h1_size": "20pt",
+        "h2_variant": "normal",
+        "h2_bg": "transparent",
+        "h2_pad": "0 0 2px 0",
+        "top_bar": "none",
+    },
+    "harvard": {
+        "font": "'Times New Roman', Times, serif",
+        "accent": "#111111",
+        "header_align": "center",
+        "border": "2.5px double #111111",
+        "header_bg": "transparent",
+        "header_pad": "0 0 10px 0",
+        "header_border": "border-bottom: 3px double #111111;",
+        "header_radius": "0",
+        "h1_size": "21pt",
+        "h2_variant": "small-caps",
+        "h2_bg": "transparent",
+        "h2_pad": "0 0 3px 0",
+        "top_bar": "none",
+    },
+    "modern": {
+        "font": "'Outfit', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif",
+        "accent": "#4F46E5",
+        "header_align": "left",
+        "border": "2px solid #4F46E5",
+        "header_bg": "#EEF2FF",
+        "header_pad": "14px 18px",
+        "header_border": "border-left: 5px solid #4F46E5;",
+        "header_radius": "8px",
+        "h1_size": "21pt",
+        "h2_variant": "normal",
+        "h2_bg": "#F8FAFC",
+        "h2_pad": "3px 8px",
+        "top_bar": "none",
+    },
+    "classic": {
+        "font": "'Helvetica Neue', Arial, sans-serif",
+        "accent": "#334155",
+        "header_align": "left",
+        "border": "1px solid #CBD5E1",
+        "header_bg": "transparent",
+        "header_pad": "0 0 10px 0",
+        "header_border": "border-bottom: 2px solid #334155;",
+        "header_radius": "0",
+        "h1_size": "19pt",
+        "h2_variant": "normal",
+        "h2_bg": "transparent",
+        "h2_pad": "0 0 2px 0",
+        "top_bar": "4px solid #334155",
+    },
+}
+
+_RESUME_HTML_TEMPLATE = """<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="color-scheme" content="light" />
+<title>{{ contact.full_name or 'Resume' }} — SmartResume</title>
+<style>
+  @page { size: letter; margin: 0.42in 0.48in; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: #ffffff; color: #111827; }
+  body {
+    font-family: {{ style.font }};
+    font-size: 9.8pt;
+    line-height: 1.4;
+    max-width: 816px;
+    min-height: 1056px;
+    margin: 0 auto;
+    padding: 34px 44px;
+    border-top: {{ style.top_bar }};
+  }
+  header {
+    text-align: {{ style.header_align }};
+    margin-bottom: 12px;
+    background: {{ style.header_bg }};
+    padding: {{ style.header_pad }};
+    border-radius: {{ style.header_radius }};
+    {{ style.header_border }}
+  }
+  h1 { font-size: {{ style.h1_size }}; color: {{ style.accent }}; letter-spacing: -0.02em; }
+  .contact { font-size: 9pt; color: #475569; margin-top: 3px; }
+  section { margin-top: 11px; }
+  h2 {
+    font-size: 10.2pt;
+    text-transform: uppercase;
+    font-variant: {{ style.h2_variant }};
+    letter-spacing: 0.06em;
+    color: {{ style.accent }};
+    border-bottom: {{ style.border }};
+    background: {{ style.h2_bg }};
+    padding: {{ style.h2_pad }};
+    margin-bottom: 6px;
+  }
+  .entry { margin-bottom: 8px; }
+  .entry-head { display: flex; justify-content: space-between; gap: 12px; font-weight: 700; }
+  .entry-head .date { font-weight: 500; font-style: italic; color: #334155; white-space: nowrap; }
+  .entry-head .meta { font-weight: 400; font-style: italic; color: #475569; }
+  .entry-sub { display: flex; justify-content: space-between; font-size: 9.2pt; color: #475569; font-style: italic; }
+  ul { margin-left: 17px; margin-top: 3px; }
+  li { margin-bottom: 2.5px; }
+  .skills-row { margin-bottom: 3px; }
+  @media print {
+    body { padding: 0; min-height: auto; max-width: none; }
+  }
+</style>
+</head>
+<body>
+  <header>
+    <h1>{{ contact.full_name or 'Candidate Name' }}</h1>
+    <div class="contact">{{ contact_line }}</div>
+  </header>
+
+  {% if resume.tailored_summary %}
+  <section>
+    <h2>Summary</h2>
+    <p>{{ resume.tailored_summary | mdbold }}</p>
+  </section>
+  {% endif %}
+
+  {% if not resume.experiences and resume.educations %}
+  <section>
+    <h2>Education</h2>
+    {% for edu in resume.educations %}
+    <div class="entry">
+      <div class="entry-head"><span>{{ edu.institution }}</span><span class="date">{{ edu.start_date }}{% if edu.end_date %} – {{ edu.end_date }}{% endif %}</span></div>
+      <div class="entry-sub"><span>{{ edu.degree }}{% if edu.gpa %} — GPA: {{ edu.gpa }}{% endif %}</span><span>{{ edu.location }}</span></div>
+      {% if edu.coursework %}
+      <ul><li><strong>Relevant Coursework:</strong> {{ edu.coursework | join(', ') }}</li></ul>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </section>
+  {% endif %}
+
+  {% if resume.skills_by_category %}
+  <section>
+    <h2>Technical Skills</h2>
+    {% for cat, items in resume.skills_by_category.items() %}
+    <div class="skills-row"><strong>{{ cat }}:</strong> {{ items | join(', ') }}</div>
+    {% endfor %}
+  </section>
+  {% endif %}
+
+  {% if resume.experiences %}
+  <section>
+    <h2>Experience</h2>
+    {% for exp in resume.experiences %}
+    <div class="entry">
+      <div class="entry-head"><span>{{ exp.title }} — {{ exp.company }}</span><span class="date">{{ exp.start_date }}{% if exp.end_date %} – {{ exp.end_date }}{% endif %}</span></div>
+      {% if exp.location %}<div class="entry-sub"><span>{{ exp.location }}</span></div>{% endif %}
+      <ul>
+        {% for b in exp.bullets %}<li>{{ b.text | mdbold }}</li>{% endfor %}
+      </ul>
+    </div>
+    {% endfor %}
+  </section>
+  {% endif %}
+
+  {% if resume.projects %}
+  <section>
+    <h2>Technical Projects</h2>
+    {% for proj in resume.projects %}
+    <div class="entry">
+      <div class="entry-head">
+        <span>{{ proj.name }}{% if proj.url %} <span class="meta">({{ proj.url }})</span>{% endif %}{% if proj.tech_stack %} | <span class="meta">{{ proj.tech_stack | join(', ') }}</span>{% endif %}</span>
+        <span class="date">{{ proj.date }}</span>
+      </div>
+      <ul>
+        {% for b in proj.bullets %}<li>{{ b.text | mdbold }}</li>{% endfor %}
+      </ul>
+    </div>
+    {% endfor %}
+  </section>
+  {% endif %}
+
+  {% if resume.experiences and resume.educations %}
+  <section>
+    <h2>Education</h2>
+    {% for edu in resume.educations %}
+    <div class="entry">
+      <div class="entry-head"><span>{{ edu.institution }}</span><span class="date">{{ edu.start_date }}{% if edu.end_date %} – {{ edu.end_date }}{% endif %}</span></div>
+      <div class="entry-sub"><span>{{ edu.degree }}{% if edu.gpa %} — GPA: {{ edu.gpa }}{% endif %}</span><span>{{ edu.location }}</span></div>
+      {% if edu.coursework %}
+      <ul><li><strong>Relevant Coursework:</strong> {{ edu.coursework | join(', ') }}</li></ul>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </section>
+  {% endif %}
+</body>
+</html>
+"""
+
+_jinja = Environment(loader=BaseLoader(), autoescape=True)
+_jinja.filters["mdbold"] = _mdbold_html
+
+
+def _ascii_safe(text: str) -> str:
+    """Normalize unicode dashes/bullets for core PDF Latin-1 fonts."""
+    return (
+        text.replace("\u2013", "-")
+        .replace("\u2014", "-")
+        .replace("\u2018", "'")
+        .replace("\u2019", "'")
+        .replace("\u201c", '"')
+        .replace("\u201d", '"')
+        .replace("\u2022", "-")
+        .encode("latin-1", errors="ignore")
+        .decode("latin-1")
+    )
+
+
+def render_resume_html(
+    contact: dict[str, str],
+    resume: TailoredResumePayload,
+    template_name: str = "latex_swe",
+) -> str:
+    style = _TEMPLATE_STYLES.get(template_name, _TEMPLATE_STYLES["latex_swe"])
+    parts = [
+        contact.get("email", ""),
+        contact.get("phone", ""),
+        contact.get("location", ""),
+        contact.get("github_url", ""),
+        contact.get("linkedin_url", ""),
+        contact.get("portfolio_url", ""),
+    ]
+    contact_line = " | ".join(p for p in parts if p)
+    tpl = _jinja.from_string(_RESUME_HTML_TEMPLATE)
+    return tpl.render(contact=contact, contact_line=contact_line, resume=resume, style=style)
+
+
+def _strip_md(text: str) -> str:
+    return _MD_BOLD_RE.sub(r"\1", text)
+
+
+def render_resume_txt(contact: dict[str, str], resume: TailoredResumePayload) -> bytes:
+    lines: list[str] = [contact.get("full_name", "Candidate Name").upper()]
+    contact_parts = [
+        contact.get(k, "")
+        for k in ("email", "phone", "location", "github_url", "linkedin_url", "portfolio_url")
+    ]
+    lines.append(" | ".join(p for p in contact_parts if p))
+    lines.append("")
+
+    if resume.tailored_summary:
+        lines.extend(["SUMMARY", _strip_md(resume.tailored_summary), ""])
+
+    def _emit_edu() -> None:
+        if resume.educations:
+            lines.append("EDUCATION")
+            for edu in resume.educations:
+                gpa = f" | GPA: {edu.gpa}" if edu.gpa else ""
+                lines.append(f"{edu.institution} — {edu.degree}{gpa} ({edu.start_date} - {edu.end_date})")
+                if edu.coursework:
+                    lines.append(f"  - Relevant Coursework: {', '.join(edu.coursework)}")
+            lines.append("")
+
+    if not resume.experiences:
+        _emit_edu()
+
+    if resume.skills_by_category:
+        lines.append("TECHNICAL SKILLS")
+        for cat, items in resume.skills_by_category.items():
+            lines.append(f"  {cat}: {', '.join(items)}")
+        lines.append("")
+
+    if resume.experiences:
+        lines.append("EXPERIENCE")
+        for exp in resume.experiences:
+            lines.append(f"{exp.title} — {exp.company} ({exp.start_date} - {exp.end_date})")
+            for b in exp.bullets:
+                lines.append(f"  - {_strip_md(b.text)}")
+            lines.append("")
+
+    if resume.projects:
+        lines.append("TECHNICAL PROJECTS")
+        for proj in resume.projects:
+            url = f" ({proj.url})" if proj.url else ""
+            tech = f" [{', '.join(proj.tech_stack)}]" if proj.tech_stack else ""
+            lines.append(f"{proj.name}{url}{tech} ({proj.date})")
+            for b in proj.bullets:
+                lines.append(f"  - {_strip_md(b.text)}")
+            lines.append("")
+
+    if resume.experiences:
+        _emit_edu()
+
+    return "\n".join(lines).encode("utf-8")
+
+
+def render_resume_docx(contact: dict[str, str], resume: TailoredResumePayload) -> bytes:
+    doc = Document()
+    title = doc.add_heading(contact.get("full_name") or "Candidate Name", level=0)
+    for run in title.runs:
+        run.font.size = Pt(18)
+
+    contact_parts = [
+        contact.get(k, "")
+        for k in ("email", "phone", "location", "github_url", "linkedin_url", "portfolio_url")
+    ]
+    p_contact = doc.add_paragraph(" | ".join(p for p in contact_parts if p))
+    if p_contact.runs:
+        p_contact.runs[0].font.size = Pt(9.5)
+
+    if resume.tailored_summary:
+        doc.add_heading("Summary", level=1)
+        doc.add_paragraph(_strip_md(resume.tailored_summary))
+
+    def _emit_edu_docx() -> None:
+        if resume.educations:
+            doc.add_heading("Education", level=1)
+            for edu in resume.educations:
+                gpa = f" — GPA: {edu.gpa}" if edu.gpa else ""
+                doc.add_paragraph(f"{edu.institution} — {edu.degree}{gpa} ({edu.start_date} – {edu.end_date})")
+                if edu.coursework:
+                    doc.add_paragraph(f"Relevant Coursework: {', '.join(edu.coursework)}", style="List Bullet")
+
+    if not resume.experiences:
+        _emit_edu_docx()
+
+    if resume.skills_by_category:
+        doc.add_heading("Technical Skills", level=1)
+        for cat, items in resume.skills_by_category.items():
+            p = doc.add_paragraph()
+            r_cat = p.add_run(f"{cat}: ")
+            r_cat.bold = True
+            p.add_run(", ".join(items))
+
+    if resume.experiences:
+        doc.add_heading("Experience", level=1)
+        for exp in resume.experiences:
+            p = doc.add_paragraph()
+            r = p.add_run(f"{exp.title} — {exp.company}  ({exp.start_date} – {exp.end_date})")
+            r.bold = True
+            for b in exp.bullets:
+                doc.add_paragraph(_strip_md(b.text), style="List Bullet")
+
+    if resume.projects:
+        doc.add_heading("Technical Projects", level=1)
+        for proj in resume.projects:
+            p = doc.add_paragraph()
+            url = f" ({proj.url})" if proj.url else ""
+            tech = f" | {', '.join(proj.tech_stack)}" if proj.tech_stack else ""
+            r = p.add_run(f"{proj.name}{url}{tech}  ({proj.date})")
+            r.bold = True
+            for b in proj.bullets:
+                doc.add_paragraph(_strip_md(b.text), style="List Bullet")
+
+    if resume.experiences:
+        _emit_edu_docx()
+
+    buf = io.BytesIO()
+    doc.save(buf)
+    return buf.getvalue()
+
+
+def _build_pdf_with_density(
+    contact: dict[str, str],
+    resume: TailoredResumePayload,
+    template_name: str,
+    *,
+    margin_x: float,
+    margin_y: float,
+    name_pt: float,
+    section_pt: float,
+    head_pt: float,
+    body_pt: float,
+    line_h: float,
+    sec_gap: float,
+    entry_gap: float,
+    bullet_gap: float,
+) -> tuple[bytes, int, float]:
+    """Render one pass of the PDF and return (pdf_bytes, page_count, final_y_pt)."""
+    pdf = FPDF(orientation="P", unit="pt", format="Letter")
+    pdf.set_auto_page_break(auto=True, margin=margin_y)
+    pdf.set_margins(margin_x, margin_y, margin_x)
+    pdf.add_page()
+
+    use_serif = template_name in {"latex_swe", "harvard"}
+    font_family = "Times" if use_serif else "Helvetica"
+    accent_map = {
+        "latex_swe": (15, 23, 42),
+        "harvard": (17, 17, 17),
+        "modern": (79, 70, 229),
+        "classic": (51, 65, 85),
+    }
+    accent = accent_map.get(template_name, (15, 23, 42))
+
+    # Top visual cue for Classic template
+    if template_name == "classic":
+        pdf.set_fill_color(*accent)
+        pdf.rect(0, 0, pdf.w, 6, style="F")
+
+    # Modern Indigo tinted header banner with left accent stripe
+    if template_name == "modern":
+        box_y = pdf.get_y() - 4
+        box_h = name_pt + line_h + 14
+        pdf.set_fill_color(238, 242, 255)
+        pdf.rect(pdf.l_margin, box_y, pdf.epw, box_h, style="F")
+        pdf.set_fill_color(*accent)
+        pdf.rect(pdf.l_margin, box_y, 4, box_h, style="F")
+        pdf.set_xy(pdf.l_margin + 12, box_y + 5)
+
+    # Header: Candidate Name + Pipe-Separated Contact Bar
+    pdf.set_text_color(*accent)
+    pdf.set_font(font_family, "B", name_pt)
+    pdf.cell(
+        0,
+        name_pt + 2,
+        _ascii_safe(contact.get("full_name") or "Candidate Name"),
+        new_x="LMARGIN",
+        new_y="NEXT",
+        align="C" if use_serif else "L",
+    )
+
+    if template_name == "modern":
+        pdf.set_x(pdf.l_margin + 12)
+    contact_parts = [
+        contact.get(k, "")
+        for k in ("phone", "email", "location", "linkedin_url", "github_url", "portfolio_url")
+    ]
+    pdf.set_text_color(51, 65, 85)
+    pdf.set_font(font_family, "", max(8.2, body_pt - 0.5))
+    pdf.cell(
+        0,
+        line_h,
+        _ascii_safe("  |  ".join(p for p in contact_parts if p)),
+        new_x="LMARGIN",
+        new_y="NEXT",
+        align="C" if use_serif else "L",
+    )
+    if template_name == "harvard":
+        y_hdr = pdf.get_y() + 2
+        pdf.set_draw_color(*accent)
+        pdf.set_line_width(1.2)
+        pdf.line(pdf.l_margin, y_hdr, pdf.w - pdf.r_margin, y_hdr)
+        pdf.set_line_width(0.4)
+        pdf.line(pdf.l_margin, y_hdr + 2.5, pdf.w - pdf.r_margin, y_hdr + 2.5)
+        pdf.ln(5)
+    elif template_name == "classic":
+        y_hdr = pdf.get_y() + 2
+        pdf.set_draw_color(*accent)
+        pdf.set_line_width(1.4)
+        pdf.line(pdf.l_margin, y_hdr, pdf.w - pdf.r_margin, y_hdr)
+        pdf.ln(4)
+    elif template_name == "modern":
+        pdf.ln(6)
+    pdf.ln(sec_gap)
+
+    def _section_heading(label: str) -> None:
+        pdf.set_x(pdf.l_margin)
+        if template_name == "modern":
+            y_box = pdf.get_y()
+            pdf.set_fill_color(248, 250, 252)
+            pdf.rect(pdf.l_margin, y_box, pdf.epw, section_pt + 4, style="F")
+        pdf.set_text_color(*accent)
+        pdf.set_font(font_family, "B", section_pt)
+        pdf.cell(0, section_pt + 3, label.upper(), new_x="LMARGIN", new_y="NEXT")
+        y = pdf.get_y()
+        if template_name == "classic":
+            pdf.set_draw_color(203, 213, 225)
+            pdf.set_line_width(0.8)
+            pdf.line(pdf.l_margin, y, pdf.w - pdf.r_margin, y)
+        elif template_name == "harvard":
+            pdf.set_draw_color(*accent)
+            pdf.set_line_width(0.9)
+            pdf.line(pdf.l_margin, y, pdf.w - pdf.r_margin, y)
+            pdf.set_line_width(0.35)
+            pdf.line(pdf.l_margin, y + 1.8, pdf.w - pdf.r_margin, y + 1.8)
+        else:
+            pdf.set_draw_color(*accent)
+            pdf.set_line_width(1.2 if template_name == "modern" else 0.8)
+            pdf.line(pdf.l_margin, y, pdf.w - pdf.r_margin, y)
+        pdf.ln(max(3.0, sec_gap * 0.65))
+        pdf.set_text_color(15, 23, 42)
+
+    def _header_row(left_bold: str, left_italic: str, right_text: str) -> None:
+        pdf.set_x(pdf.l_margin)
+        right_w = 122.0 if right_text else 0.0
+        left_w = pdf.epw - right_w
+        y_start = pdf.get_y()
+        row_h = head_pt + 3.2
+
+        bold_txt = _ascii_safe(left_bold)
+        pdf.set_font(font_family, "B", head_pt)
+        bold_w = min(left_w, pdf.get_string_width(bold_txt) + 2.0)
+        pdf.cell(bold_w, row_h, bold_txt, align="L")
+
+        if left_italic and (left_w - bold_w) > 30.0:
+            pdf.set_font(font_family, "I", max(8.2, head_pt - 0.5))
+            ital_txt = _ascii_safe(f" | {left_italic}")
+            rem_w = left_w - bold_w
+            # Trim gracefully if very long so it never collides with right-aligned date
+            while len(ital_txt) > 8 and pdf.get_string_width(ital_txt) > rem_w:
+                ital_txt = ital_txt[:-4].rstrip(", ") + "..."
+            pdf.cell(rem_w, row_h, ital_txt, align="L")
+
+        if right_text:
+            pdf.set_xy(pdf.w - pdf.r_margin - right_w, y_start)
+            pdf.set_font(font_family, "I" if use_serif else "", max(8.5, head_pt - 0.5))
+            pdf.cell(right_w, row_h, _ascii_safe(right_text), align="R", new_x="LMARGIN", new_y="NEXT")
+        else:
+            pdf.ln(row_h)
+
+    def _bullet(text: str) -> None:
+        pdf.set_x(pdf.l_margin + 10)
+        pdf.set_font(font_family, "", body_pt)
+        pdf.multi_cell(
+            pdf.epw - 10,
+            line_h,
+            _ascii_safe(f"-  {text}"),
+            markdown=True,
+            new_x="LMARGIN",
+            new_y="NEXT",
+        )
+        if bullet_gap > 0:
+            pdf.ln(bullet_gap)
+
+    def _render_education() -> None:
+        if not resume.educations:
+            return
+        _section_heading("Education")
+        for edu in resume.educations:
+            date_str = f"{edu.start_date} - {edu.end_date}".strip(" -")
+            _header_row(edu.institution, "", date_str)
+            pdf.set_x(pdf.l_margin)
+            pdf.set_font(font_family, "I", max(8.5, body_pt - 0.1))
+            sub_left = f"{edu.degree}" + (f"  |  GPA: {edu.gpa}" if edu.gpa else "")
+            pdf.cell(pdf.epw * 0.74, line_h, _ascii_safe(sub_left), align="L")
+            pdf.cell(pdf.epw * 0.26, line_h, _ascii_safe(edu.location), align="R", new_x="LMARGIN", new_y="NEXT")
+            if edu.coursework:
+                _bullet(f"**Relevant Coursework:** {', '.join(edu.coursework[:8])}")
+            pdf.ln(entry_gap * 0.65)
+        pdf.ln(sec_gap * 0.55)
+
+    if resume.tailored_summary:
+        _section_heading("Summary")
+        pdf.set_x(pdf.l_margin)
+        pdf.set_font(font_family, "", body_pt)
+        pdf.multi_cell(
+            pdf.epw,
+            line_h,
+            _ascii_safe(resume.tailored_summary),
+            markdown=True,
+            new_x="LMARGIN",
+            new_y="NEXT",
+        )
+        pdf.ln(sec_gap)
+
+    if not resume.experiences:
+        _render_education()
+
+    if resume.skills_by_category:
+        _section_heading("Technical Skills")
+        for cat, items in resume.skills_by_category.items():
+            pdf.set_x(pdf.l_margin)
+            pdf.set_font(font_family, "", body_pt)
+            pdf.multi_cell(
+                pdf.epw,
+                line_h,
+                _ascii_safe(f"**{cat}:** {', '.join(items)}"),
+                markdown=True,
+                new_x="LMARGIN",
+                new_y="NEXT",
+            )
+            if bullet_gap > 0:
+                pdf.ln(bullet_gap * 0.6)
+        pdf.ln(sec_gap)
+
+    if resume.experiences:
+        _section_heading("Experience")
+        for exp in resume.experiences:
+            date_str = f"{exp.start_date} - {exp.end_date}".strip(" -")
+            _header_row(f"{exp.title} - {exp.company}", exp.location, date_str)
+            for b in exp.bullets:
+                _bullet(b.text)
+            pdf.ln(entry_gap)
+        pdf.ln(sec_gap * 0.4)
+
+    if resume.projects:
+        _section_heading("Technical Projects")
+        for proj in resume.projects:
+            title = f"{proj.name} ({proj.url})" if proj.url else proj.name
+            tech = ", ".join(proj.tech_stack[:6])
+            _header_row(title, tech, proj.date)
+            for b in proj.bullets:
+                _bullet(b.text)
+            pdf.ln(entry_gap)
+        pdf.ln(sec_gap * 0.4)
+
+    if resume.experiences:
+        _render_education()
+
+    return bytes(pdf.output()), pdf.page_no(), float(pdf.get_y())
+
+
+# Ordered from most spacious to tightest; US Letter height is 792pt.
+_DENSITY_PROFILES: list[dict[str, float]] = [
+    {"margin_x": 40.0, "margin_y": 34.0, "name_pt": 21.0, "section_pt": 10.8, "head_pt": 10.2, "body_pt": 10.0, "line_h": 13.8, "sec_gap": 7.5, "entry_gap": 5.5, "bullet_gap": 1.6},
+    {"margin_x": 38.0, "margin_y": 31.0, "name_pt": 20.5, "section_pt": 10.6, "head_pt": 10.0, "body_pt": 9.8,  "line_h": 13.2, "sec_gap": 6.2, "entry_gap": 4.6, "bullet_gap": 1.2},
+    {"margin_x": 36.0, "margin_y": 28.0, "name_pt": 20.0, "section_pt": 10.4, "head_pt": 9.8,  "body_pt": 9.5,  "line_h": 12.6, "sec_gap": 5.2, "entry_gap": 3.8, "bullet_gap": 0.8},
+    {"margin_x": 34.0, "margin_y": 25.0, "name_pt": 19.0, "section_pt": 10.0, "head_pt": 9.5,  "body_pt": 9.2,  "line_h": 11.9, "sec_gap": 4.2, "entry_gap": 3.0, "bullet_gap": 0.4},
+    {"margin_x": 32.0, "margin_y": 22.0, "name_pt": 18.0, "section_pt": 9.6,  "head_pt": 9.1,  "body_pt": 8.8,  "line_h": 11.2, "sec_gap": 3.2, "entry_gap": 2.4, "bullet_gap": 0.0},
+    {"margin_x": 28.0, "margin_y": 20.0, "name_pt": 17.2, "section_pt": 9.2,  "head_pt": 8.8,  "body_pt": 8.4,  "line_h": 10.6, "sec_gap": 2.5, "entry_gap": 1.8, "bullet_gap": 0.0},
+]
+
+
+def render_resume_pdf(
+    contact: dict[str, str],
+    resume: TailoredResumePayload,
+    template_name: str = "latex_swe",
+) -> bytes:
+    """Adaptive 1-page ATS-selectable PDF renderer (targets 88–96% vertical fill on 1 US Letter page)."""
+    # Start at standard Jake's-Resume density (index 2), then expand if too short or tighten if > 1 page.
+    best_bytes: bytes = b""
+    standard_idx = 2
+    pdf_bytes, pages, final_y = _build_pdf_with_density(
+        contact, resume, template_name, **_DENSITY_PROFILES[standard_idx]
+    )
+    if pages == 1 and final_y >= 705.0:
+        return pdf_bytes
+
+    if pages > 1:
+        # Progressively tighten until it fits strictly on 1 single page
+        best_bytes = pdf_bytes
+        for profile in _DENSITY_PROFILES[standard_idx + 1 :]:
+            cand_bytes, cand_pages, _ = _build_pdf_with_density(contact, resume, template_name, **profile)
+            best_bytes = cand_bytes
+            if cand_pages == 1:
+                return cand_bytes
+        return best_bytes
+
+    # Single page but slightly short (< 89% of 792pt): try progressively fuller profiles that still stay on 1 page
+    best_bytes = pdf_bytes
+    for idx in range(standard_idx - 1, -1, -1):
+        cand_bytes, cand_pages, cand_y = _build_pdf_with_density(
+            contact, resume, template_name, **_DENSITY_PROFILES[idx]
+        )
+        if cand_pages == 1:
+            best_bytes = cand_bytes
+            if cand_y >= 715.0:
+                return cand_bytes
+        else:
+            break
+    return best_bytes

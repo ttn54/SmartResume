@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>SmartResume Bridge</title>
+  <style>
+    body { width: 320px; font-family: system-ui, sans-serif; padding: 14px; background: #f8fafc; color: #0f172a; }
+    h1 { font-size: 16px; margin: 0 0 6px; color: #5b4bff; }
+    p { font-size: 12px; color: #475569; margin: 0 0 12px; }
+    input { width: 100%; box-sizing: border-box; padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 8px; margin-bottom: 8px; font-size: 12px; }
+    button { width: 100%; padding: 9px; border: 0; border-radius: 999px; background: #5b4bff; color: #fff; font-weight: 600; cursor: pointer; }
+    #status { margin-top: 10px; font-size: 12px; color: #059669; }
+  </style>
+</head>
+<body>
+  <h1>SmartResume ATS Bridge</h1>
+  <p>Autofill Workday, Greenhouse, Lever &amp; LinkedIn directly from your verified Profile + Answer Library.</p>
+  <input id="apiBase" value="http://localhost:8000" placeholder="SmartResume API URL" />
+  <input id="token" type="password" placeholder="Access Token (from SmartResume)" />
+  <button id="autofillBtn">Autofill Current ATS Form</button>
+  <div id="status"></div>
+  <script src="popup.js"></script>
+</body>
+</html>

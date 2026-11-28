@@ -1,0 +1,41 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --bg-canvas: #f6f6fa;
+  --bg-surface: #ffffff;
+  --text-primary: #0f172a;
+  --text-muted: #64748b;
+  --brand-primary: #5b4bff;
+  --brand-hover: #4938ee;
+}
+
+.dark {
+  --bg-canvas: #090b12;
+  --bg-surface: #111522;
+  --text-primary: #f8fafc;
+  --text-muted: #94a3b8;
+  --brand-primary: #7c6eff;
+  --brand-hover: #6850fa;
+}
+
+body {
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: var(--font-outfit), ui-sans-serif, system-ui, sans-serif;
+}
+
+.font-mono-code {
+  font-family: var(--font-jetbrains), ui-monospace, SFMono-Regular, monospace;
+}
+
+.btn-brand {
+  background: linear-gradient(135deg, #5b4bff 0%, #7c3aed 55%, #ec4899 100%);
+  box-shadow: inset 0 2px 2px rgba(255, 255, 255, 0.25), inset 0 -2px 0 rgba(49, 34, 158, 0.55),
+    0 8px 20px -6px rgba(91, 75, 255, 0.45);
+}
+
+.btn-brand:hover {
+  filter: brightness(1.06);
+}

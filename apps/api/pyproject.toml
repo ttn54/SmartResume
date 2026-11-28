@@ -1,0 +1,62 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "smartresume-api"
+version = "0.1.0"
+description = "SmartResume backend API, services, and MCP server"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.32.0",
+    "pydantic>=2.10.0",
+    "pydantic-settings>=2.7.0",
+    "email-validator>=2.2.0",
+    "sqlalchemy[asyncio]>=2.0.36",
+    "asyncpg>=0.30.0",
+    "aiosqlite>=0.20.0",
+    "alembic>=1.14.0",
+    "pgvector>=0.3.6",
+    "redis>=5.2.0",
+    "arq>=0.26.1",
+    "argon2-cffi>=23.1.0",
+    "pyjwt>=2.10.0",
+    "httpx>=0.28.0",
+    "boto3>=1.35.0",
+    "structlog>=24.4.0",
+    "tenacity>=9.0.0",
+    "google-genai>=1.0.0",
+    "openai>=1.60.0",
+    "jinja2>=3.1.4",
+    "pdfplumber>=0.11.4",
+    "python-docx>=1.1.2",
+    "fpdf2>=2.8.1",
+    "python-multipart>=0.0.18",
+    "python-jobspy>=1.1.75",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3.0",
+    "pytest-asyncio>=0.25.0",
+    "ruff>=0.8.0",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/smartresume"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+filterwarnings = [
+    "ignore::DeprecationWarning",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+ignore = ["E501", "B008"]

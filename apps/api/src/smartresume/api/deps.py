@@ -1,0 +1,63 @@
+"""FastAPI shared dependencies (auth, settings, storage, model router)."""
+
+from __future__ import annotations
+
+from fastapi import Depends, HTTPException, Request, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from smartresume.ai.router import ModelRouter
+from smartresume.config import Settings, get_settings
+from smartresume.db.models import User
+from smartresume.db.session import get_db_session
+from smartresume.integrations.storage import StorageBackend, build_storage
+from smartresume.services.auth_service import AuthError, decode_access_token
+
+_bearer_scheme = HTTPBearer(auto_error=False)
+
+
+def get_app_settings() -> Settings:
+    return get_settings()
+
+
+def get_storage(cfg: Settings = Depends(get_app_settings)) -> StorageBackend:
+    return build_storage(cfg)
+
+
+def get_model_router(cfg: Settings = Depends(get_app_settings)) -> ModelRouter:
+    return ModelRouter(cfg)
+
+
+async def get_current_user(
+    request: Request,
+    bearer: HTTPAuthorizationCredentials | None = Depends(_bearer_scheme),
+    session: AsyncSession = Depends(get_db_session),
+    cfg: Settings = Depends(get_app_settings),
+) -> User:
+    """Resolve authenticated user from Authorization Bearer header or HttpOnly cookie."""
+    raw_token: str | None = None
+    if bearer is not None and bearer.credentials:
+        raw_token = bearer.credentials
+    else:
+        raw_token = request.cookies.get(cfg.access_cookie_name)
+
+    if not raw_token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication required.",
+        )
+
+    try:
+        user_id = decode_access_token(raw_token, cfg)
+    except AuthError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+    result = await session.execute(select(User).where(User.id == user_id))
+    user = result.scalar_one_or_none()
+    if user is None or not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="User not found or inactive.",
+        )
+    return user

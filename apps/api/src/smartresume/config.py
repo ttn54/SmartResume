@@ -1,0 +1,105 @@
+"""Centralized typed configuration for SmartResume."""
+
+from __future__ import annotations
+
+import secrets
+from functools import lru_cache
+from pathlib import Path
+from typing import Literal
+
+from pydantic import Field, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_ROOT_ENV = Path(__file__).resolve().parents[4] / ".env"
+
+
+class Settings(BaseSettings):
+    """Fail-fast application settings loaded from env vars or root .env."""
+
+    model_config = SettingsConfigDict(
+        env_file=str(_ROOT_ENV),
+        env_file_encoding="utf-8",
+        extra="ignore",
+        case_sensitive=False,
+    )
+
+    # ── App ──────────────────────────────────────────────────────────────────
+    app_name: str = "SmartResume"
+    app_env: Literal["development", "staging", "production", "test"] = "development"
+    app_base_url: str = "http://localhost:3000"
+    api_base_url: str = "http://localhost:8000"
+    cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
+
+    # ── Database ─────────────────────────────────────────────────────────────
+    database_url: str = Field(
+        default="postgresql+asyncpg://smartresume:smartresume_dev@localhost:5432/smartresume",
+        description="Async SQLAlchemy DSN (PostgreSQL+asyncpg in prod/dev, SQLite for unit tests).",
+    )
+    db_echo: bool = False
+
+    # ── Redis ────────────────────────────────────────────────────────────────
+    redis_url: str = "redis://localhost:6379/0"
+
+    # ── Object Storage (Cloudflare R2 / MinIO / Local) ───────────────────────
+    storage_backend: Literal["s3", "local"] = "local"
+    s3_endpoint_url: str = "http://localhost:9000"
+    s3_access_key_id: str = ""
+    s3_secret_access_key: str = ""
+    s3_bucket_name: str = "smartresume-dev"
+    s3_region: str = "auto"
+    local_storage_dir: str = ".local_storage"
+
+    # ── Auth & Security ──────────────────────────────────────────────────────
+    jwt_secret_key: str = Field(default_factory=lambda: secrets.token_hex(32))
+    jwt_algorithm: str = "HS256"
+    jwt_access_token_expire_minutes: int = Field(default=60, ge=5, le=1440)
+    jwt_refresh_token_expire_days: int = Field(default=30, ge=1, le=90)
+    cookie_secure: bool = False
+    cookie_domain: str = ""
+    access_cookie_name: str = "sr_access"
+    refresh_cookie_name: str = "sr_refresh"
+
+    google_client_id: str = ""
+    google_client_secret: str = ""
+    github_client_id: str = ""
+    github_client_secret: str = ""
+
+    # ── AI ModelRouter ───────────────────────────────────────────────────────
+    primary_llm_provider: Literal["gemini", "openai"] = "gemini"
+    gemini_api_key: str = ""
+    openai_api_key: str = ""
+    anthropic_api_key: str = ""
+    default_fast_model: str = "gemini-2.5-flash-lite"
+    default_strong_model: str = "gemini-2.5-flash-lite"
+    embedding_provider: Literal["gemini", "openai"] = "gemini"
+    embedding_model: str = "gemini-embedding-001"
+    embedding_dimensions: int = Field(default=768, ge=128, le=3072)
+
+    # ── Smart Reply Inbox & Billing ──────────────────────────────────────────
+    inbox_domain: str = "mail.smartresume.dev"
+    inbound_email_webhook_secret: str = ""
+    stripe_secret_key: str = ""
+    stripe_webhook_secret: str = ""
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+
+    @property
+    def is_postgres(self) -> bool:
+        return self.database_url.startswith("postgresql")
+
+    @field_validator("cookie_secure", mode="before")
+    @classmethod
+    def _coerce_bool(cls, v: object) -> object:
+        if isinstance(v, str):
+            return v.strip().lower() in {"1", "true", "yes", "on"}
+        return v
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    return Settings()
+
+
+settings = get_settings()

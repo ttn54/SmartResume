@@ -1,0 +1,392 @@
+"""API routes for Preferences, Global Jobs, Match Evidence, Review Queue, Kanban & Answer Library."""
+
+from __future__ import annotations
+
+import uuid
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import BaseModel, Field
+from sqlalchemy import desc, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from smartresume.ai.router import ModelRouter
+from smartresume.api.deps import get_current_user, get_model_router, get_storage
+from smartresume.db.models import (
+    ApplicationRun,
+    GlobalJob,
+    User,
+    UserJobMatch,
+    UserSearchPreferences,
+)
+from smartresume.db.session import get_db_session
+from smartresume.domain.enums import ApplicationStatus
+from smartresume.integrations.storage import StorageBackend
+from smartresume.services.apply_service import AnswerLibraryService, ApplyService
+from smartresume.services.billing_service import InsufficientCreditsError
+from smartresume.services.matching_service import JobCatalogService
+
+router = APIRouter(tags=["jobs_and_apply"])
+
+
+class PreferencesPayload(BaseModel):
+    target_roles: list[str] = Field(default_factory=list)
+    excluded_title_keywords: list[str] = Field(default_factory=list)
+    company_blocklist: list[str] = Field(default_factory=list)
+    min_salary: int | None = None
+    salary_currency: str = "USD"
+    include_unlisted_salary: bool = True
+    work_modes: list[str] = Field(default_factory=list)
+    allowed_countries: list[str] = Field(default_factory=list)
+    allowed_cities: list[str] = Field(default_factory=list)
+    work_auth_matrix: dict[str, str] = Field(default_factory=dict)
+    max_job_age_days: int = Field(default=30, ge=1, le=365)
+    automation_mode: Literal["MANUAL", "REVIEW", "HYBRID", "AUTO"] = "REVIEW"
+    auto_apply_min_score: int = Field(default=80, ge=0, le=100)
+    daily_apply_cap: int = Field(default=20, ge=1, le=200)
+
+
+class SyncBoardRequest(BaseModel):
+    company: str
+    ats_provider: Literal["greenhouse", "lever", "ashby"]
+    board_slug: str
+    max_jobs: int = Field(default=20, ge=1, le=50)
+
+
+class SyncLiveRequest(BaseModel):
+    companies: list[str] | None = None
+    per_board_limit: int = Field(default=10, ge=1, le=25)
+
+
+class LiveSearchRequest(BaseModel):
+    role: str = Field(..., min_length=2, max_length=150)
+    location: str = Field(default="", max_length=120)
+    results_wanted: int = Field(default=15, ge=5, le=40)
+
+
+class QueueReviewRequest(BaseModel):
+    template_name: Literal["latex_swe", "harvard", "modern", "classic"] = "latex_swe"
+
+
+class ApproveSubmitRequest(BaseModel):
+    custom_answers: dict[str, str] = Field(default_factory=dict)
+    simulate_failure: bool = False
+
+
+class StatusUpdateRequest(BaseModel):
+    status: ApplicationStatus
+
+
+class AnswerUpsertRequest(BaseModel):
+    canonical_key: str | None = None
+    question_text: str = Field(..., min_length=3)
+    answer_text: str = Field(..., min_length=1)
+
+
+@router.get("/preferences", response_model=PreferencesPayload)
+async def get_preferences(
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> PreferencesPayload:
+    res = await session.execute(
+        select(UserSearchPreferences).where(UserSearchPreferences.user_id == current_user.id)
+    )
+    row = res.scalar_one_or_none()
+    if row is None:
+        return PreferencesPayload()
+    return PreferencesPayload(
+        target_roles=row.target_roles,
+        excluded_title_keywords=row.excluded_title_keywords,
+        company_blocklist=row.company_blocklist,
+        min_salary=row.min_salary,
+        salary_currency=row.salary_currency,
+        include_unlisted_salary=row.include_unlisted_salary,
+        work_modes=row.work_modes,
+        allowed_countries=row.allowed_countries,
+        allowed_cities=row.allowed_cities,
+        work_auth_matrix=row.work_auth_matrix,
+        max_job_age_days=row.max_job_age_days,
+        automation_mode=row.automation_mode,  # type: ignore[arg-type]
+        auto_apply_min_score=row.auto_apply_min_score,
+        daily_apply_cap=row.daily_apply_cap,
+    )
+
+
+@router.put("/preferences", response_model=PreferencesPayload)
+async def update_preferences(
+    payload: PreferencesPayload,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> PreferencesPayload:
+    res = await session.execute(
+        select(UserSearchPreferences).where(UserSearchPreferences.user_id == current_user.id)
+    )
+    row = res.scalar_one_or_none()
+    if row is None:
+        row = UserSearchPreferences(user_id=current_user.id)
+        session.add(row)
+    for k, v in payload.model_dump().items():
+        setattr(row, k, v)
+    await session.commit()
+    return payload
+
+
+@router.post("/jobs/seed-demo")
+async def seed_demo_jobs(
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    router_ai: ModelRouter = Depends(get_model_router),
+) -> dict:
+    count = await JobCatalogService(session, router_ai).seed_realistic_demo_jobs()
+    return {"seeded_jobs": count}
+
+
+@router.delete("/jobs/demo")
+async def clear_demo_jobs(
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> dict:
+    removed = await JobCatalogService(session).clear_demo_jobs()
+    return {"removed_demo_jobs": removed}
+
+
+@router.post("/jobs/sync-live")
+async def sync_live_boards(
+    payload: SyncLiveRequest = SyncLiveRequest(),
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    router_ai: ModelRouter = Depends(get_model_router),
+) -> dict:
+    return await JobCatalogService(session, router_ai).sync_live_presets(
+        companies=payload.companies,
+        per_board_limit=payload.per_board_limit,
+    )
+
+
+@router.post("/jobs/sync-board")
+async def sync_ats_board(
+    payload: SyncBoardRequest,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    router_ai: ModelRouter = Depends(get_model_router),
+) -> dict:
+    count = await JobCatalogService(session, router_ai).sync_ats_board(
+        payload.company, payload.ats_provider, payload.board_slug, max_jobs=payload.max_jobs
+    )
+    return {"synced_jobs": count, "company": payload.company, "ats_provider": payload.ats_provider}
+
+
+@router.post("/jobs/live-search")
+async def live_search_jobs(
+    payload: LiveSearchRequest,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    router_ai: ModelRouter = Depends(get_model_router),
+) -> dict:
+    svc = JobCatalogService(session, router_ai)
+    fetched = await svc.live_search_jobs(
+        role=payload.role, location=payload.location, results_wanted=payload.results_wanted
+    )
+    matches = await svc.compute_user_matches(
+        current_user.id, query=payload.role, location=payload.location, limit=50
+    )
+    return {"fetched_live": fetched, "matches": matches}
+
+
+@router.get("/jobs")
+async def search_matched_jobs(
+    q: str = Query(default=""),
+    location: str = Query(default=""),
+    work_mode: str = Query(default=""),
+    skill: str = Query(default=""),
+    company: str = Query(default=""),
+    seniority: str = Query(default=""),
+    sort: Literal["relevant", "newest", "salary"] = Query(default="relevant"),
+    hide_failed: bool = Query(default=False),
+    limit: int = Query(default=50, ge=1, le=100),
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    router_ai: ModelRouter = Depends(get_model_router),
+) -> list[dict]:
+    return await JobCatalogService(session, router_ai).compute_user_matches(
+        current_user.id,
+        include_failed_hard_filters=not hide_failed,
+        query=q,
+        location=location,
+        work_mode=work_mode,
+        skill=skill,
+        company=company,
+        seniority=seniority,
+        sort=sort,
+        limit=limit,
+    )
+
+
+@router.post("/jobs/{job_id}/queue")
+async def queue_job_for_review(
+    job_id: uuid.UUID,
+    payload: QueueReviewRequest = QueueReviewRequest(),
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    storage: StorageBackend = Depends(get_storage),
+    router_ai: ModelRouter = Depends(get_model_router),
+) -> dict:
+    try:
+        return await ApplyService(session, storage, router_ai).queue_for_review(
+            user=current_user, job_id=job_id, template_name=payload.template_name
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+
+
+@router.get("/review-queue")
+async def get_review_queue(
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    storage: StorageBackend = Depends(get_storage),
+    router_ai: ModelRouter = Depends(get_model_router),
+) -> list[dict]:
+    return await ApplyService(session, storage, router_ai).list_review_queue(current_user.id)
+
+
+@router.post("/review-queue/{match_id}/approve")
+async def approve_review_item(
+    match_id: uuid.UUID,
+    payload: ApproveSubmitRequest = ApproveSubmitRequest(),
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    storage: StorageBackend = Depends(get_storage),
+    router_ai: ModelRouter = Depends(get_model_router),
+) -> dict:
+    try:
+        return await ApplyService(session, storage, router_ai).approve_and_submit(
+            user=current_user,
+            match_id=match_id,
+            custom_answers=payload.custom_answers,
+            simulate_failure=payload.simulate_failure,
+        )
+    except InsufficientCreditsError as exc:
+        raise HTTPException(status_code=status.HTTP_402_PAYMENT_REQUIRED, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+
+
+@router.post("/review-queue/{match_id}/skip")
+async def skip_review_item(
+    match_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> dict:
+    res = await session.execute(
+        select(UserJobMatch).where(
+            UserJobMatch.id == match_id, UserJobMatch.user_id == current_user.id
+        )
+    )
+    match = res.scalar_one_or_none()
+    if match is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Match not found.")
+    match.status = ApplicationStatus.SKIPPED.value
+    await session.commit()
+    return {"match_id": str(match.id), "status": match.status}
+
+
+@router.get("/applications")
+async def list_applications(
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> list[dict]:
+    res = await session.execute(
+        select(UserJobMatch, GlobalJob)
+        .join(GlobalJob, UserJobMatch.global_job_id == GlobalJob.id)
+        .where(UserJobMatch.user_id == current_user.id)
+        .order_by(desc(UserJobMatch.updated_at))
+    )
+    rows: list[dict] = []
+    for match, job in res.all():
+        run_res = await session.execute(
+            select(ApplicationRun)
+            .where(ApplicationRun.match_id == match.id, ApplicationRun.user_id == current_user.id)
+            .order_by(desc(ApplicationRun.created_at))
+            .limit(1)
+        )
+        run = run_res.scalar_one_or_none()
+        rows.append(
+            {
+                "match_id": str(match.id),
+                "job_id": str(job.id),
+                "company": job.company,
+                "role": job.role,
+                "location": job.location,
+                "ats_provider": job.ats_provider,
+                "apply_url": job.apply_url,
+                "status": match.status,
+                "overall_score": match.overall_score,
+                "applied_at": match.applied_at.isoformat() if match.applied_at else None,
+                "latest_run": (
+                    {
+                        "id": str(run.id),
+                        "tier": run.tier,
+                        "status": run.status,
+                        "proof_key": run.proof_screenshot_r2_key,
+                        "error_message": run.error_message,
+                    }
+                    if run
+                    else None
+                ),
+            }
+        )
+    return rows
+
+
+@router.patch("/applications/{match_id}/status")
+async def update_application_status(
+    match_id: uuid.UUID,
+    payload: StatusUpdateRequest,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> dict:
+    res = await session.execute(
+        select(UserJobMatch).where(
+            UserJobMatch.id == match_id, UserJobMatch.user_id == current_user.id
+        )
+    )
+    match = res.scalar_one_or_none()
+    if match is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Application not found.")
+    match.status = payload.status.value
+    await session.commit()
+    return {"match_id": str(match.id), "status": match.status}
+
+
+@router.get("/answers")
+async def list_answers(
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> list[dict]:
+    return await AnswerLibraryService(session).list_entries(current_user.id)
+
+
+@router.post("/answers", status_code=status.HTTP_201_CREATED)
+async def upsert_answer(
+    payload: AnswerUpsertRequest,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    router_ai: ModelRouter = Depends(get_model_router),
+) -> dict:
+    return await AnswerLibraryService(session, router_ai).upsert_entry(
+        user_id=current_user.id,
+        question_text=payload.question_text,
+        answer_text=payload.answer_text,
+        canonical_key=payload.canonical_key,
+    )
+
+
+@router.delete("/answers/{entry_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_answer(
+    entry_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> None:
+    deleted = await AnswerLibraryService(session).delete_entry(current_user.id, entry_id)
+    if not deleted:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Answer not found.")
