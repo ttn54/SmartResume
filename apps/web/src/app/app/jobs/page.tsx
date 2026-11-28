@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import {
+  Bookmark,
   CheckCircle2,
   ChevronRight,
   ExternalLink,
@@ -13,6 +14,7 @@ import {
   Search,
   Send,
   Sparkles,
+  Star,
   X,
   XCircle,
 } from "lucide-react";
@@ -37,6 +39,7 @@ interface MatchedJob {
   status: string;
   overall_score: number;
   hard_filter_passed: boolean;
+  is_bookmarked?: boolean;
   evidence: {
     passed_checks: string[];
     failed_reasons: string[];
@@ -86,6 +89,19 @@ export default function JobsPage() {
   const [seniority, setSeniority] = useState("");
   const [sort, setSort] = useState<"relevant" | "newest" | "salary">("relevant");
   const [hideFailed, setHideFailed] = useState(false);
+  const [bookmarkedOnly, setBookmarkedOnly] = useState(false);
+  const [savedSearches, setSavedSearches] = useState<
+    Array<{ id: string; name: string; query: string; location: string; industry: string }>
+  >([]);
+
+  const INDUSTRY_PRESETS = [
+    { label: "Software & Data", q: "Software Engineer" },
+    { label: "Retail & Operations", q: "Retail Operations Specialist" },
+    { label: "Customer & Sales", q: "Account Executive" },
+    { label: "Finance & Accounting", q: "Financial Analyst" },
+    { label: "Healthcare", q: "Registered Nurse" },
+    { label: "Co-op & Internships", q: "Intern" },
+  ];
 
   const [searching, setSearching] = useState(false);
   const [syncingBoards, setSyncingBoards] = useState(false);
@@ -106,12 +122,46 @@ export default function JobsPage() {
     if (seniority) params.set("seniority", seniority);
     params.set("sort", sort);
     params.set("hide_failed", String(hideFailed));
+    if (bookmarkedOnly) params.set("bookmarked_only", "true");
     return params.toString();
   };
 
   const loadJobs = async () => {
     const data = await apiFetch<MatchedJob[]>(`/api/v1/jobs?${buildParams()}`);
     setJobs(data);
+  };
+
+  const loadSavedSearches = async () => {
+    const rows = await apiFetch<Array<{ id: string; name: string; query: string; location: string; industry: string }>>(
+      "/api/v1/jobs/saved-searches"
+    ).catch(() => []);
+    setSavedSearches(rows);
+  };
+
+  const toggleBookmark = async (e: React.MouseEvent, matchId: string) => {
+    e.stopPropagation();
+    const res = await apiFetch<{ is_bookmarked: boolean }>(`/api/v1/jobs/${matchId}/bookmark`, { method: "POST" });
+    setJobs((prev) => prev.map((j) => (j.match_id === matchId ? { ...j, is_bookmarked: res.is_bookmarked } : j)));
+  };
+
+  const saveCurrentSearch = async () => {
+    if (!query.trim()) return;
+    await apiFetch("/api/v1/jobs/saved-searches", {
+      method: "POST",
+      body: JSON.stringify({
+        name: `${query.trim()}${location.trim() ? ` · ${location.trim()}` : ""}`,
+        query: query.trim(),
+        location: location.trim(),
+        remote_only: workMode === "REMOTE",
+      }),
+    });
+    setToast(`Saved search "${query.trim()}"!`);
+    await loadSavedSearches();
+  };
+
+  const deleteSavedSearch = async (id: string) => {
+    await apiFetch(`/api/v1/jobs/saved-searches/${id}`, { method: "DELETE" });
+    setSavedSearches((prev) => prev.filter((s) => s.id !== id));
   };
 
   // Preload previously created kits so already-tailored jobs show "View Resume" immediately
@@ -127,12 +177,13 @@ export default function JobsPage() {
         setKitsByJobId((prev) => ({ ...byMatch, ...prev }));
       })
       .catch(() => undefined);
+    loadSavedSearches().catch(() => undefined);
   }, []);
 
   useEffect(() => {
     loadJobs().catch(() => undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workMode, skill, company, seniority, sort, hideFailed]);
+  }, [workMode, skill, company, seniority, sort, hideFailed, bookmarkedOnly]);
 
   const handleSearch = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -299,6 +350,74 @@ export default function JobsPage() {
         </button>
       </form>
 
+      {/* Multi-Industry Quick Presets + Saved Searches */}
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-[11px] font-semibold uppercase text-slate-400">Quick Presets:</span>
+          {INDUSTRY_PRESETS.map((p) => (
+            <button
+              key={p.label}
+              type="button"
+              onClick={() => setQuery(p.q)}
+              className="rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-medium text-slate-600 hover:border-indigo-400 hover:text-indigo-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
+            >
+              {p.label}
+            </button>
+          ))}
+          {query.trim() && (
+            <button
+              type="button"
+              onClick={saveCurrentSearch}
+              className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:text-indigo-300"
+            >
+              <Bookmark className="h-3 w-3" /> Save Search
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setBookmarkedOnly((v) => !v)}
+            className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold ${
+              bookmarkedOnly
+                ? "bg-amber-500 text-white"
+                : "border border-slate-200 bg-white text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
+            }`}
+          >
+            <Star className="h-3 w-3" /> Saved Jobs
+          </button>
+        </div>
+
+        {savedSearches.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-semibold uppercase text-slate-400">Saved Searches:</span>
+            {savedSearches.map((s) => (
+              <span
+                key={s.id}
+                className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1 text-xs dark:bg-slate-800"
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuery(s.query);
+                    setLocation(s.location);
+                  }}
+                  className="font-semibold hover:text-indigo-600"
+                >
+                  {s.name}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => deleteSavedSearch(s.id)}
+                  className="text-slate-400 hover:text-rose-600"
+                  aria-label="Delete saved search"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+
       {/* Compact Filter Pill Row */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
@@ -432,6 +551,16 @@ export default function JobsPage() {
                       <span className="truncate text-[14px] font-semibold group-hover:text-indigo-600 dark:group-hover:text-indigo-400">
                         {job.role}
                       </span>
+                      <button
+                        type="button"
+                        onClick={(e) => toggleBookmark(e, job.match_id)}
+                        title={job.is_bookmarked ? "Remove bookmark" : "Save job"}
+                        className={`rounded p-0.5 transition ${
+                          job.is_bookmarked ? "text-amber-500" : "text-slate-300 hover:text-amber-500"
+                        }`}
+                      >
+                        <Star className={`h-3.5 w-3.5 ${job.is_bookmarked ? "fill-amber-400" : ""}`} />
+                      </button>
                       <ChevronRight className="h-4 w-4 shrink-0 text-slate-400 transition group-hover:translate-x-0.5" />
                     </div>
                     <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500">

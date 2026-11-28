@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import csv
+import io
 import uuid
+from datetime import datetime
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -13,8 +16,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from smartresume.ai.router import ModelRouter
 from smartresume.api.deps import get_current_user, get_model_router, get_storage
 from smartresume.db.models import (
+    ApplicationKit,
     ApplicationRun,
     GlobalJob,
+    SavedJobSearch,
     User,
     UserJobMatch,
     UserSearchPreferences,
@@ -81,6 +86,25 @@ class AnswerUpsertRequest(BaseModel):
     canonical_key: str | None = None
     question_text: str = Field(..., min_length=3)
     answer_text: str = Field(..., min_length=1)
+
+
+class SavedSearchCreateRequest(BaseModel):
+    name: str = Field(..., min_length=1, max_length=120)
+    query: str = Field(..., min_length=1, max_length=200)
+    location: str = Field(default="", max_length=120)
+    remote_only: bool = False
+    industry: str = Field(default="general", max_length=64)
+    notify_daily: bool = False
+
+
+class MarkAppliedRequest(BaseModel):
+    notes: str = Field(default="", max_length=4000)
+
+
+class ApplicationPatchRequest(BaseModel):
+    status: ApplicationStatus | None = None
+    notes: str | None = Field(default=None, max_length=4000)
+    next_followup_at: datetime | None = None
 
 
 @router.get("/preferences", response_model=PreferencesPayload)
@@ -203,12 +227,13 @@ async def search_matched_jobs(
     seniority: str = Query(default=""),
     sort: Literal["relevant", "newest", "salary"] = Query(default="relevant"),
     hide_failed: bool = Query(default=False),
+    bookmarked_only: bool = Query(default=False),
     limit: int = Query(default=50, ge=1, le=100),
     current_user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
     router_ai: ModelRouter = Depends(get_model_router),
 ) -> list[dict]:
-    return await JobCatalogService(session, router_ai).compute_user_matches(
+    items = await JobCatalogService(session, router_ai).compute_user_matches(
         current_user.id,
         include_failed_hard_filters=not hide_failed,
         query=q,
@@ -220,6 +245,110 @@ async def search_matched_jobs(
         sort=sort,
         limit=limit,
     )
+    bm_res = await session.execute(
+        select(UserJobMatch.id, UserJobMatch.is_bookmarked).where(
+            UserJobMatch.user_id == current_user.id,
+            UserJobMatch.is_bookmarked.is_(True),
+        )
+    )
+    bookmarked_ids = {str(mid) for mid, _bm in bm_res.all()}
+    for item in items:
+        item["is_bookmarked"] = item.get("match_id") in bookmarked_ids
+    if bookmarked_only:
+        items = [i for i in items if i["is_bookmarked"]]
+    return items
+
+
+@router.post("/jobs/{match_id}/bookmark")
+async def toggle_job_bookmark(
+    match_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> dict:
+    res = await session.execute(
+        select(UserJobMatch).where(
+            UserJobMatch.id == match_id, UserJobMatch.user_id == current_user.id
+        )
+    )
+    match = res.scalar_one_or_none()
+    if match is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job match not found.")
+    match.is_bookmarked = not bool(match.is_bookmarked)
+    await session.commit()
+    return {"match_id": str(match.id), "is_bookmarked": match.is_bookmarked}
+
+
+@router.get("/jobs/saved-searches")
+async def list_saved_searches(
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> list[dict]:
+    res = await session.execute(
+        select(SavedJobSearch)
+        .where(SavedJobSearch.user_id == current_user.id)
+        .order_by(desc(SavedJobSearch.created_at))
+    )
+    return [
+        {
+            "id": str(s.id),
+            "name": s.name,
+            "query": s.query,
+            "location": s.location,
+            "remote_only": s.remote_only,
+            "industry": s.industry,
+            "notify_daily": s.notify_daily,
+            "created_at": s.created_at.isoformat(),
+        }
+        for s in res.scalars().all()
+    ]
+
+
+@router.post("/jobs/saved-searches", status_code=status.HTTP_201_CREATED)
+async def create_saved_search(
+    payload: SavedSearchCreateRequest,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> dict:
+    row = SavedJobSearch(
+        user_id=current_user.id,
+        name=payload.name.strip(),
+        query=payload.query.strip(),
+        location=payload.location.strip(),
+        remote_only=payload.remote_only,
+        industry=payload.industry.strip() or "general",
+        notify_daily=payload.notify_daily,
+    )
+    session.add(row)
+    await session.commit()
+    await session.refresh(row)
+    return {
+        "id": str(row.id),
+        "name": row.name,
+        "query": row.query,
+        "location": row.location,
+        "remote_only": row.remote_only,
+        "industry": row.industry,
+        "notify_daily": row.notify_daily,
+        "created_at": row.created_at.isoformat(),
+    }
+
+
+@router.delete("/jobs/saved-searches/{search_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_saved_search(
+    search_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> None:
+    res = await session.execute(
+        select(SavedJobSearch).where(
+            SavedJobSearch.id == search_id, SavedJobSearch.user_id == current_user.id
+        )
+    )
+    row = res.scalar_one_or_none()
+    if row is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Saved search not found.")
+    await session.delete(row)
+    await session.commit()
 
 
 @router.post("/jobs/{job_id}/queue")
@@ -271,6 +400,23 @@ async def approve_review_item(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
 
 
+@router.post("/review-queue/{match_id}/mark-applied")
+async def mark_guided_applied(
+    match_id: uuid.UUID,
+    payload: MarkAppliedRequest = MarkAppliedRequest(),
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    storage: StorageBackend = Depends(get_storage),
+    router_ai: ModelRouter = Depends(get_model_router),
+) -> dict:
+    try:
+        return await ApplyService(session, storage, router_ai).mark_guided_applied(
+            user=current_user, match_id=match_id, notes=payload.notes
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+
+
 @router.post("/review-queue/{match_id}/skip")
 async def skip_review_item(
     match_id: uuid.UUID,
@@ -310,10 +456,19 @@ async def list_applications(
             .limit(1)
         )
         run = run_res.scalar_one_or_none()
+        kit_res = await session.execute(
+            select(ApplicationKit)
+            .where(ApplicationKit.match_id == match.id, ApplicationKit.user_id == current_user.id)
+            .order_by(desc(ApplicationKit.created_at))
+            .limit(1)
+        )
+        kit = kit_res.scalar_one_or_none()
         rows.append(
             {
                 "match_id": str(match.id),
                 "job_id": str(job.id),
+                "kit_id": str(kit.id) if kit else None,
+                "has_cover_letter": bool(kit and kit.cover_letter_text),
                 "company": job.company,
                 "role": job.role,
                 "location": job.location,
@@ -321,6 +476,8 @@ async def list_applications(
                 "apply_url": job.apply_url,
                 "status": match.status,
                 "overall_score": match.overall_score,
+                "notes": match.notes or "",
+                "next_followup_at": match.next_followup_at.isoformat() if match.next_followup_at else None,
                 "applied_at": match.applied_at.isoformat() if match.applied_at else None,
                 "latest_run": (
                     {
@@ -336,6 +493,86 @@ async def list_applications(
             }
         )
     return rows
+
+
+@router.get("/applications/export.csv")
+async def export_applications_csv(
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> Response:
+    apps = await list_applications(current_user=current_user, session=session)
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(
+        ["Company", "Role", "Location", "Status", "Score", "Applied At", "Next Follow-Up", "Notes", "Apply URL"]
+    )
+    for a in apps:
+        writer.writerow(
+            [
+                a["company"],
+                a["role"],
+                a["location"],
+                a["status"],
+                a["overall_score"],
+                a["applied_at"] or "",
+                a["next_followup_at"] or "",
+                a["notes"] or "",
+                a["apply_url"] or "",
+            ]
+        )
+    return Response(
+        content=buf.getvalue().encode("utf-8"),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="smartresume_applications.csv"'},
+    )
+
+
+@router.patch("/applications/{match_id}")
+async def patch_application(
+    match_id: uuid.UUID,
+    payload: ApplicationPatchRequest,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> dict:
+    res = await session.execute(
+        select(UserJobMatch).where(
+            UserJobMatch.id == match_id, UserJobMatch.user_id == current_user.id
+        )
+    )
+    match = res.scalar_one_or_none()
+    if match is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Application not found.")
+    if payload.status is not None:
+        match.status = payload.status.value
+    if payload.notes is not None:
+        match.notes = payload.notes
+    if payload.next_followup_at is not None:
+        match.next_followup_at = payload.next_followup_at
+    await session.commit()
+    return {
+        "match_id": str(match.id),
+        "status": match.status,
+        "notes": match.notes,
+        "next_followup_at": match.next_followup_at.isoformat() if match.next_followup_at else None,
+    }
+
+
+@router.delete("/applications/{match_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_application(
+    match_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> None:
+    res = await session.execute(
+        select(UserJobMatch).where(
+            UserJobMatch.id == match_id, UserJobMatch.user_id == current_user.id
+        )
+    )
+    match = res.scalar_one_or_none()
+    if match is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Application not found.")
+    await session.delete(match)
+    await session.commit()
 
 
 @router.patch("/applications/{match_id}/status")

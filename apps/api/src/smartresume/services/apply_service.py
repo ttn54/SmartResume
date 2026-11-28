@@ -352,7 +352,36 @@ class ApplyService:
                 "message": run.error_message,
             }
 
-        # Tier 1 / Tier 2 Success: persist auditable submission proof receipt to storage
+        # In production without configured direct ATS API credentials, never fabricate an external receipt —
+        # hand off transparently to Guided 1-Click Apply + Chrome Extension and refund the credit!
+        if self.studio.router.cfg.app_env == "production":
+            run.status = ApplicationStatus.NEEDS_USER_ACTION.value
+            run.tier = "guided_apply"
+            run.error_code = "GUIDED_APPLY_REQUIRED"
+            run.error_message = (
+                f"Direct ATS submission is not enabled for {job.company}. "
+                "Use Guided 1-Click Apply (download your tailored packet + autofill with Chrome Extension) and click Mark Applied — credit refunded."
+            )
+            run.finished_at = datetime.now(UTC)
+            match.status = ApplicationStatus.NEEDS_USER_ACTION.value
+            await self.session.commit()
+            balance = await self.billing.refund_credit(
+                user_id=user.id,
+                tx_type=CreditTxType.REFUND_USER_HANDOFF,
+                idempotency_key=f"apply-refund:{run_id}",
+                reference_id=str(run_id),
+                note=f"Auto-refund: {job.company} routed to Guided 1-Click Apply",
+            )
+            return {
+                "run_id": str(run.id),
+                "tier": "guided_apply",
+                "status": match.status,
+                "credit_balance": balance,
+                "credit_refunded": True,
+                "message": run.error_message,
+            }
+
+        # Tier 1 / Tier 2 Success (dev/test sandbox): persist auditable submission proof receipt to storage
         proof_key = f"users/{user.id}/proofs/{run_id}.txt"
         proof_content = (
             f"SMARTRESUME SUBMISSION PROOF\n"
@@ -378,6 +407,48 @@ class ApplyService:
             "credit_balance": balance,
             "credit_refunded": False,
             "message": f"Submitted to {job.company} via {tier} using reply alias {user.inbox_alias}.",
+        }
+
+    async def mark_guided_applied(
+        self,
+        *,
+        user: User,
+        match_id: uuid.UUID,
+        notes: str = "",
+    ) -> dict:
+        """Transparently mark a job as Applied via Guided 1-Click Apply (no fake ATS receipt, zero credits spent)."""
+        res = await self.session.execute(
+            select(UserJobMatch, GlobalJob)
+            .join(GlobalJob, UserJobMatch.global_job_id == GlobalJob.id)
+            .where(UserJobMatch.id == match_id, UserJobMatch.user_id == user.id)
+        )
+        pair = res.one_or_none()
+        if pair is None:
+            raise ValueError("Match not found.")
+        match, job = pair
+        now = datetime.now(UTC)
+        match.status = ApplicationStatus.SUBMITTED.value
+        match.applied_at = now
+        if notes.strip():
+            match.notes = notes.strip()
+        run = ApplicationRun(
+            user_id=user.id,
+            match_id=match.id,
+            tier="guided_apply",
+            status=ApplicationStatus.SUBMITTED.value,
+            started_at=now,
+            finished_at=now,
+        )
+        self.session.add(run)
+        await self.session.commit()
+        return {
+            "match_id": str(match.id),
+            "run_id": str(run.id),
+            "tier": "guided_apply",
+            "status": match.status,
+            "applied_at": now.isoformat(),
+            "company": job.company,
+            "role": job.role,
         }
 
     async def list_review_queue(self, user_id: uuid.UUID) -> list[dict]:

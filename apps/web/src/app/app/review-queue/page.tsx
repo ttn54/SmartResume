@@ -127,17 +127,27 @@ export default function ReviewQueuePage() {
     setBusyId(matchId);
     setFeedback("");
     try {
-      await apiFetch(`/api/v1/applications/${matchId}/status`, {
-        method: "PATCH",
-        body: JSON.stringify({ status: "SUBMITTED" }),
+      await apiFetch(`/api/v1/review-queue/${matchId}/mark-applied`, {
+        method: "POST",
+        body: JSON.stringify({ notes: "" }),
       });
-      setFeedback(`Marked ${company} as Applied — moved to your Applications Kanban board!`);
+      setFeedback(`Marked ${company} as Applied via Guided Apply — moved to your Applications Kanban board!`);
       await load();
     } catch (e) {
       setFeedback(e instanceof Error ? e.message : "Update failed");
     } finally {
       setBusyId(null);
     }
+  };
+
+  const downloadPacketZip = async (kitId: string, company: string) => {
+    const blob = await apiFetchBlob(`/api/v1/kits/${kitId}/packet.zip`);
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `application_packet_${company.toLowerCase().replace(/[^a-z0-9]+/g, "_")}.zip`;
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   const skip = async (matchId: string) => {
@@ -252,6 +262,15 @@ export default function ReviewQueuePage() {
                     <Download className="h-3.5 w-3.5" /> Cover Letter PDF
                   </button>
                 )}
+                {item.kit_id && (
+                  <button
+                    type="button"
+                    onClick={() => downloadPacketZip(item.kit_id!, item.company)}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800 dark:bg-emerald-600"
+                  >
+                    <Download className="h-3.5 w-3.5" /> Packet .zip
+                  </button>
+                )}
                 {item.apply_url && (
                   <a
                     href={item.apply_url}
@@ -262,21 +281,20 @@ export default function ReviewQueuePage() {
                     Open Portal <ExternalLink className="h-3.5 w-3.5" />
                   </a>
                 )}
-                {isManualPortal ? (
-                  <button
-                    onClick={() => markApplied(item.match_id, item.company)}
-                    disabled={busyId === item.match_id}
-                    className="btn-brand inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold text-white"
-                  >
-                    <CheckCircle2 className="h-4 w-4" /> Mark as Applied
-                  </button>
-                ) : (
+                <button
+                  onClick={() => markApplied(item.match_id, item.company)}
+                  disabled={busyId === item.match_id}
+                  className="btn-brand inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold text-white"
+                >
+                  <CheckCircle2 className="h-4 w-4" /> Mark as Applied
+                </button>
+                {!isManualPortal && (
                   <button
                     onClick={() => approve(item.match_id)}
                     disabled={busyId === item.match_id}
-                    className="btn-brand inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold text-white"
+                    className="inline-flex items-center gap-1 rounded-full border border-indigo-300 px-3 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-50 dark:border-indigo-800 dark:text-indigo-300"
                   >
-                    <CheckCircle2 className="h-4 w-4" /> Approve &amp; Submit (-1 credit)
+                    Guided Handoff
                   </button>
                 )}
                 <button

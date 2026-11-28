@@ -1,14 +1,18 @@
 {
   "manifest_version": 3,
-  "name": "SmartResume ATS Autofill Bridge",
-  "version": "0.1.0",
-  "description": "Candidate-owned 1-click autofill bridge for Workday, LinkedIn Easy Apply, Greenhouse, and Lever using your SmartResume Answer Library.",
+  "name": "SmartResume ATS Autofill & Tailor Bridge",
+  "version": "1.0.0",
+  "description": "Candidate-owned 1-click autofill and instant job-to-resume bridge for Workday, Greenhouse, Lever, Ashby, LinkedIn, and Indeed.",
   "permissions": ["activeTab", "scripting", "storage"],
   "host_permissions": [
+    "https://smartresume.dev/*",
+    "https://www.smartresume.dev/*",
     "https://*.myworkdayjobs.com/*",
     "https://*.greenhouse.io/*",
     "https://jobs.lever.co/*",
+    "https://jobs.ashbyhq.com/*",
     "https://www.linkedin.com/jobs/*",
+    "https://*.indeed.com/*",
     "http://localhost:8000/*"
   ],
   "action": {
@@ -20,7 +24,9 @@
         "https://*.myworkdayjobs.com/*",
         "https://*.greenhouse.io/*",
         "https://jobs.lever.co/*",
-        "https://www.linkedin.com/jobs/*"
+        "https://jobs.ashbyhq.com/*",
+        "https://www.linkedin.com/jobs/*",
+        "https://*.indeed.com/*"
       ],
       "js": ["content.js"]
     }
