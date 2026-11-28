@@ -7,7 +7,7 @@ import secrets
 import uuid
 from typing import Literal
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from smartresume.ai.router import ModelRouter
@@ -15,11 +15,16 @@ from smartresume.ai.tailor import TailorEngine
 from smartresume.db.models import (
     ApplicationKit,
     ExperienceGraph,
+    GlobalJob,
     HostedResume,
     User,
+    UserJobMatch,
     UserProfile,
 )
 from smartresume.documents.renderer import (
+    render_cover_letter_docx,
+    render_cover_letter_html,
+    render_cover_letter_pdf,
     render_resume_docx,
     render_resume_html,
     render_resume_pdf,
@@ -306,6 +311,7 @@ class StudioService:
             ai_json={
                 "role": role,
                 "company": company,
+                "job_description": job_description[:12000],
                 "model_used": model_used,
                 "ai_powered": model_used != "deterministic-offline",
                 "payload": payload.model_dump(),
@@ -372,27 +378,115 @@ class StudioService:
         html = render_resume_html(contact, payload, tpl)
         return html.encode("utf-8"), "text/html; charset=utf-8", "resume.html"
 
+    async def resolve_kit_job_description(self, kit: ApplicationKit) -> str:
+        saved = (kit.ai_json or {}).get("job_description") or ""
+        if saved.strip():
+            return saved
+        if kit.match_id:
+            res = await self.session.execute(
+                select(GlobalJob.description)
+                .join(UserJobMatch, UserJobMatch.global_job_id == GlobalJob.id)
+                .where(UserJobMatch.id == kit.match_id)
+            )
+            desc = res.scalar_one_or_none()
+            if desc and desc.strip():
+                return desc
+        role = (kit.ai_json or {}).get("role", "Role")
+        company = (kit.ai_json or {}).get("company", "Company")
+        return f"{role} at {company}"
+
+    async def resolve_kit_job_location(self, kit: ApplicationKit) -> str:
+        saved = (kit.ai_json or {}).get("job_location") or ""
+        if saved.strip():
+            return saved
+        if kit.match_id:
+            res = await self.session.execute(
+                select(GlobalJob.location)
+                .join(UserJobMatch, UserJobMatch.global_job_id == GlobalJob.id)
+                .where(UserJobMatch.id == kit.match_id)
+            )
+            loc = res.scalar_one_or_none()
+            if loc and loc.strip():
+                return loc
+        return ""
+
     async def attach_cover_letter(
         self,
         *,
         user: User,
         kit: ApplicationKit,
-        job_description: str,
+        job_description: str | None = None,
         tone: Literal["professional", "friendly", "confident"] = "professional",
     ) -> CoverLetterOutput:
         graph = await self.get_graph(user.id)
         contact = await self._contact_dict(user)
+        effective_jd = (
+            job_description.strip()
+            if job_description and job_description.strip()
+            else await self.resolve_kit_job_description(kit)
+        )
+        job_location = await self.resolve_kit_job_location(kit)
+        tailored_payload = None
+        if kit.ai_json and kit.ai_json.get("payload"):
+            tailored_payload = TailoredResumePayload.model_validate(kit.ai_json["payload"])
         out = await self.tailor.generate_cover_letter(
             graph=graph,
             candidate_name=contact["full_name"],
             role=kit.ai_json.get("role", "Role"),
             company=kit.ai_json.get("company", "Company"),
-            job_description=job_description,
+            job_description=effective_jd,
             tone=tone,
+            tailored_resume=tailored_payload,
+            job_location=job_location,
         )
         kit.cover_letter_text = out.body
+        # Persist resolved JD & location onto older kits too so they stay attached
+        ai_updates = dict(kit.ai_json or {})
+        if effective_jd and not ai_updates.get("job_description"):
+            ai_updates["job_description"] = effective_jd[:12000]
+        if job_location and not ai_updates.get("job_location"):
+            ai_updates["job_location"] = job_location
+        kit.ai_json = ai_updates
         await self.session.commit()
         return out
+
+    async def delete_kit(self, kit: ApplicationKit) -> None:
+        keys = [k for k in (kit.resume_pdf_r2_key, kit.resume_docx_r2_key, kit.cover_letter_pdf_r2_key) if k]
+        await self.session.execute(delete(HostedResume).where(HostedResume.kit_id == kit.id))
+        await self.session.delete(kit)
+        await self.session.commit()
+        for key in keys:
+            try:
+                await self.storage.delete(key)
+            except Exception:
+                pass
+
+    async def save_cover_letter_text(self, kit: ApplicationKit, body: str) -> str:
+        kit.cover_letter_text = body.strip()
+        await self.session.commit()
+        return kit.cover_letter_text
+
+    def render_cover_letter_artifact(
+        self,
+        kit: ApplicationKit,
+        fmt: Literal["pdf", "docx", "txt", "html"],
+    ) -> tuple[bytes, str, str]:
+        body = (kit.cover_letter_text or "").strip()
+        if not body:
+            raise ValueError("No cover letter generated for this kit yet.")
+        role = (kit.ai_json or {}).get("role", "")
+        company = (kit.ai_json or {}).get("company", "")
+        if fmt == "pdf":
+            return render_cover_letter_pdf(body), "application/pdf", "cover_letter.pdf"
+        if fmt == "docx":
+            return (
+                render_cover_letter_docx(body),
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                "cover_letter.docx",
+            )
+        if fmt == "txt":
+            return body.encode("utf-8"), "text/plain; charset=utf-8", "cover_letter.txt"
+        return render_cover_letter_html(body, role=role, company=company).encode("utf-8"), "text/html; charset=utf-8", "cover_letter.html"
 
     async def toggle_hosted_resume(
         self,

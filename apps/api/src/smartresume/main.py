@@ -51,7 +51,12 @@ def create_app(cfg: Settings | None = None) -> FastAPI:
     async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
         logger.exception("unhandled_api_error", path=str(request.url.path), error=str(exc))
         detail = f"Internal server error: {exc}" if active_cfg.app_env != "production" else "Internal server error."
-        return JSONResponse(status_code=500, content={"detail": detail})
+        headers: dict[str, str] = {}
+        origin = request.headers.get("origin")
+        if origin and origin in active_cfg.cors_origin_list:
+            headers["Access-Control-Allow-Origin"] = origin
+            headers["Access-Control-Allow-Credentials"] = "true"
+        return JSONResponse(status_code=500, content={"detail": detail}, headers=headers)
 
     api_prefix = "/api/v1"
     app.include_router(health.router, prefix=api_prefix)

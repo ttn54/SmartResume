@@ -12,7 +12,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from smartresume.ai.router import ModelRouter
 from smartresume.api.deps import get_current_user, get_model_router, get_storage
-from smartresume.db.models import ApplicationKit, ExperienceGraph, HostedResume, User
+from smartresume.db.models import (
+    ApplicationKit,
+    ExperienceGraph,
+    GlobalJob,
+    HostedResume,
+    User,
+    UserJobMatch,
+)
 from smartresume.db.session import get_db_session
 from smartresume.documents.renderer import render_resume_html
 from smartresume.domain.experience import ExperienceGraphData, TailoredResumePayload
@@ -35,8 +42,12 @@ class TailorKitRequest(BaseModel):
 
 
 class CoverLetterRequest(BaseModel):
-    job_description: str = Field(..., min_length=20)
+    job_description: str | None = Field(default=None)
     tone: Literal["professional", "friendly", "confident"] = "professional"
+
+
+class UpdateCoverLetterRequest(BaseModel):
+    body: str = Field(..., min_length=10, max_length=20000)
 
 
 class HostToggleRequest(BaseModel):
@@ -47,13 +58,14 @@ class UpdateTemplateRequest(BaseModel):
     template_name: Literal["latex_swe", "harvard", "modern", "classic"]
 
 
-def _serialize_kit(kit: ApplicationKit) -> dict:
+def _serialize_kit(kit: ApplicationKit, fallback_jd: str = "") -> dict:
     return {
         "id": str(kit.id),
         "match_id": str(kit.match_id) if kit.match_id else None,
         "template_name": kit.template_name,
         "role": kit.ai_json.get("role", ""),
         "company": kit.ai_json.get("company", ""),
+        "job_description": kit.ai_json.get("job_description") or fallback_jd,
         "model_used": kit.ai_json.get("model_used", "deterministic-offline"),
         "ai_powered": bool(kit.ai_json.get("ai_powered", False)),
         "payload": kit.ai_json.get("payload", {}),
@@ -174,7 +186,19 @@ async def list_kits(
         .order_by(desc(ApplicationKit.created_at))
         .limit(50)
     )
-    return [_serialize_kit(k) for k in res.scalars().all()]
+    kits = list(res.scalars().all())
+    missing_match_ids = [
+        k.match_id for k in kits if k.match_id and not (k.ai_json or {}).get("job_description")
+    ]
+    jd_by_match: dict[uuid.UUID, str] = {}
+    if missing_match_ids:
+        jd_res = await session.execute(
+            select(UserJobMatch.id, GlobalJob.description)
+            .join(GlobalJob, UserJobMatch.global_job_id == GlobalJob.id)
+            .where(UserJobMatch.id.in_(missing_match_ids))
+        )
+        jd_by_match = {mid: (desc or "") for mid, desc in jd_res.all()}
+    return [_serialize_kit(k, jd_by_match.get(k.match_id, "") if k.match_id else "") for k in kits]
 
 
 @router.get("/kits/{kit_id}")
@@ -192,6 +216,25 @@ async def get_kit(
     if kit is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Application kit not found.")
     return _serialize_kit(kit)
+
+
+@router.delete("/kits/{kit_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_kit(
+    kit_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    storage: StorageBackend = Depends(get_storage),
+    router_ai: ModelRouter = Depends(get_model_router),
+) -> None:
+    res = await session.execute(
+        select(ApplicationKit).where(
+            ApplicationKit.id == kit_id, ApplicationKit.user_id == current_user.id
+        )
+    )
+    kit = res.scalar_one_or_none()
+    if kit is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Application kit not found.")
+    await StudioService(session, storage, router_ai).delete_kit(kit)
 
 
 @router.patch("/kits/{kit_id}/template")
@@ -267,6 +310,57 @@ async def generate_kit_cover_letter(
         user=current_user, kit=kit, job_description=payload.job_description, tone=payload.tone
     )
     return out.model_dump()
+
+
+@router.patch("/kits/{kit_id}/cover-letter")
+async def update_kit_cover_letter(
+    kit_id: uuid.UUID,
+    payload: UpdateCoverLetterRequest,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    storage: StorageBackend = Depends(get_storage),
+    router_ai: ModelRouter = Depends(get_model_router),
+) -> dict:
+    res = await session.execute(
+        select(ApplicationKit).where(
+            ApplicationKit.id == kit_id, ApplicationKit.user_id == current_user.id
+        )
+    )
+    kit = res.scalar_one_or_none()
+    if kit is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Application kit not found.")
+    saved = await StudioService(session, storage, router_ai).save_cover_letter_text(kit, payload.body)
+    return {"body": saved}
+
+
+@router.get("/kits/{kit_id}/cover-letter/download")
+async def download_kit_cover_letter(
+    kit_id: uuid.UUID,
+    fmt: Literal["pdf", "docx", "txt", "html"] = Query(default="pdf", alias="format"),
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    storage: StorageBackend = Depends(get_storage),
+    router_ai: ModelRouter = Depends(get_model_router),
+) -> Response:
+    res = await session.execute(
+        select(ApplicationKit).where(
+            ApplicationKit.id == kit_id, ApplicationKit.user_id == current_user.id
+        )
+    )
+    kit = res.scalar_one_or_none()
+    if kit is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Application kit not found.")
+    try:
+        content, media_type, filename = StudioService(session, storage, router_ai).render_cover_letter_artifact(
+            kit, fmt
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    return Response(
+        content=content,
+        media_type=media_type,
+        headers={"Content-Disposition": f'inline; filename="{filename}"'},
+    )
 
 
 @router.post("/kits/{kit_id}/host")

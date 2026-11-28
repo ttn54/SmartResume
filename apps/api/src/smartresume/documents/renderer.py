@@ -680,3 +680,119 @@ def render_resume_pdf(
         else:
             break
     return best_bytes
+
+
+_COVER_LETTER_HTML_TEMPLATE = """<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="color-scheme" content="light" />
+<title>Cover Letter — {{ role }} at {{ company }}</title>
+<style>
+  @page { size: letter; margin: 0.85in 0.9in; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: #ffffff; color: #111827; }
+  body {
+    font-family: 'Times New Roman', Georgia, serif;
+    font-size: 11pt;
+    line-height: 1.55;
+    max-width: 816px;
+    min-height: 1056px;
+    margin: 0 auto;
+    padding: 64px 74px 48px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+  .letter-body { flex: 1; }
+  .block { margin-bottom: 14px; white-space: pre-line; }
+  .block.re-line { font-weight: 600; margin-top: 6px; margin-bottom: 16px; }
+  .page-num {
+    text-align: center;
+    font-size: 9.5pt;
+    color: #475569;
+    margin-top: 28px;
+  }
+  @media print {
+    body { padding: 0; min-height: auto; max-width: none; }
+  }
+</style>
+</head>
+<body>
+  <div class="letter-body">
+    {% for block in blocks %}
+    <p class="block{% if block.startswith('Re:') %} re-line{% endif %}">{{ block }}</p>
+    {% endfor %}
+  </div>
+  <div class="page-num">1</div>
+</body>
+</html>
+"""
+
+
+def render_cover_letter_html(body: str, role: str = "", company: str = "") -> str:
+    blocks = [b.strip() for b in re.split(r"\n\s*\n", body.strip()) if b.strip()]
+    tpl = _jinja.from_string(_COVER_LETTER_HTML_TEMPLATE)
+    return tpl.render(blocks=blocks, role=role, company=company)
+
+
+def render_cover_letter_docx(body: str) -> bytes:
+    doc = Document()
+    blocks = [b.strip() for b in re.split(r"\n\s*\n", body.strip()) if b.strip()]
+    for block in blocks:
+        p = doc.add_paragraph(block)
+        for run in p.runs:
+            run.font.name = "Times New Roman"
+            run.font.size = Pt(11)
+            if block.startswith("Re:"):
+                run.bold = True
+    buf = io.BytesIO()
+    doc.save(buf)
+    return buf.getvalue()
+
+
+def render_cover_letter_pdf(body: str) -> bytes:
+    """Render a formal, crisp 1-page Times New Roman business cover letter PDF matching standard co-op/SWE format."""
+    blocks = [b.strip() for b in re.split(r"\n\s*\n", body.strip()) if b.strip()]
+
+    # Adaptive 1-page profiles (standard 11pt -> compact 10pt -> tight 9.4pt if long)
+    profiles = [
+        (68.0, 62.0, 11.0, 16.5, 11.0),
+        (60.0, 52.0, 10.4, 15.0, 9.5),
+        (54.0, 44.0, 9.8, 13.8, 8.0),
+        (48.0, 38.0, 9.2, 12.8, 6.5),
+    ]
+
+    best_bytes = b""
+    for margin_x, margin_y, font_pt, line_h, para_gap in profiles:
+        pdf = FPDF(orientation="P", unit="pt", format="Letter")
+        pdf.set_auto_page_break(auto=True, margin=margin_y + 18)
+        pdf.set_margins(margin_x, margin_y, margin_x)
+        pdf.add_page()
+        pdf.set_text_color(17, 24, 39)
+
+        for block in blocks:
+            is_re = block.startswith("Re:")
+            pdf.set_x(pdf.l_margin)
+            pdf.set_font("Times", "B" if is_re else "", font_pt)
+            pdf.multi_cell(
+                pdf.epw,
+                line_h,
+                _ascii_safe(block),
+                new_x="LMARGIN",
+                new_y="NEXT",
+            )
+            pdf.ln(para_gap)
+
+        # Centered footer page number "1" at bottom of page 1
+        if pdf.page_no() == 1:
+            pdf.set_auto_page_break(auto=False)
+            pdf.set_xy(pdf.l_margin, pdf.h - 36)
+            pdf.set_font("Times", "B", 9.5)
+            pdf.set_text_color(71, 85, 105)
+            pdf.cell(pdf.epw, 12, "1", align="C")
+            return bytes(pdf.output())
+
+        best_bytes = bytes(pdf.output())
+
+    return best_bytes
