@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Archive,
   Check,
@@ -13,6 +13,8 @@ import {
   GitCompare,
   Globe,
   Loader2,
+  Maximize2,
+  Minimize2,
   Pencil,
   Plus,
   Save,
@@ -155,6 +157,98 @@ const ACCENT_PRESETS = [
   { label: "Navy", hex: "#1E3A8A" },
   { label: "Burgundy", hex: "#881337" },
 ];
+
+const LETTER_W = 816;
+const LETTER_H = 1056;
+
+function ScaledLetterPreview({
+  title,
+  htmlDoc,
+  compact,
+  loading,
+  templateName,
+}: {
+  title: string;
+  htmlDoc: string;
+  compact: boolean;
+  loading: boolean;
+  templateName: string;
+}) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const [containerWidth, setContainerWidth] = useState<number>(0);
+  const [fitMode, setFitMode] = useState<"fit" | "scroll">("fit");
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const update = () => setContainerWidth(el.clientWidth);
+    update();
+    const ro = new ResizeObserver(() => update());
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const isNarrow = containerWidth > 0 && containerWidth < 700;
+  const scale = containerWidth > 0 ? Math.min(1, containerWidth / LETTER_W) : 1;
+  const scaledH = Math.round(LETTER_H * scale);
+
+  return (
+    <div className="space-y-2">
+      {isNarrow && (
+        <div className="flex items-center justify-between rounded-xl bg-slate-100 px-3 py-1.5 text-[11px] dark:bg-slate-800/80">
+          <span className="font-medium text-slate-600 dark:text-slate-300">
+            {fitMode === "fit" ? "1-Page Fit View" : "Readable Scroll View"}
+          </span>
+          <button
+            type="button"
+            onClick={() => setFitMode((m) => (m === "fit" ? "scroll" : "fit"))}
+            className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-0.5 font-semibold text-indigo-600 shadow-2xs dark:bg-slate-900 dark:text-indigo-400"
+          >
+            {fitMode === "fit" ? (
+              <>
+                <Maximize2 className="h-3 w-3" /> Zoom Text
+              </>
+            ) : (
+              <>
+                <Minimize2 className="h-3 w-3" /> Fit Full Page
+              </>
+            )}
+          </button>
+        </div>
+      )}
+      <div
+        ref={containerRef}
+        className="relative overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-700"
+        style={isNarrow && fitMode === "fit" ? { height: `${scaledH}px` } : undefined}
+      >
+        {loading && (
+          <div className="absolute inset-0 z-10 flex items-center justify-center bg-white/80 text-xs font-medium text-slate-600">
+            <Loader2 className="mr-2 h-4 w-4 animate-spin text-indigo-600" /> Rendering {templateName} preview...
+          </div>
+        )}
+        {isNarrow && fitMode === "fit" ? (
+          <iframe
+            title={title}
+            srcDoc={htmlDoc}
+            style={{
+              width: `${LETTER_W}px`,
+              height: `${LETTER_H}px`,
+              transform: `scale(${scale})`,
+              transformOrigin: "top left",
+            }}
+            className="block border-0 bg-white"
+          />
+        ) : (
+          <iframe
+            title={title}
+            srcDoc={htmlDoc}
+            className={`w-full bg-white ${compact ? "h-[62vh] min-h-[460px] lg:h-[640px]" : "h-[68vh] min-h-[500px] lg:h-[780px]"}`}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
 
 export function ResumePreviewPane({
   kit,
@@ -650,18 +744,13 @@ export function ResumePreviewPane({
 
       {/* Body: Live 1-Page Preview / Inline Visual Editor / Grounded Diff / Inline Cover Letter */}
       {viewMode === "preview" ? (
-        <div className="relative overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-700">
-          {loadingPreview && (
-            <div className="absolute inset-0 z-10 flex items-center justify-center bg-white/80 text-xs font-medium text-slate-600">
-              <Loader2 className="mr-2 h-4 w-4 animate-spin text-indigo-600" /> Rendering {activeTemplate} preview...
-            </div>
-          )}
-          <iframe
-            title={`Resume Preview — ${kit.role} at ${kit.company}`}
-            srcDoc={htmlDoc}
-            className={`w-full bg-white ${compact ? "h-[640px]" : "h-[780px]"}`}
-          />
-        </div>
+        <ScaledLetterPreview
+          title={`Resume Preview — ${kit.role} at ${kit.company}`}
+          htmlDoc={htmlDoc}
+          compact={compact}
+          loading={loadingPreview}
+          templateName={activeTemplate}
+        />
       ) : viewMode === "edit" ? (
         <div className="space-y-4 rounded-2xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-950/60">
           {/* Style & ATS Checklist Bar */}

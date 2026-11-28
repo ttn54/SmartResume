@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import {
+  ArrowLeft,
   Bookmark,
   CheckCircle2,
   ChevronRight,
@@ -184,6 +185,24 @@ export default function JobsPage() {
     loadJobs().catch(() => undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [workMode, skill, company, seniority, sort, hideFailed, bookmarkedOnly]);
+
+  // On mobile (< xl), lock background body scroll while the full-screen job/resume sheet is open & allow Esc to close
+  useEffect(() => {
+    if (!selectedJob || typeof window === "undefined") return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSelectedJob(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    const mq = window.matchMedia("(max-width: 1279px)");
+    const prevOverflow = document.body.style.overflow;
+    if (mq.matches) {
+      document.body.style.overflow = "hidden";
+    }
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [selectedJob]);
 
   const handleSearch = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -627,16 +646,40 @@ export default function JobsPage() {
           )}
         </div>
 
-        {/* Inline Right Pane (Zero gray backdrop — jobs stay visible & clickable on the left!) */}
+        {/* Responsive Job & Resume Pane: full-screen overlay sheet on mobile (< xl), sticky side-by-side right pane on desktop (xl+) */}
         {selectedJob && (
-          <div className="sticky top-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-lg dark:border-slate-800 dark:bg-slate-950 xl:col-span-7">
+          <div className="fixed inset-0 z-50 flex flex-col bg-white dark:bg-slate-950 xl:static xl:z-auto xl:col-span-7 xl:block xl:rounded-2xl xl:border xl:border-slate-200 xl:p-5 xl:shadow-lg xl:sticky xl:top-6 xl:dark:border-slate-800">
+            {/* Mobile Sticky Back Bar */}
+            <div className="sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-slate-200 bg-white/95 px-4 py-3 backdrop-blur dark:border-slate-800 dark:bg-slate-950/95 xl:hidden">
+              <button
+                type="button"
+                onClick={() => setSelectedJob(null)}
+                className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-800 dark:bg-slate-800 dark:text-slate-100"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                Back to Jobs
+              </button>
+              <span className="truncate text-xs font-semibold text-slate-500">
+                {selectedJob.company}
+              </span>
+              <button
+                type="button"
+                onClick={() => setSelectedJob(null)}
+                aria-label="Close panel"
+                className="rounded-full p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 pb-10 xl:overflow-visible xl:p-0">
             {/* Pane Header */}
             <div className="flex items-start justify-between gap-3">
-              <div>
+              <div className="min-w-0">
                 <div className="text-xs font-semibold uppercase tracking-wide text-indigo-600">
                   {selectedJob.company} · {selectedJob.ats_provider}
                 </div>
-                <h2 className="mt-1 text-lg font-bold">{selectedJob.role}</h2>
+                <h2 className="mt-1 text-base font-bold sm:text-lg">{selectedJob.role}</h2>
                 <div className="mt-0.5 text-xs text-slate-500">
                   {selectedJob.location} ({selectedJob.work_mode}) · {relativeTime(selectedJob.posted_at)}
                 </div>
@@ -644,7 +687,7 @@ export default function JobsPage() {
               <button
                 onClick={() => setSelectedJob(null)}
                 title="Close panel"
-                className="rounded-full p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+                className="hidden rounded-full p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 xl:inline-flex"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -843,6 +886,7 @@ export default function JobsPage() {
                 </div>
               </div>
             )}
+            </div>
           </div>
         )}
       </div>
