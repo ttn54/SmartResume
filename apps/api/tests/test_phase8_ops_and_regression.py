@@ -154,3 +154,39 @@ async def test_phase8_background_worker_jobs(
         assert digests == 1
         assert reminders == 1
         assert cleaned == 1
+
+
+def test_phase8_bulletless_canva_multi_role_and_highschool_parse() -> None:
+    from smartresume.integrations.enrichers import parse_cv_text_deterministic
+
+    raw = (
+        "D A T T O\n"
+        "CONTACT\n"
+        "(306)-520 8263\n"
+        "tothanhdat224@gmail.com\n"
+        "2035 Wallace St, Regina, SK\n"
+        "EDUCATION\n"
+        "Balfour Collegiate, Regina, Saskatchewan (2021 - Present)\n"
+        "Academic Average : 95%\n"
+        "VOLUNTEER\n"
+        "SWISS team - Peer Leader\n"
+        "Help newcomers connect with the local community.\n"
+        "PROFILE\n"
+        "My legal name is Dat To, a dedicated student seeking professional growth.\n"
+        "WORK EXPERIENCE\n"
+        "Cook\n"
+        "Banh Mi Oi - Vietnamese Restaurant 2021-2023\n"
+        "Prepared hygienic foods according to guests taste and state standards.\n"
+        "Documented waste and spoilage using forms that decreased wastage by 10%.\n"
+        "Cashier\n"
+        "Banh Mi Oi - Vietnamese Restaurant 2021-2023\n"
+        "Operated point-of-sale system (POS) and handled shift-end cash out reconciliation.\n"
+    )
+    g = parse_cv_text_deterministic(raw)
+    assert g.contact is not None and g.contact.full_name == "Dat To"
+    assert len(g.work_experiences) == 2
+    assert g.work_experiences[0].title == "Cook"
+    assert g.work_experiences[1].title == "Cashier"
+    assert len(g.projects) >= 1
+    assert len(g.educations) == 1
+    assert g.educations[0].gpa == "95%"
