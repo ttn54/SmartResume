@@ -2,17 +2,21 @@
 
 from __future__ import annotations
 
+import io
 import re
 import secrets
 import uuid
+import zipfile
+from datetime import UTC, datetime
 from typing import Literal
 
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from smartresume.ai.router import ModelRouter
-from smartresume.ai.tailor import TailorEngine
+from smartresume.ai.tailor import TailorEngine, scan_resume_ats
 from smartresume.db.models import (
+    AnswerLibraryEntry,
     ApplicationKit,
     ExperienceGraph,
     GlobalJob,
@@ -147,86 +151,137 @@ class StudioService:
             row.graph_json = graph.model_dump()
             if embedding is not None:
                 row.summary_embedding = embedding
+        # Sync non-empty contact edits to UserProfile
+        if graph.contact:
+            prof_res = await self.session.execute(
+                select(UserProfile).where(UserProfile.user_id == user_id)
+            )
+            prof = prof_res.scalar_one_or_none()
+            if prof is not None:
+                c = graph.contact
+                if c.full_name:
+                    prof.full_name = c.full_name
+                if c.phone:
+                    prof.phone = c.phone
+                if c.location:
+                    prof.location = c.location
+                if c.github_url:
+                    prof.github_url = c.github_url
+                if c.linkedin_url:
+                    prof.linkedin_url = c.linkedin_url
+                if c.portfolio_url:
+                    prof.portfolio_url = c.portfolio_url
         await self.session.commit()
         return graph
 
-    async def ingest_cv(self, user_id: uuid.UUID, filename: str, data: bytes) -> ExperienceGraphData:
+    async def reset_graph(self, user_id: uuid.UUID) -> ExperienceGraphData:
+        """Completely wipe the user's stored ExperienceGraph and raw CV upload."""
+        res = await self.session.execute(
+            select(ExperienceGraph).where(ExperienceGraph.user_id == user_id)
+        )
+        row = res.scalar_one_or_none()
+        old_key = row.raw_cv_r2_key if row else None
+        empty = ExperienceGraphData()
+        if row is not None:
+            row.graph_json = empty.model_dump()
+            row.raw_cv_r2_key = None
+            row.github_snapshot_json = {}
+            row.website_snapshot_json = {}
+            row.summary_embedding = None
+            await self.session.commit()
+        if old_key:
+            try:
+                await self.storage.delete(old_key)
+            except Exception:
+                pass
+        return empty
+
+    async def ingest_cv(
+        self,
+        user_id: uuid.UUID,
+        filename: str,
+        data: bytes,
+        *,
+        keep_github: bool = False,
+    ) -> ExperienceGraphData:
         r2_key = f"users/{user_id}/uploads/{uuid.uuid4().hex}_{filename}"
         await self.storage.put_bytes(r2_key, data)
         text = extract_text_from_cv_bytes(filename, data)
-        parsed, model_used = await self.tailor.parse_cv_to_graph(text)
+        parsed, _model_used = await self.tailor.parse_cv_to_graph(text)
 
-        existing = await self.get_graph(user_id)
-        # Drop any stale synthetic offline-parser placeholder experience
-        clean_existing_exp = [
-            e for e in existing.work_experiences if e.company != "Parsed from CV"
-        ]
-        # When LLM parsed the CV cleanly, trust its structure completely;
-        # when offline fallback ran, preserve richer existing projects/work_experiences.
-        if model_used != "deterministic-offline":
-            work_exps = parsed.work_experiences
+        # Clean replace by default: never leak skills/projects from a prior candidate/CV
+        work_exps = [e for e in parsed.work_experiences if e.company != "Parsed from CV"]
+        projects = list(parsed.projects)
+        skills_map = {sk.name.lower(): sk for sk in parsed.skills}
+
+        if keep_github:
+            existing = await self.get_graph(user_id)
             gh_existing = [p for p in existing.projects if p.github_verified_tech or p.source == "github"]
-            merged_projects = _merge_projects(parsed.projects, gh_existing)
-        else:
-            work_exps = clean_existing_exp or [
-                e for e in parsed.work_experiences if e.company != "Parsed from CV"
-            ]
-            merged_projects = _merge_projects(existing.projects, parsed.projects)
+            projects = _merge_projects(projects, gh_existing)
+            for proj in gh_existing:
+                for tech in proj.github_verified_tech:
+                    skills_map.setdefault(
+                        tech.lower(),
+                        VerifiedSkill(name=tech, category="GitHub Verified", source="github"),
+                    )
 
-        merged_skills = {s.name.lower(): s for s in existing.skills}
-        for sk in parsed.skills:
-            merged_skills[sk.name.lower()] = sk
-
-        merged = ExperienceGraphData(
+        replaced = ExperienceGraphData(
             contact=parsed.contact,
-            summary=parsed.summary or existing.summary,
-            skills=list(merged_skills.values()),
+            summary=parsed.summary,
+            skills=list(skills_map.values()),
             work_experiences=work_exps,
-            projects=merged_projects,
-            educations=parsed.educations or existing.educations,
-            certifications=parsed.certifications or existing.certifications,
+            projects=projects,
+            educations=list(parsed.educations),
+            certifications=list(parsed.certifications),
         )
 
-        # Auto-populate blank UserProfile contact fields from parsed CV
+        # Refresh UserProfile contact fields from the newly uploaded CV
         prof_res = await self.session.execute(
             select(UserProfile).where(UserProfile.user_id == user_id)
         )
         prof = prof_res.scalar_one_or_none()
         if prof is not None and parsed.contact:
             c = parsed.contact
-            if c.full_name and not prof.full_name:
+            if c.full_name:
                 prof.full_name = c.full_name
-            if c.phone and not prof.phone:
+            if c.phone:
                 prof.phone = c.phone
-            if c.location and not prof.location:
+            if c.location:
                 prof.location = c.location
-            if c.github_url and not prof.github_url:
+            if c.github_url:
                 prof.github_url = c.github_url
-            if c.linkedin_url and not prof.linkedin_url:
+            if c.linkedin_url:
                 prof.linkedin_url = c.linkedin_url
-            if c.portfolio_url and not prof.portfolio_url:
+            if c.portfolio_url:
                 prof.portfolio_url = c.portfolio_url
 
-        embedding = await self._compute_graph_embedding(merged)
+        embedding = await self._compute_graph_embedding(replaced)
         res = await self.session.execute(
             select(ExperienceGraph).where(ExperienceGraph.user_id == user_id)
         )
         row = res.scalar_one_or_none()
+        old_key = row.raw_cv_r2_key if row else None
         if row is None:
             row = ExperienceGraph(
                 user_id=user_id,
-                graph_json=merged.model_dump(),
+                graph_json=replaced.model_dump(),
                 raw_cv_r2_key=r2_key,
                 summary_embedding=embedding,
             )
             self.session.add(row)
         else:
-            row.graph_json = merged.model_dump()
+            row.graph_json = replaced.model_dump()
             row.raw_cv_r2_key = r2_key
-            if embedding is not None:
-                row.summary_embedding = embedding
+            if not keep_github:
+                row.github_snapshot_json = {}
+            row.summary_embedding = embedding
         await self.session.commit()
-        return merged
+        if old_key and old_key != r2_key:
+            try:
+                await self.storage.delete(old_key)
+            except Exception:
+                pass
+        return replaced
 
     async def enrich_github(self, user_id: uuid.UUID, github_username_or_url: str) -> ExperienceGraphData:
         gh_projects = await fetch_github_projects(github_username_or_url)
@@ -333,14 +388,140 @@ class StudioService:
     ) -> ApplicationKit:
         kit.template_name = template_name
         contact = kit.ai_json.get("contact", {})
+        style_options = kit.ai_json.get("style_options") or {}
         payload = TailoredResumePayload.model_validate(kit.ai_json["payload"])
-        pdf_bytes = render_resume_pdf(contact, payload, template_name=template_name)
+        pdf_bytes = render_resume_pdf(contact, payload, template_name=template_name, style_options=style_options)
         pdf_key = kit.resume_pdf_r2_key or f"users/{kit.user_id}/kits/{kit.id}/resume.pdf"
         await self.storage.put_bytes(pdf_key, pdf_bytes, content_type="application/pdf")
         kit.resume_pdf_r2_key = pdf_key
         await self.session.commit()
         await self.session.refresh(kit)
         return kit
+
+    async def update_kit_payload(
+        self,
+        kit: ApplicationKit,
+        *,
+        payload: TailoredResumePayload,
+        style_options: dict[str, object] | None = None,
+    ) -> tuple[ApplicationKit, list[str]]:
+        """Inline-edit a tailored resume payload, re-score ATS against the saved JD, and regenerate blobs."""
+        jd = await self.resolve_kit_job_description(kit)
+        flat_after = " ".join(
+            [payload.tailored_summary]
+            + [s for sks in payload.skills_by_category.values() for s in sks]
+            + [b.text.replace("**", "") for e in payload.experiences for b in e.bullets]
+            + [b.text.replace("**", "") for p in payload.projects for b in p.bullets]
+        )
+        matched_skills: list[str] = []
+        if jd.strip():
+            scan = scan_resume_ats(flat_after, jd)
+            payload.ats_score_after = scan.score
+            payload.missing_skills = scan.missing_keywords[:12]
+            matched_skills = scan.matched_keywords[:20]
+
+        ai_updates = dict(kit.ai_json or {})
+        merged_style = dict(ai_updates.get("style_options") or {})
+        if style_options is not None:
+            merged_style.update(style_options)
+        ai_updates["payload"] = payload.model_dump()
+        ai_updates["style_options"] = merged_style
+        ai_updates["matched_skills"] = matched_skills
+        kit.ai_json = ai_updates
+
+        contact = ai_updates.get("contact", {})
+        pdf_bytes = render_resume_pdf(contact, payload, template_name=kit.template_name, style_options=merged_style)
+        docx_bytes = render_resume_docx(contact, payload)
+        pdf_key = kit.resume_pdf_r2_key or f"users/{kit.user_id}/kits/{kit.id}/resume.pdf"
+        docx_key = kit.resume_docx_r2_key or f"users/{kit.user_id}/kits/{kit.id}/resume.docx"
+        await self.storage.put_bytes(pdf_key, pdf_bytes, content_type="application/pdf")
+        await self.storage.put_bytes(
+            docx_key,
+            docx_bytes,
+            content_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        )
+        kit.resume_pdf_r2_key = pdf_key
+        kit.resume_docx_r2_key = docx_key
+        await self.session.commit()
+        await self.session.refresh(kit)
+        return kit, matched_skills
+
+    async def rewrite_kit_bullet(
+        self,
+        kit: ApplicationKit,
+        *,
+        section: Literal["experience", "project"],
+        item_index: int,
+        bullet_index: int,
+        instruction: str = "",
+    ) -> list[str]:
+        payload = TailoredResumePayload.model_validate(kit.ai_json["payload"])
+        items = payload.experiences if section == "experience" else payload.projects
+        if item_index < 0 or item_index >= len(items):
+            raise ValueError("Invalid item index.")
+        bullets = items[item_index].bullets
+        if bullet_index < 0 or bullet_index >= len(bullets):
+            raise ValueError("Invalid bullet index.")
+        target = bullets[bullet_index]
+        jd = await self.resolve_kit_job_description(kit)
+        return await self.tailor.rewrite_single_bullet(
+            bullet_text=target.text,
+            original_text=target.original_text or target.text,
+            role=kit.ai_json.get("role", "Target Role"),
+            company=kit.ai_json.get("company", "Company"),
+            job_description=jd,
+            instruction=instruction,
+        )
+
+    async def build_application_packet_zip(self, user: User, kit: ApplicationKit) -> tuple[bytes, str]:
+        """Bundle Resume PDF, Resume DOCX, Cover Letter PDF, and Screening Answers TXT into a ZIP."""
+        if not (kit.cover_letter_text or "").strip():
+            await self.attach_cover_letter(user=user, kit=kit, tone="professional")
+            await self.session.refresh(kit)
+
+        pdf_bytes, _, _ = await self.render_kit_artifact(kit, "pdf")
+        docx_bytes, _, _ = await self.render_kit_artifact(kit, "docx")
+        cl_pdf_bytes, _, _ = self.render_cover_letter_artifact(kit, "pdf")
+
+        contact = kit.ai_json.get("contact") or await self._contact_dict(user)
+        role = kit.ai_json.get("role", "Role")
+        company = kit.ai_json.get("company", "Company")
+        payload = TailoredResumePayload.model_validate(kit.ai_json["payload"])
+
+        ans_res = await self.session.execute(
+            select(AnswerLibraryEntry).where(AnswerLibraryEntry.user_id == user.id).limit(20)
+        )
+        answers = list(ans_res.scalars().all())
+        answer_lines = [
+            f"APPLICATION PACKET — {role} at {company}",
+            f"Candidate: {contact.get('full_name', '')} | {contact.get('email', '')} | {contact.get('phone', '')}",
+            f"Location: {contact.get('location', '')}",
+            f"LinkedIn: {contact.get('linkedin_url', '')} | GitHub: {contact.get('github_url', '')}",
+            "",
+            "--- WHY THIS ROLE (TAILORED PITCH) ---",
+            payload.tailored_summary.replace("**", "")
+            or f"Excited to contribute directly as a {role} at {company} with verified experience aligned to the role.",
+            "",
+            "--- SAVED SCREENING ANSWERS ---",
+        ]
+        if answers:
+            for entry in answers:
+                answer_lines.append(f"Q: {entry.question_text}")
+                answer_lines.append(f"A: {entry.answer_text}")
+                answer_lines.append("")
+        else:
+            answer_lines.append("(Add reusable answers in SmartResume → Answer Library to auto-include them here.)")
+
+        safe_name = re.sub(r"[^A-Za-z0-9]+", "_", (contact.get("full_name") or "Candidate")).strip("_") or "Candidate"
+        safe_company = re.sub(r"[^A-Za-z0-9]+", "_", company).strip("_")[:32] or "Company"
+
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr(f"{safe_name}_{safe_company}_Resume.pdf", pdf_bytes)
+            zf.writestr(f"{safe_name}_{safe_company}_Resume.docx", docx_bytes)
+            zf.writestr(f"{safe_name}_{safe_company}_Cover_Letter.pdf", cl_pdf_bytes)
+            zf.writestr("Screening_Answers.txt", "\n".join(answer_lines).encode("utf-8"))
+        return buf.getvalue(), f"{safe_name}_{safe_company}_Application_Packet.zip"
 
     async def render_kit_artifact(
         self,
@@ -349,6 +530,7 @@ class StudioService:
         template_override: str | None = None,
     ) -> tuple[bytes, str, str]:
         contact = kit.ai_json.get("contact", {})
+        style_options = kit.ai_json.get("style_options") or {}
         payload = TailoredResumePayload.model_validate(kit.ai_json["payload"])
         tpl = template_override or kit.template_name
         if fmt == "pdf":
@@ -357,7 +539,7 @@ class StudioService:
                     return await self.storage.get_bytes(kit.resume_pdf_r2_key), "application/pdf", "resume.pdf"
                 except FileNotFoundError:
                     pass
-            return render_resume_pdf(contact, payload, tpl), "application/pdf", "resume.pdf"
+            return render_resume_pdf(contact, payload, tpl, style_options=style_options), "application/pdf", "resume.pdf"
         if fmt == "docx":
             if kit.resume_docx_r2_key:
                 try:
@@ -375,7 +557,7 @@ class StudioService:
             )
         if fmt == "txt":
             return render_resume_txt(contact, payload), "text/plain; charset=utf-8", "resume.txt"
-        html = render_resume_html(contact, payload, tpl)
+        html = render_resume_html(contact, payload, tpl, style_options=style_options)
         return html.encode("utf-8"), "text/html; charset=utf-8", "resume.html"
 
     async def resolve_kit_job_description(self, kit: ApplicationKit) -> str:
@@ -494,21 +676,64 @@ class StudioService:
         user_id: uuid.UUID,
         kit_id: uuid.UUID,
         is_public: bool = True,
+        custom_slug: str | None = None,
+        allow_download: bool | None = None,
     ) -> HostedResume:
         res = await self.session.execute(
             select(HostedResume).where(HostedResume.kit_id == kit_id, HostedResume.user_id == user_id)
         )
         hosted = res.scalar_one_or_none()
+        cleaned_slug: str | None = None
+        if custom_slug is not None and custom_slug.strip():
+            cleaned_slug = re.sub(r"[^a-z0-9-]+", "-", custom_slug.strip().lower()).strip("-")[:60]
+            if len(cleaned_slug) < 3:
+                raise ValueError("Custom slug must be at least 3 alphanumeric characters.")
+            dup = await self.session.execute(
+                select(HostedResume).where(HostedResume.slug == cleaned_slug)
+            )
+            existing_slug = dup.scalar_one_or_none()
+            if existing_slug is not None and (hosted is None or existing_slug.id != hosted.id):
+                raise ValueError("That custom URL slug is already taken.")
+
         if hosted is None:
             hosted = HostedResume(
-                slug=f"sr-{secrets.token_urlsafe(6).lower().replace('_', '-')}",
+                slug=cleaned_slug or f"sr-{secrets.token_urlsafe(6).lower().replace('_', '-')}",
                 user_id=user_id,
                 kit_id=kit_id,
                 is_public=is_public,
+                allow_download=True if allow_download is None else allow_download,
             )
             self.session.add(hosted)
         else:
             hosted.is_public = is_public
+            if cleaned_slug:
+                hosted.slug = cleaned_slug
+            if allow_download is not None:
+                hosted.allow_download = allow_download
         await self.session.commit()
         await self.session.refresh(hosted)
         return hosted
+
+    async def get_hosted_for_kit(self, user_id: uuid.UUID, kit_id: uuid.UUID) -> HostedResume | None:
+        res = await self.session.execute(
+            select(HostedResume).where(HostedResume.kit_id == kit_id, HostedResume.user_id == user_id)
+        )
+        return res.scalar_one_or_none()
+
+    async def record_hosted_view(self, hosted: HostedResume, referrer: str = "") -> None:
+        now = datetime.now(UTC)
+        hosted.view_count += 1
+        hosted.last_viewed_at = now
+        analytics = dict(hosted.analytics_json or {})
+        day_key = now.strftime("%Y-%m-%d")
+        daily = dict(analytics.get("daily_views") or {})
+        daily[day_key] = int(daily.get(day_key, 0)) + 1
+        analytics["daily_views"] = dict(sorted(daily.items())[-14:])
+        if referrer:
+            ref_host = re.sub(r"^https?://", "", referrer).split("/")[0].lower()[:80]
+            if ref_host:
+                refs = dict(analytics.get("referrers") or {})
+                refs[ref_host] = int(refs.get(ref_host, 0)) + 1
+                analytics["referrers"] = refs
+        hosted.analytics_json = analytics
+        await self.session.commit()

@@ -10,11 +10,17 @@ import {
   FileText,
   Github,
   Loader2,
+  Pencil,
   Plus,
+  RotateCcw,
   Sparkles,
   Trash2,
   Upload,
 } from "lucide-react";
+import {
+  ExperienceGraphEditor,
+  ExperienceGraphPayload,
+} from "@/components/ExperienceGraphEditor";
 import {
   KitSummary,
   RESUME_TEMPLATES,
@@ -28,23 +34,20 @@ interface ExperienceGraphMeta {
   cv_filename: string | null;
   has_embedding: boolean;
   updated_at: string | null;
-  graph: {
-    summary: string;
-    skills: Array<{ name: string; category: string; source: string }>;
-    work_experiences: Array<{ title: string; company: string; start_date: string; end_date: string; bullets: string[] }>;
-    projects: Array<{ name: string; date: string; tech_stack: string[]; github_verified_tech: string[]; bullets: string[] }>;
-    educations: Array<{ institution: string; degree: string; start_date: string; end_date: string }>;
-  };
+  graph: ExperienceGraphPayload;
 }
 
 export default function ResumesStudioPage() {
   const [graphMeta, setGraphMeta] = useState<ExperienceGraphMeta | null>(null);
   const [showGraph, setShowGraph] = useState(false);
+  const [editGraph, setEditGraph] = useState(false);
   const [showCustomForm, setShowCustomForm] = useState(false);
   const [kits, setKits] = useState<KitSummary[]>([]);
   const [selectedKitId, setSelectedKitId] = useState<string | null>(null);
 
   const [githubUser, setGithubUser] = useState("");
+  const [jobUrl, setJobUrl] = useState("");
+  const [extractingUrl, setExtractingUrl] = useState(false);
   const [role, setRole] = useState("");
   const [company, setCompany] = useState("");
   const [template, setTemplate] = useState<TemplateId>("latex_swe");
@@ -52,6 +55,33 @@ export default function ResumesStudioPage() {
   const [statusMsg, setStatusMsg] = useState("");
   const [isError, setIsError] = useState(false);
   const [busy, setBusy] = useState(false);
+
+  const extractJobUrl = async () => {
+    if (!jobUrl.trim()) return;
+    setExtractingUrl(true);
+    setIsError(false);
+    setStatusMsg("");
+    try {
+      const res = await apiFetch<{
+        title: string;
+        company: string;
+        location: string;
+        job_description: string;
+      }>("/api/v1/jobs/extract-url", {
+        method: "POST",
+        body: JSON.stringify({ url: jobUrl.trim() }),
+      });
+      setRole(res.title || role);
+      setCompany(res.company || company);
+      setJd(res.job_description || jd);
+      setStatusMsg(`Imported "${res.title}" at ${res.company} from URL. Click Tailor & Preview Resume!`);
+    } catch (err) {
+      setIsError(true);
+      setStatusMsg(err instanceof Error ? err.message : "Could not extract job details from URL");
+    } finally {
+      setExtractingUrl(false);
+    }
+  };
 
   const loadAll = async (selectId?: string) => {
     const [meta, kitList, profile] = await Promise.all([
@@ -73,6 +103,13 @@ export default function ResumesStudioPage() {
 
   useEffect(() => {
     loadAll().catch(() => undefined);
+    if (typeof window !== "undefined") {
+      const importUrl = new URLSearchParams(window.location.search).get("import_url");
+      if (importUrl) {
+        setJobUrl(importUrl);
+        setShowCustomForm(true);
+      }
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -88,7 +125,8 @@ export default function ResumesStudioPage() {
         method: "POST",
         body: fd,
       });
-      setStatusMsg(`Saved ${file.name} into your verified ExperienceGraph (${g.skills.length} skills).`);
+      setStatusMsg(`Replaced Master CV with ${file.name} (${g.skills.length} skills extracted cleanly).`);
+      setEditGraph(false);
       await loadAll();
     } catch (err) {
       setIsError(true);
@@ -96,6 +134,24 @@ export default function ResumesStudioPage() {
     } finally {
       setBusy(false);
       e.target.value = "";
+    }
+  };
+
+  const resetCv = async () => {
+    if (!window.confirm("Reset your Master CV and clear your saved ExperienceGraph? Your existing tailored kits stay intact.")) return;
+    setBusy(true);
+    setIsError(false);
+    try {
+      await apiFetch("/api/v1/experience-graph", { method: "DELETE" });
+      setEditGraph(false);
+      setShowGraph(false);
+      setStatusMsg("Master CV reset. Upload a fresh resume or build your Master Profile manually.");
+      await loadAll();
+    } catch (err) {
+      setIsError(true);
+      setStatusMsg(err instanceof Error ? err.message : "Reset failed");
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -269,20 +325,59 @@ export default function ResumesStudioPage() {
               {busy ? "Uploading..." : graphMeta?.has_cv ? "Replace CV" : "Upload CV"}
               <input type="file" accept=".pdf,.docx,.txt,.md" onChange={uploadCv} className="hidden" />
             </label>
+            <button
+              type="button"
+              onClick={() => {
+                setEditGraph((v) => !v);
+                setShowGraph(false);
+              }}
+              className="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50/70 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-900 dark:bg-indigo-950/50 dark:text-indigo-300"
+            >
+              <Pencil className="h-3 w-3" />
+              {editGraph ? "Close Editor" : "Edit Master Profile"}
+            </button>
             {graphMeta?.has_cv && (
-              <button
-                type="button"
-                onClick={() => setShowGraph((v) => !v)}
-                className="inline-flex items-center gap-1 rounded-full border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
-              >
-                {showGraph ? "Hide Data" : "Inspect Data"}
-                {showGraph ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowGraph((v) => !v);
+                    setEditGraph(false);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-full border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                >
+                  {showGraph ? "Hide Data" : "Inspect Data"}
+                  {showGraph ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+                </button>
+                <button
+                  type="button"
+                  onClick={resetCv}
+                  disabled={busy}
+                  title="Reset Master CV"
+                  className="inline-flex items-center gap-1 rounded-full border border-rose-200 px-3 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:border-rose-900/60 dark:text-rose-400 dark:hover:bg-rose-950/40"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  Reset CV
+                </button>
+              </>
             )}
           </div>
         </div>
 
-        {showGraph && g && (
+        {editGraph && g && (
+          <ExperienceGraphEditor
+            initialGraph={g}
+            onSaved={async () => {
+              setEditGraph(false);
+              setIsError(false);
+              setStatusMsg("Master Profile saved! Future tailored resumes will use your updated graph.");
+              await loadAll();
+            }}
+            onClose={() => setEditGraph(false)}
+          />
+        )}
+
+        {showGraph && !editGraph && g && (
           <div className="mt-4 grid gap-4 border-t border-slate-100 pt-4 text-xs dark:border-slate-800 md:grid-cols-2">
             <div>
               <div className="font-bold uppercase tracking-wide text-slate-500">
@@ -349,8 +444,27 @@ export default function ResumesStudioPage() {
           <div>
             <h2 className="font-bold">Tailor for Any External Job Posting</h2>
             <p className="text-xs text-slate-500">
-              Found a role on LinkedIn or a company careers page outside Job Search? Paste the job description below.
+              Paste any LinkedIn, Greenhouse, Lever, Indeed, or company career URL to auto-fill, or paste the JD manually.
             </p>
+          </div>
+
+          {/* Paste Any Job URL Auto-Extractor */}
+          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 p-2.5 dark:border-slate-800 dark:bg-slate-950/60">
+            <input
+              value={jobUrl}
+              onChange={(e) => setJobUrl(e.target.value)}
+              placeholder="https://boards.greenhouse.io/company/jobs/123456"
+              className="min-w-[240px] flex-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900"
+            />
+            <button
+              type="button"
+              onClick={extractJobUrl}
+              disabled={extractingUrl || !jobUrl.trim()}
+              className="inline-flex items-center gap-1.5 rounded-full bg-slate-900 px-4 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50 dark:bg-indigo-600"
+            >
+              {extractingUrl ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+              {extractingUrl ? "Importing..." : "Auto-Fill from URL"}
+            </button>
           </div>
 
           <div className="grid gap-3 md:grid-cols-2">
@@ -388,7 +502,7 @@ export default function ResumesStudioPage() {
                     <div
                       className={`mb-2 rounded-md bg-white p-2 text-[9px] text-slate-700 shadow-2xs ${tpl.previewStyle}`}
                     >
-                      <div className="font-bold">Zen Nguyen</div>
+                      <div className="font-bold">John Doe</div>
                       <div className="mt-1 h-1 w-2/3 rounded bg-slate-200" />
                       <div className="mt-1 h-1 w-full rounded bg-slate-100" />
                     </div>
@@ -490,6 +604,9 @@ export default function ResumesStudioPage() {
                 kit={selectedKit}
                 onTemplateChanged={(kitId, nextTpl) =>
                   setKits((prev) => prev.map((k) => (k.id === kitId ? { ...k, template_name: nextTpl } : k)))
+                }
+                onKitUpdated={(updated) =>
+                  setKits((prev) => prev.map((k) => (k.id === updated.id ? updated : k)))
                 }
                 onDeleted={removeKitFromState}
               />

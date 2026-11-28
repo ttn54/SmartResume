@@ -89,7 +89,7 @@ class EducationNode(BaseModel):
 class VerifiedSkill(BaseModel):
     name: str
     category: str = "General"
-    source: Literal["resume", "github", "linkedin", "user"] = "user"
+    source: Literal["resume", "github", "linkedin", "user", "manual"] = "user"
 
     @model_validator(mode="before")
     @classmethod
@@ -99,6 +99,7 @@ class VerifiedSkill(BaseModel):
 
 class ParsedContactInfo(BaseModel):
     full_name: str = ""
+    email: str = ""
     phone: str = ""
     location: str = ""
     github_url: str = ""

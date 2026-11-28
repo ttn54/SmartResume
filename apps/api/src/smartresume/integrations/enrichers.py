@@ -13,6 +13,7 @@ from docx import Document
 from smartresume.domain.experience import (
     EducationNode,
     ExperienceGraphData,
+    ParsedContactInfo,
     ProjectNode,
     VerifiedSkill,
     WorkExperienceNode,
@@ -279,8 +280,33 @@ def parse_cv_text_deterministic(raw_text: str) -> ExperienceGraphData:
         else []
     )
 
+    header_text = "\n".join(sec_lines["header"][:6])
+    email_m = re.search(r"[\w.+-]+@[\w-]+\.[\w.-]+", header_text)
+    phone_m = re.search(r"(\+?\d{1,2}[\s.-]?)?\(?\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}", header_text)
+    gh_m = re.search(r"(?:https?://)?(?:www\.)?github\.com/[\w-]+", header_text, re.I)
+    li_m = re.search(r"(?:https?://)?(?:www\.)?linkedin\.com/in/[\w-]+", header_text, re.I)
+    full_name = ""
+    if sec_lines["header"]:
+        first_line = sec_lines["header"][0].strip()
+        if "@" not in first_line and not re.search(r"\d{3}", first_line) and 2 <= len(first_line.split()) <= 4:
+            full_name = first_line[:80]
+    location = ""
+    loc_m = re.search(r"\b([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?,\s*[A-Z]{2})\b", header_text)
+    if loc_m:
+        location = loc_m.group(1)
+
+    contact = ParsedContactInfo(
+        full_name=full_name,
+        email=email_m.group(0) if email_m else "",
+        phone=phone_m.group(0).strip() if phone_m else "",
+        location=location,
+        github_url=(gh_m.group(0) if gh_m.group(0).startswith("http") else f"https://{gh_m.group(0)}") if gh_m else "",
+        linkedin_url=(li_m.group(0) if li_m.group(0).startswith("http") else f"https://{li_m.group(0)}") if li_m else "",
+    )
+
     summary = ""
     return ExperienceGraphData(
+        contact=contact,
         summary=summary,
         skills=verified_skills,
         work_experiences=experiences,

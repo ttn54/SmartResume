@@ -9,7 +9,7 @@ from httpx import AsyncClient
 async def _register_and_seed_graph(client: AsyncClient, email: str = "zen@smartresume.dev") -> dict:
     reg = await client.post(
         "/api/v1/auth/register",
-        json={"email": email, "password": "SuperSecurePassword1!", "full_name": "Zen Nguyen"},
+        json={"email": email, "password": "SuperSecurePassword1!", "full_name": "John Doe"},
     )
     assert reg.status_code == 201
     graph_payload = {
@@ -71,9 +71,9 @@ async def _register_and_seed_graph(client: AsyncClient, email: str = "zen@smartr
 async def test_studio_tailor_diff_export_and_hosted_link(client: AsyncClient) -> None:
     await _register_and_seed_graph(client, "studio@smartresume.dev")
 
-    # Upload a plain-text CV and verify merge preserves GitHub projects
+    # Upload a plain-text CV with keep_github=true and verify GitHub projects are preserved
     up = await client.post(
-        "/api/v1/experience-graph/upload-cv",
+        "/api/v1/experience-graph/upload-cv?keep_github=true",
         files={"file": ("resume.txt", b"Senior Python & PostgreSQL engineer.\n- Built GraphQL APIs for 100k users.", "text/plain")},
     )
     assert up.status_code == 200
@@ -95,7 +95,7 @@ async def test_studio_tailor_diff_export_and_hosted_link(client: AsyncClient) ->
     assert any(d["verified"] for d in kit["diff"])
 
     kit_id = kit["id"]
-    for fmt, magic in [("pdf", b"%PDF"), ("docx", b"PK"), ("txt", b"ZEN NGUYEN"), ("html", b"<!DOCTYPE html>")]:
+    for fmt, magic in [("pdf", b"%PDF"), ("docx", b"PK"), ("txt", b"JOHN DOE"), ("html", b"<!DOCTYPE html>")]:
         dl = await client.get(f"/api/v1/kits/{kit_id}/download?format={fmt}")
         assert dl.status_code == 200
         assert dl.content.startswith(magic)

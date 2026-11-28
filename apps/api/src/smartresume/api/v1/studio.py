@@ -5,13 +5,24 @@ from __future__ import annotations
 import uuid
 from typing import Literal
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+    status,
+)
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from smartresume.ai.router import ModelRouter
 from smartresume.api.deps import get_current_user, get_model_router, get_storage
+from smartresume.api.rate_limit import rate_limit
 from smartresume.db.models import (
     ApplicationKit,
     ExperienceGraph,
@@ -21,9 +32,11 @@ from smartresume.db.models import (
     UserJobMatch,
 )
 from smartresume.db.session import get_db_session
-from smartresume.documents.renderer import render_resume_html
+from smartresume.documents.renderer import render_resume_html, render_resume_pdf
 from smartresume.domain.experience import ExperienceGraphData, TailoredResumePayload
+from smartresume.integrations.job_scraper import UnsafeURLError, fetch_and_extract_job_url
 from smartresume.integrations.storage import StorageBackend
+from smartresume.services.billing_service import BillingService, QuotaExceededError
 from smartresume.services.studio_service import StudioService
 
 router = APIRouter(tags=["studio"])
@@ -52,10 +65,28 @@ class UpdateCoverLetterRequest(BaseModel):
 
 class HostToggleRequest(BaseModel):
     is_public: bool = True
+    slug: str | None = Field(default=None, max_length=60)
+    allow_download: bool | None = None
 
 
 class UpdateTemplateRequest(BaseModel):
     template_name: Literal["latex_swe", "harvard", "modern", "classic"]
+
+
+class UpdatePayloadRequest(BaseModel):
+    payload: TailoredResumePayload
+    style_options: dict[str, object] | None = None
+
+
+class RewriteBulletRequest(BaseModel):
+    section: Literal["experience", "project"]
+    item_index: int = Field(..., ge=0)
+    bullet_index: int = Field(..., ge=0)
+    instruction: str = Field(default="", max_length=300)
+
+
+class ExtractJobUrlRequest(BaseModel):
+    url: str = Field(..., min_length=8, max_length=2000)
 
 
 def _serialize_kit(kit: ApplicationKit, fallback_jd: str = "") -> dict:
@@ -69,6 +100,8 @@ def _serialize_kit(kit: ApplicationKit, fallback_jd: str = "") -> dict:
         "model_used": kit.ai_json.get("model_used", "deterministic-offline"),
         "ai_powered": bool(kit.ai_json.get("ai_powered", False)),
         "payload": kit.ai_json.get("payload", {}),
+        "style_options": kit.ai_json.get("style_options", {}),
+        "matched_skills": kit.ai_json.get("matched_skills", []),
         "diff": kit.diff_json.get("items", []),
         "cover_letter_text": kit.cover_letter_text,
         "created_at": kit.created_at.isoformat(),
@@ -127,9 +160,21 @@ async def update_experience_graph(
     return await StudioService(session, storage, router_ai).save_graph(current_user.id, payload)
 
 
+@router.delete("/experience-graph")
+async def reset_experience_graph(
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    storage: StorageBackend = Depends(get_storage),
+    router_ai: ModelRouter = Depends(get_model_router),
+) -> dict:
+    graph = await StudioService(session, storage, router_ai).reset_graph(current_user.id)
+    return {"reset": True, "graph": graph.model_dump()}
+
+
 @router.post("/experience-graph/upload-cv", response_model=ExperienceGraphData)
 async def upload_cv(
     file: UploadFile = File(...),
+    keep_github: bool = Query(default=False),
     current_user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
     storage: StorageBackend = Depends(get_storage),
@@ -139,7 +184,7 @@ async def upload_cv(
     if not data:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Uploaded file is empty.")
     return await StudioService(session, storage, router_ai).ingest_cv(
-        current_user.id, file.filename or "resume.txt", data
+        current_user.id, file.filename or "resume.txt", data, keep_github=keep_github
     )
 
 
@@ -164,6 +209,10 @@ async def tailor_kit(
     storage: StorageBackend = Depends(get_storage),
     router_ai: ModelRouter = Depends(get_model_router),
 ) -> dict:
+    try:
+        await BillingService(session).enforce_quota(current_user.id, "tailor")
+    except QuotaExceededError as exc:
+        raise HTTPException(status_code=status.HTTP_402_PAYMENT_REQUIRED, detail=exc.to_http_detail()) from exc
     kit = await StudioService(session, storage, router_ai).create_tailored_kit(
         user=current_user,
         role=payload.role,
@@ -306,6 +355,11 @@ async def generate_kit_cover_letter(
     kit = res.scalar_one_or_none()
     if kit is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Application kit not found.")
+    if not kit.cover_letter_text:
+        try:
+            await BillingService(session).enforce_quota(current_user.id, "cover_letter")
+        except QuotaExceededError as exc:
+            raise HTTPException(status_code=status.HTTP_402_PAYMENT_REQUIRED, detail=exc.to_http_detail()) from exc
     out = await StudioService(session, storage, router_ai).attach_cover_letter(
         user=current_user, kit=kit, job_description=payload.job_description, tone=payload.tone
     )
@@ -363,7 +417,133 @@ async def download_kit_cover_letter(
     )
 
 
+@router.post(
+    "/jobs/extract-url",
+    dependencies=[Depends(rate_limit("extract_url", limit=30, window_seconds=60))],
+)
+async def extract_job_from_url(
+    payload: ExtractJobUrlRequest,
+    _current_user: User = Depends(get_current_user),
+) -> dict:
+    try:
+        extracted = await fetch_and_extract_job_url(payload.url)
+    except UnsafeURLError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"Unable to extract job details from URL: {exc}",
+        ) from exc
+    return extracted.model_dump()
+
+
+@router.patch("/kits/{kit_id}/payload")
+async def update_kit_payload(
+    kit_id: uuid.UUID,
+    body: UpdatePayloadRequest,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    storage: StorageBackend = Depends(get_storage),
+    router_ai: ModelRouter = Depends(get_model_router),
+) -> dict:
+    res = await session.execute(
+        select(ApplicationKit).where(
+            ApplicationKit.id == kit_id, ApplicationKit.user_id == current_user.id
+        )
+    )
+    kit = res.scalar_one_or_none()
+    if kit is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Application kit not found.")
+    updated, _matched = await StudioService(session, storage, router_ai).update_kit_payload(
+        kit, payload=body.payload, style_options=body.style_options
+    )
+    return _serialize_kit(updated)
+
+
+@router.post("/kits/{kit_id}/rewrite-bullet")
+async def rewrite_kit_bullet(
+    kit_id: uuid.UUID,
+    body: RewriteBulletRequest,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    storage: StorageBackend = Depends(get_storage),
+    router_ai: ModelRouter = Depends(get_model_router),
+) -> dict:
+    res = await session.execute(
+        select(ApplicationKit).where(
+            ApplicationKit.id == kit_id, ApplicationKit.user_id == current_user.id
+        )
+    )
+    kit = res.scalar_one_or_none()
+    if kit is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Application kit not found.")
+    try:
+        variants = await StudioService(session, storage, router_ai).rewrite_kit_bullet(
+            kit,
+            section=body.section,
+            item_index=body.item_index,
+            bullet_index=body.bullet_index,
+            instruction=body.instruction,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    return {"variants": variants}
+
+
+@router.get("/kits/{kit_id}/packet.zip")
+async def download_application_packet(
+    kit_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    storage: StorageBackend = Depends(get_storage),
+    router_ai: ModelRouter = Depends(get_model_router),
+) -> Response:
+    res = await session.execute(
+        select(ApplicationKit).where(
+            ApplicationKit.id == kit_id, ApplicationKit.user_id == current_user.id
+        )
+    )
+    kit = res.scalar_one_or_none()
+    if kit is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Application kit not found.")
+    zip_bytes, filename = await StudioService(session, storage, router_ai).build_application_packet_zip(
+        current_user, kit
+    )
+    return Response(
+        content=zip_bytes,
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+def _serialize_hosted(hosted: HostedResume) -> dict:
+    return {
+        "slug": hosted.slug,
+        "is_public": hosted.is_public,
+        "allow_download": hosted.allow_download,
+        "view_count": hosted.view_count,
+        "last_viewed_at": hosted.last_viewed_at.isoformat() if hosted.last_viewed_at else None,
+        "analytics": hosted.analytics_json or {},
+        "public_path": f"/r/{hosted.slug}",
+    }
+
+
+@router.get("/kits/{kit_id}/hosted")
+async def get_kit_hosted(
+    kit_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    storage: StorageBackend = Depends(get_storage),
+    router_ai: ModelRouter = Depends(get_model_router),
+) -> dict:
+    hosted = await StudioService(session, storage, router_ai).get_hosted_for_kit(current_user.id, kit_id)
+    if hosted is None:
+        return {"hosted": None}
+    return {"hosted": _serialize_hosted(hosted)}
+
+
 @router.post("/kits/{kit_id}/host")
+@router.patch("/kits/{kit_id}/hosted")
 async def host_kit(
     kit_id: uuid.UUID,
     payload: HostToggleRequest,
@@ -379,21 +559,26 @@ async def host_kit(
     )
     if res.scalar_one_or_none() is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Application kit not found.")
-    hosted = await StudioService(session, storage, router_ai).toggle_hosted_resume(
-        user_id=current_user.id, kit_id=kit_id, is_public=payload.is_public
-    )
-    return {
-        "slug": hosted.slug,
-        "is_public": hosted.is_public,
-        "view_count": hosted.view_count,
-        "public_path": f"/r/{hosted.slug}",
-    }
+    try:
+        hosted = await StudioService(session, storage, router_ai).toggle_hosted_resume(
+            user_id=current_user.id,
+            kit_id=kit_id,
+            is_public=payload.is_public,
+            custom_slug=payload.slug,
+            allow_download=payload.allow_download,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    return _serialize_hosted(hosted)
 
 
 @router.get("/r/{slug}")
 async def view_hosted_resume(
     slug: str,
+    request: Request,
     session: AsyncSession = Depends(get_db_session),
+    storage: StorageBackend = Depends(get_storage),
+    router_ai: ModelRouter = Depends(get_model_router),
 ) -> dict:
     res = await session.execute(
         select(HostedResume).where(HostedResume.slug == slug, HostedResume.is_public.is_(True))
@@ -408,16 +593,53 @@ async def view_hosted_resume(
     if kit is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Resume kit missing.")
 
-    hosted.view_count += 1
-    await session.commit()
+    await StudioService(session, storage, router_ai).record_hosted_view(
+        hosted, referrer=request.headers.get("referer", "")
+    )
 
     payload = TailoredResumePayload.model_validate(kit.ai_json["payload"])
-    html = render_resume_html(kit.ai_json.get("contact", {}), payload, kit.template_name)
+    style_options = kit.ai_json.get("style_options") or {}
+    html = render_resume_html(
+        kit.ai_json.get("contact", {}), payload, kit.template_name, style_options=style_options
+    )
     return {
         "slug": hosted.slug,
         "view_count": hosted.view_count,
+        "last_viewed_at": hosted.last_viewed_at.isoformat() if hosted.last_viewed_at else None,
+        "allow_download": hosted.allow_download,
         "role": kit.ai_json.get("role", ""),
         "company": kit.ai_json.get("company", ""),
         "template_name": kit.template_name,
         "html": html,
     }
+
+
+@router.get("/r/{slug}/pdf")
+async def download_hosted_resume_pdf(
+    slug: str,
+    session: AsyncSession = Depends(get_db_session),
+) -> Response:
+    res = await session.execute(
+        select(HostedResume).where(HostedResume.slug == slug, HostedResume.is_public.is_(True))
+    )
+    hosted = res.scalar_one_or_none()
+    if hosted is None or not hosted.allow_download:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Download not available.")
+    kit_res = await session.execute(
+        select(ApplicationKit).where(ApplicationKit.id == hosted.kit_id)
+    )
+    kit = kit_res.scalar_one_or_none()
+    if kit is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Resume kit missing.")
+    payload = TailoredResumePayload.model_validate(kit.ai_json["payload"])
+    pdf_bytes = render_resume_pdf(
+        kit.ai_json.get("contact", {}),
+        payload,
+        kit.template_name,
+        style_options=kit.ai_json.get("style_options") or {},
+    )
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{slug}.pdf"'},
+    )
