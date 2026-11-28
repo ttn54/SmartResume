@@ -29,6 +29,7 @@ tsconfig.tsbuildinfo
 
 # Personal test resumes & private architecture docs
 *.pdf
+resume sample/
 docs/
 
 # OS & Editors
