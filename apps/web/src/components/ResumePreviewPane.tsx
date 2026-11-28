@@ -2,7 +2,24 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Check, Copy, Download, Eye, GitCompare, Globe, Loader2, Pencil, Save, Sparkles, Trash2, Wand2 } from "lucide-react";
+import {
+  Archive,
+  Check,
+  CheckCircle2,
+  Copy,
+  Download,
+  Edit3,
+  Eye,
+  GitCompare,
+  Globe,
+  Loader2,
+  Pencil,
+  Plus,
+  Save,
+  Sparkles,
+  Trash2,
+  Wand2,
+} from "lucide-react";
 import { apiFetch, apiFetchBlob } from "@/lib/api";
 
 export type TemplateId = "latex_swe" | "harvard" | "modern" | "classic";
@@ -44,6 +61,32 @@ export const RESUME_TEMPLATES: Array<{
   },
 ];
 
+interface TailoredBullet {
+  source_node_id: string;
+  original_text: string;
+  text: string;
+  added_keywords: string[];
+}
+
+interface TailoredExp {
+  source_node_id: string;
+  title: string;
+  company: string;
+  location?: string;
+  start_date: string;
+  end_date: string;
+  bullets: TailoredBullet[];
+}
+
+interface TailoredProj {
+  source_node_id: string;
+  name: string;
+  date: string;
+  url?: string;
+  tech_stack: string[];
+  bullets: TailoredBullet[];
+}
+
 export interface KitSummary {
   id: string;
   match_id?: string | null;
@@ -54,7 +97,25 @@ export interface KitSummary {
   cover_letter_text?: string | null;
   model_used?: string;
   ai_powered?: boolean;
+  style_options?: {
+    accent_color?: string;
+    show_summary?: boolean;
+  };
+  matched_skills?: string[];
   payload: {
+    tailored_summary?: string;
+    skills_by_category?: Record<string, string[]>;
+    experiences?: TailoredExp[];
+    projects?: TailoredProj[];
+    educations?: Array<{
+      institution: string;
+      degree: string;
+      location?: string;
+      start_date: string;
+      end_date: string;
+      gpa?: string;
+      coursework?: string[];
+    }>;
     ats_score_before: number;
     ats_score_after: number;
     missing_skills: string[];
@@ -70,22 +131,62 @@ export interface KitSummary {
   created_at: string;
 }
 
+interface HostedMeta {
+  slug: string;
+  is_public: boolean;
+  allow_download: boolean;
+  view_count: number;
+  last_viewed_at: string | null;
+  public_path: string;
+}
+
 interface ResumePreviewPaneProps {
   kit: KitSummary;
   onTemplateChanged?: (kitId: string, nextTemplate: TemplateId) => void;
+  onKitUpdated?: (updated: KitSummary) => void;
   onDeleted?: (kitId: string) => void;
   compact?: boolean;
 }
 
-export function ResumePreviewPane({ kit, onTemplateChanged, onDeleted, compact = false }: ResumePreviewPaneProps) {
+const ACCENT_PRESETS = [
+  { label: "Slate", hex: "#0f172a" },
+  { label: "Indigo", hex: "#4F46E5" },
+  { label: "Emerald", hex: "#047857" },
+  { label: "Navy", hex: "#1E3A8A" },
+  { label: "Burgundy", hex: "#881337" },
+];
+
+export function ResumePreviewPane({
+  kit,
+  onTemplateChanged,
+  onKitUpdated,
+  onDeleted,
+  compact = false,
+}: ResumePreviewPaneProps) {
   const [activeTemplate, setActiveTemplate] = useState<TemplateId>(kit.template_name || "latex_swe");
-  const [viewMode, setViewMode] = useState<"preview" | "diff" | "cover_letter">("preview");
+  const [viewMode, setViewMode] = useState<"preview" | "edit" | "diff" | "cover_letter">("preview");
   const [htmlDoc, setHtmlDoc] = useState<string>("");
+  const [previewRev, setPreviewRev] = useState(0);
   const [loadingPreview, setLoadingPreview] = useState(true);
   const [switchingTpl, setSwitchingTpl] = useState(false);
-  const [hostedSlug, setHostedSlug] = useState<string | null>(null);
   const [downloading, setDownloading] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
+
+  // Hosted live link state
+  const [hosted, setHosted] = useState<HostedMeta | null>(null);
+  const [showHostPanel, setShowHostPanel] = useState(false);
+  const [customSlug, setCustomSlug] = useState("");
+  const [hostBusy, setHostBusy] = useState(false);
+
+  // Inline Tailored Resume Editor state
+  const [editPayload, setEditPayload] = useState<KitSummary["payload"]>(kit.payload);
+  const [showSummary, setShowSummary] = useState<boolean>(kit.style_options?.show_summary !== false);
+  const [accentColor, setAccentColor] = useState<string>(kit.style_options?.accent_color || "");
+  const [savingPayload, setSavingPayload] = useState(false);
+  const [editMsg, setEditMsg] = useState("");
+  const [rewritingKey, setRewritingKey] = useState<string | null>(null);
+  const [rewriteVariants, setRewriteVariants] = useState<Record<string, string[]>>({});
+  const [rewriteInstruction, setRewriteInstruction] = useState("");
 
   // Inline Cover Letter state
   const [clTone, setClTone] = useState<"confident" | "professional" | "friendly">("confident");
@@ -106,7 +207,11 @@ export function ResumePreviewPane({ kit, onTemplateChanged, onDeleted, compact =
 
   useEffect(() => {
     setActiveTemplate(kit.template_name || "latex_swe");
-    setHostedSlug(null);
+    setEditPayload(kit.payload);
+    setShowSummary(kit.style_options?.show_summary !== false);
+    setAccentColor(kit.style_options?.accent_color || "");
+    setRewriteVariants({});
+    setEditMsg("");
     setCoverLetter(kit.cover_letter_text || "");
     setClEditing(false);
     if (kit.cover_letter_text) {
@@ -114,7 +219,13 @@ export function ResumePreviewPane({ kit, onTemplateChanged, onDeleted, compact =
     } else {
       setClHtml("");
     }
-  }, [kit.id, kit.template_name, kit.cover_letter_text]);
+    apiFetch<{ hosted: HostedMeta | null }>(`/api/v1/kits/${kit.id}/hosted`)
+      .then((r) => {
+        setHosted(r.hosted);
+        setCustomSlug(r.hosted?.slug || "");
+      })
+      .catch(() => setHosted(null));
+  }, [kit.id, kit.template_name, kit.cover_letter_text, kit.payload, kit.style_options]);
 
   useEffect(() => {
     let cancelled = false;
@@ -133,7 +244,7 @@ export function ResumePreviewPane({ kit, onTemplateChanged, onDeleted, compact =
     return () => {
       cancelled = true;
     };
-  }, [kit.id, activeTemplate]);
+  }, [kit.id, activeTemplate, previewRev]);
 
   const handleSelectTemplate = async (tpl: TemplateId) => {
     if (tpl === activeTemplate) return;
@@ -152,17 +263,19 @@ export function ResumePreviewPane({ kit, onTemplateChanged, onDeleted, compact =
     }
   };
 
-  const downloadFormat = async (fmt: "pdf" | "docx" | "txt") => {
+  const downloadFormat = async (fmt: "pdf" | "docx" | "txt" | "zip") => {
     setDownloading(fmt);
     try {
-      const blob = await apiFetchBlob(
-        `/api/v1/kits/${kit.id}/download?format=${fmt}&template=${activeTemplate}`
-      );
+      const path =
+        fmt === "zip"
+          ? `/api/v1/kits/${kit.id}/packet.zip`
+          : `/api/v1/kits/${kit.id}/download?format=${fmt}&template=${activeTemplate}`;
+      const blob = await apiFetchBlob(path);
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
       const slugName = `${kit.company}_${kit.role}`.toLowerCase().replace(/[^a-z0-9]+/g, "_").slice(0, 40);
-      a.download = `smartresume_${slugName}.${fmt}`;
+      a.download = fmt === "zip" ? `application_packet_${slugName}.zip` : `smartresume_${slugName}.${fmt}`;
       a.click();
       URL.revokeObjectURL(url);
     } finally {
@@ -170,12 +283,100 @@ export function ResumePreviewPane({ kit, onTemplateChanged, onDeleted, compact =
     }
   };
 
-  const shareHosted = async () => {
-    const res = await apiFetch<{ slug: string }>(`/api/v1/kits/${kit.id}/host`, {
-      method: "POST",
-      body: JSON.stringify({ is_public: true }),
+  const saveHostedSettings = async (updates: { is_public?: boolean; slug?: string; allow_download?: boolean }) => {
+    setHostBusy(true);
+    try {
+      const res = await apiFetch<HostedMeta>(`/api/v1/kits/${kit.id}/hosted`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          is_public: updates.is_public ?? hosted?.is_public ?? true,
+          slug: updates.slug ?? (customSlug.trim() || undefined),
+          allow_download: updates.allow_download ?? hosted?.allow_download ?? true,
+        }),
+      });
+      setHosted(res);
+      setCustomSlug(res.slug);
+    } finally {
+      setHostBusy(false);
+    }
+  };
+
+  const savePayloadEdits = async () => {
+    setSavingPayload(true);
+    setEditMsg("");
+    try {
+      const updated = await apiFetch<KitSummary>(`/api/v1/kits/${kit.id}/payload`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          payload: editPayload,
+          style_options: {
+            show_summary: showSummary,
+            accent_color: accentColor,
+          },
+        }),
+      });
+      setEditPayload(updated.payload);
+      onKitUpdated?.(updated);
+      setPreviewRev((r) => r + 1);
+      setEditMsg(`Saved! Updated PDF & live ATS score (${updated.payload.ats_score_after}).`);
+    } catch (err) {
+      setEditMsg(err instanceof Error ? err.message : "Failed to save resume edits");
+    } finally {
+      setSavingPayload(false);
+    }
+  };
+
+  const requestBulletRewrite = async (
+    section: "experience" | "project",
+    itemIndex: number,
+    bulletIndex: number
+  ) => {
+    const key = `${section}-${itemIndex}-${bulletIndex}`;
+    setRewritingKey(key);
+    try {
+      const res = await apiFetch<{ variants: string[] }>(`/api/v1/kits/${kit.id}/rewrite-bullet`, {
+        method: "POST",
+        body: JSON.stringify({
+          section,
+          item_index: itemIndex,
+          bullet_index: bulletIndex,
+          instruction: rewriteInstruction,
+        }),
+      });
+      setRewriteVariants((prev) => ({ ...prev, [key]: res.variants }));
+    } finally {
+      setRewritingKey(null);
+    }
+  };
+
+  const applyBulletText = (
+    section: "experience" | "project",
+    itemIndex: number,
+    bulletIndex: number,
+    nextText: string
+  ) => {
+    setEditPayload((prev) => {
+      if (section === "experience") {
+        const exps = (prev.experiences || []).map((e, i) =>
+          i === itemIndex
+            ? {
+                ...e,
+                bullets: e.bullets.map((b, j) => (j === bulletIndex ? { ...b, text: nextText } : b)),
+              }
+            : e
+        );
+        return { ...prev, experiences: exps };
+      }
+      const projs = (prev.projects || []).map((p, i) =>
+        i === itemIndex
+          ? {
+              ...p,
+              bullets: p.bullets.map((b, j) => (j === bulletIndex ? { ...b, text: nextText } : b)),
+            }
+          : p
+      );
+      return { ...prev, projects: projs };
     });
-    setHostedSlug(res.slug);
   };
 
   const handleDeleteKit = async () => {
@@ -257,12 +458,12 @@ export function ResumePreviewPane({ kit, onTemplateChanged, onDeleted, compact =
               {kit.role} — {kit.company}
             </h3>
             <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
-              ATS {kit.payload?.ats_score_before ?? 0} → {kit.payload?.ats_score_after ?? 0}
+              ATS {editPayload?.ats_score_before ?? 0} → {editPayload?.ats_score_after ?? 0}
             </span>
           </div>
-          {kit.payload?.missing_skills?.length > 0 && (
+          {editPayload?.missing_skills?.length > 0 && (
             <div className="mt-0.5 text-[11px] text-slate-500">
-              Unverified JD keywords (kept honest): {kit.payload.missing_skills.slice(0, 5).join(", ")}
+              Unverified JD keywords (kept honest): {editPayload.missing_skills.slice(0, 5).join(", ")}
             </div>
           )}
         </div>
@@ -288,23 +489,34 @@ export function ResumePreviewPane({ kit, onTemplateChanged, onDeleted, compact =
               {fmt}
             </button>
           ))}
-          {hostedSlug ? (
-            <Link
-              href={`/r/${hostedSlug}`}
-              target="_blank"
-              className="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500"
-            >
-              <Globe className="h-3.5 w-3.5" /> /r/{hostedSlug}
-            </Link>
-          ) : (
-            <button
-              type="button"
-              onClick={shareHosted}
-              className="inline-flex items-center gap-1 rounded-full border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
-            >
-              <Globe className="h-3.5 w-3.5" /> Share Link
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => downloadFormat("zip")}
+            disabled={downloading === "zip"}
+            title="Download Resume PDF + DOCX + Cover Letter PDF + Screening Answers"
+            className="inline-flex items-center gap-1 rounded-full bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 dark:bg-emerald-600 dark:hover:bg-emerald-500"
+          >
+            {downloading === "zip" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Archive className="h-3.5 w-3.5" />}
+            Packet .zip
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (!hosted) {
+                saveHostedSettings({ is_public: true }).then(() => setShowHostPanel(true));
+              } else {
+                setShowHostPanel((v) => !v);
+              }
+            }}
+            className={`inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+              hosted?.is_public
+                ? "bg-emerald-600 text-white hover:bg-emerald-500"
+                : "border border-slate-200 text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200"
+            }`}
+          >
+            <Globe className="h-3.5 w-3.5" />
+            {hosted?.is_public ? `Live (${hosted.view_count} views)` : "Share Link"}
+          </button>
           {onDeleted && (
             <button
               type="button"
@@ -318,6 +530,53 @@ export function ResumePreviewPane({ kit, onTemplateChanged, onDeleted, compact =
           )}
         </div>
       </div>
+
+      {/* Hosted Link & Recruiter Analytics Bar */}
+      {showHostPanel && hosted && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/60 p-3 text-xs dark:border-emerald-900 dark:bg-emerald-950/30">
+          <div className="flex flex-wrap items-center gap-2">
+            <Link href={`/r/${hosted.slug}`} target="_blank" className="font-bold text-emerald-700 underline dark:text-emerald-300">
+              /r/{hosted.slug}
+            </Link>
+            <span className="text-slate-500">
+              · {hosted.view_count} recruiter views
+              {hosted.last_viewed_at ? ` · Last viewed ${new Date(hosted.last_viewed_at).toLocaleDateString()}` : ""}
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              value={customSlug}
+              onChange={(e) => setCustomSlug(e.target.value)}
+              placeholder="custom-slug"
+              className="w-36 rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs dark:border-slate-700 dark:bg-slate-900"
+            />
+            <label className="inline-flex items-center gap-1 text-[11px]">
+              <input
+                type="checkbox"
+                checked={hosted.allow_download}
+                onChange={(e) => saveHostedSettings({ allow_download: e.target.checked })}
+              />
+              Allow PDF
+            </label>
+            <button
+              type="button"
+              disabled={hostBusy}
+              onClick={() => saveHostedSettings({ slug: customSlug, is_public: hosted.is_public })}
+              className="rounded-full bg-slate-900 px-3 py-1 text-[11px] font-semibold text-white dark:bg-indigo-600"
+            >
+              Save Slug
+            </button>
+            <button
+              type="button"
+              disabled={hostBusy}
+              onClick={() => saveHostedSettings({ is_public: !hosted.is_public })}
+              className="rounded-full border border-slate-300 bg-white px-3 py-1 text-[11px] font-semibold dark:border-slate-700 dark:bg-slate-900"
+            >
+              {hosted.is_public ? "Make Private" : "Publish"}
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Live Template Switcher + View Mode Toggle */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 p-2 dark:border-slate-800 dark:bg-slate-950/60">
@@ -341,7 +600,7 @@ export function ResumePreviewPane({ kit, onTemplateChanged, onDeleted, compact =
           ))}
         </div>
 
-        <div className="flex items-center gap-1 rounded-full bg-white p-0.5 dark:bg-slate-900">
+        <div className="flex flex-wrap items-center gap-1 rounded-full bg-white p-0.5 dark:bg-slate-900">
           <button
             type="button"
             onClick={() => setViewMode("preview")}
@@ -351,7 +610,18 @@ export function ResumePreviewPane({ kit, onTemplateChanged, onDeleted, compact =
                 : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
             }`}
           >
-            <Eye className="h-3 w-3" /> 1-Page Preview
+            <Eye className="h-3 w-3" /> Preview
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode("edit")}
+            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold ${
+              viewMode === "edit"
+                ? "bg-indigo-600 text-white"
+                : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+            }`}
+          >
+            <Edit3 className="h-3 w-3" /> Edit Resume
           </button>
           <button
             type="button"
@@ -378,7 +648,7 @@ export function ResumePreviewPane({ kit, onTemplateChanged, onDeleted, compact =
         </div>
       </div>
 
-      {/* Body: Live 1-Page Preview / Grounded Diff / Inline Cover Letter */}
+      {/* Body: Live 1-Page Preview / Inline Visual Editor / Grounded Diff / Inline Cover Letter */}
       {viewMode === "preview" ? (
         <div className="relative overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-700">
           {loadingPreview && (
@@ -391,6 +661,271 @@ export function ResumePreviewPane({ kit, onTemplateChanged, onDeleted, compact =
             srcDoc={htmlDoc}
             className={`w-full bg-white ${compact ? "h-[640px]" : "h-[780px]"}`}
           />
+        </div>
+      ) : viewMode === "edit" ? (
+        <div className="space-y-4 rounded-2xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-950/60">
+          {/* Style & ATS Checklist Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex flex-wrap items-center gap-3 text-xs">
+              <label className="inline-flex items-center gap-1.5 font-medium">
+                <input
+                  type="checkbox"
+                  checked={showSummary}
+                  onChange={(e) => setShowSummary(e.target.checked)}
+                />
+                Show Summary
+              </label>
+              <div className="flex items-center gap-1.5">
+                <span className="text-slate-500">Accent:</span>
+                {ACCENT_PRESETS.map((p) => (
+                  <button
+                    key={p.hex}
+                    type="button"
+                    title={p.label}
+                    onClick={() => setAccentColor(p.hex)}
+                    style={{ backgroundColor: p.hex }}
+                    className={`h-4 w-4 rounded-full border-2 ${
+                      accentColor === p.hex ? "border-indigo-400 scale-110" : "border-white"
+                    }`}
+                  />
+                ))}
+              </div>
+              <input
+                value={rewriteInstruction}
+                onChange={(e) => setRewriteInstruction(e.target.value)}
+                placeholder="Optional AI bullet rewrite instruction (e.g. more metrics)"
+                className="w-60 rounded-lg border border-slate-300 bg-transparent px-2.5 py-1 text-xs dark:border-slate-700"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={savePayloadEdits}
+              disabled={savingPayload}
+              className="btn-brand inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold text-white"
+            >
+              {savingPayload ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+              {savingPayload ? "Saving & Rescoring..." : "Save & Update PDF"}
+            </button>
+          </div>
+
+          {editMsg && (
+            <div className="rounded-xl bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300">
+              {editMsg}
+            </div>
+          )}
+
+          {/* Live ATS Keyword Checklist */}
+          <div className="grid gap-3 rounded-xl border border-slate-200 bg-white p-3 text-xs dark:border-slate-800 dark:bg-slate-900 md:grid-cols-2">
+            <div>
+              <div className="font-bold text-emerald-700 dark:text-emerald-400">
+                Covered JD Keywords ({kit.matched_skills?.length || 0})
+              </div>
+              <div className="mt-1.5 flex flex-wrap gap-1">
+                {(kit.matched_skills || []).map((kw) => (
+                  <span
+                    key={kw}
+                    className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-medium text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
+                  >
+                    <CheckCircle2 className="h-3 w-3" /> {kw}
+                  </span>
+                ))}
+                {(!kit.matched_skills || kit.matched_skills.length === 0) && (
+                  <span className="text-slate-400">Save edits to recalculate live ATS keyword coverage.</span>
+                )}
+              </div>
+            </div>
+            <div>
+              <div className="font-bold text-amber-700 dark:text-amber-400">
+                Missing JD Keywords (Only add if true)
+              </div>
+              <div className="mt-1.5 flex flex-wrap gap-1">
+                {(editPayload.missing_skills || []).map((kw) => (
+                  <span
+                    key={kw}
+                    className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800 dark:bg-amber-950/50 dark:text-amber-300"
+                  >
+                    {kw}
+                  </span>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Summary Editor */}
+          {showSummary && (
+            <div className="rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
+              <div className="text-xs font-bold uppercase text-slate-500">Tailored Summary</div>
+              <textarea
+                rows={2}
+                value={editPayload.tailored_summary || ""}
+                onChange={(e) => setEditPayload((prev) => ({ ...prev, tailored_summary: e.target.value }))}
+                className="mt-1.5 w-full rounded-lg border border-slate-300 bg-transparent p-2 text-xs dark:border-slate-700"
+              />
+            </div>
+          )}
+
+          {/* Work Experience Bullet Editors */}
+          {(editPayload.experiences || []).map((exp, ei) => (
+            <div key={ei} className="space-y-2 rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
+              <div className="flex items-center justify-between text-xs">
+                <strong>
+                  {exp.title} — {exp.company}
+                </strong>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setEditPayload((prev) => {
+                      const exps = [...(prev.experiences || [])];
+                      exps[ei] = {
+                        ...exps[ei],
+                        bullets: [
+                          ...exps[ei].bullets,
+                          { source_node_id: exp.source_node_id, original_text: "", text: "", added_keywords: [] },
+                        ],
+                      };
+                      return { ...prev, experiences: exps };
+                    })
+                  }
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-600 hover:underline"
+                >
+                  <Plus className="h-3 w-3" /> Add Bullet
+                </button>
+              </div>
+              {exp.bullets.map((b, bi) => {
+                const key = `experience-${ei}-${bi}`;
+                return (
+                  <div key={bi} className="space-y-1.5">
+                    <div className="flex items-start gap-2">
+                      <textarea
+                        rows={2}
+                        value={b.text}
+                        onChange={(e) => applyBulletText("experience", ei, bi, e.target.value)}
+                        className="flex-1 rounded-lg border border-slate-300 bg-transparent p-2 text-xs dark:border-slate-700"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => requestBulletRewrite("experience", ei, bi)}
+                        disabled={rewritingKey === key}
+                        title="AI Rewrite Bullet (3 grounded options)"
+                        className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-900 dark:bg-indigo-950/60 dark:text-indigo-300"
+                      >
+                        {rewritingKey === key ? (
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        ) : (
+                          <Sparkles className="h-3 w-3" />
+                        )}
+                        Rewrite
+                      </button>
+                    </div>
+                    {rewriteVariants[key] && (
+                      <div className="space-y-1 rounded-lg bg-indigo-50/60 p-2 text-[11px] dark:bg-indigo-950/30">
+                        <div className="font-semibold text-indigo-700 dark:text-indigo-300">
+                          Pick a grounded variant:
+                        </div>
+                        {rewriteVariants[key].map((v, vi) => (
+                          <button
+                            key={vi}
+                            type="button"
+                            onClick={() => {
+                              applyBulletText("experience", ei, bi, v);
+                              setRewriteVariants((prev) => {
+                                const next = { ...prev };
+                                delete next[key];
+                                return next;
+                              });
+                            }}
+                            className="block w-full rounded-md bg-white px-2.5 py-1.5 text-left hover:bg-indigo-100 dark:bg-slate-900 dark:hover:bg-indigo-900/50"
+                          >
+                            {v}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          ))}
+
+          {/* Project Bullet Editors */}
+          {(editPayload.projects || []).map((proj, pi) => (
+            <div key={pi} className="space-y-2 rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
+              <div className="flex items-center justify-between text-xs">
+                <strong>{proj.name}</strong>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setEditPayload((prev) => {
+                      const projs = [...(prev.projects || [])];
+                      projs[pi] = {
+                        ...projs[pi],
+                        bullets: [
+                          ...projs[pi].bullets,
+                          { source_node_id: proj.source_node_id, original_text: "", text: "", added_keywords: [] },
+                        ],
+                      };
+                      return { ...prev, projects: projs };
+                    })
+                  }
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-600 hover:underline"
+                >
+                  <Plus className="h-3 w-3" /> Add Bullet
+                </button>
+              </div>
+              {proj.bullets.map((b, bi) => {
+                const key = `project-${pi}-${bi}`;
+                return (
+                  <div key={bi} className="space-y-1.5">
+                    <div className="flex items-start gap-2">
+                      <textarea
+                        rows={2}
+                        value={b.text}
+                        onChange={(e) => applyBulletText("project", pi, bi, e.target.value)}
+                        className="flex-1 rounded-lg border border-slate-300 bg-transparent p-2 text-xs dark:border-slate-700"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => requestBulletRewrite("project", pi, bi)}
+                        disabled={rewritingKey === key}
+                        className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-900 dark:bg-indigo-950/60 dark:text-indigo-300"
+                      >
+                        {rewritingKey === key ? (
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        ) : (
+                          <Sparkles className="h-3 w-3" />
+                        )}
+                        Rewrite
+                      </button>
+                    </div>
+                    {rewriteVariants[key] && (
+                      <div className="space-y-1 rounded-lg bg-indigo-50/60 p-2 text-[11px] dark:bg-indigo-950/30">
+                        <div className="font-semibold text-indigo-700 dark:text-indigo-300">
+                          Pick a grounded variant:
+                        </div>
+                        {rewriteVariants[key].map((v, vi) => (
+                          <button
+                            key={vi}
+                            type="button"
+                            onClick={() => {
+                              applyBulletText("project", pi, bi, v);
+                              setRewriteVariants((prev) => {
+                                const next = { ...prev };
+                                delete next[key];
+                                return next;
+                              });
+                            }}
+                            className="block w-full rounded-md bg-white px-2.5 py-1.5 text-left hover:bg-indigo-100 dark:bg-slate-900 dark:hover:bg-indigo-900/50"
+                          >
+                            {v}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          ))}
         </div>
       ) : viewMode === "diff" ? (
         <div className="max-h-[680px] space-y-2.5 overflow-y-auto rounded-2xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-950/60">

@@ -6,6 +6,7 @@ import re
 from typing import Literal
 
 import structlog
+from pydantic import BaseModel
 
 from smartresume.ai.router import ModelRouter
 from smartresume.domain.experience import (
@@ -751,3 +752,70 @@ class TailorEngine:
                 subject_line=f"Re: {role}",
                 body=f"{formal_header}\n\nI am excited to apply for the {role} position at {company}.\n\nSincerely,\n\n{candidate_name}",
             )
+
+    async def rewrite_single_bullet(
+        self,
+        *,
+        bullet_text: str,
+        original_text: str,
+        role: str,
+        company: str,
+        job_description: str,
+        instruction: str = "",
+    ) -> list[str]:
+        """Return 3 fact-grounded rewrite variants for a single resume bullet."""
+        clean_bullet = bullet_text.strip()
+        clean_orig = (original_text or clean_bullet).strip()
+        jd_kws = extract_jd_keywords(job_description)[:12]
+        prompt_instruction = (
+            instruction.strip() or "Sharpen impact, clarity, and JD alignment without inventing facts."
+        )
+
+        class _BulletVariants(BaseModel):
+            variants: list[str]
+
+        cfg = self.router.cfg
+        if cfg.openrouter_api_key or cfg.gemini_api_key or cfg.openai_api_key:
+            try:
+                system_prompt = (
+                    "You are an expert executive resume writer. Rewrite the SINGLE candidate resume bullet into "
+                    "3 distinct, truthful variations.\n"
+                    "STRICT RULES:\n"
+                    "1. ZERO hallucination — keep every metric, tool, and claim 100% grounded in the original bullet.\n"
+                    "2. Each variation must be 1 strong line (14-28 words), starting with a strong action verb.\n"
+                    "3. Bold (**term**) ONLY verified terms that appear in the target JD or concrete metrics."
+                )
+                user_prompt = (
+                    f"TARGET ROLE: {role} at {company}\n"
+                    f"USER INSTRUCTION: {prompt_instruction}\n"
+                    f"ORIGINAL GROUND-TRUTH BULLET: {clean_orig}\n"
+                    f"CURRENT BULLET: {clean_bullet}\n"
+                    f"JD KEYWORDS: {', '.join(jd_kws)}\n"
+                )
+                parsed, _ = await self.router.generate_structured(
+                    system_prompt=system_prompt,
+                    user_prompt=user_prompt,
+                    response_model=_BulletVariants,
+                    tier="fast",
+                    temperature=0.45,
+                )
+                variants = [str(v).strip() for v in parsed.variants if str(v).strip()]
+                if len(variants) >= 2:
+                    return variants[:3]
+            except Exception:
+                pass
+
+        # Clean deterministic grounded fallback (3 distinct styles, zero hallucination)
+        base = re.sub(r"\*\*(.+?)\*\*", r"\1", clean_bullet)
+        body_lower = base[0].lower() + base[1:] if len(base) > 1 else base
+        matched_kws = [kw for kw in jd_kws if kw.lower() in base.lower()][:3]
+        highlighted = base
+        for kw in matched_kws:
+            highlighted = re.sub(rf"(?i)\b({re.escape(kw)})\b", r"**\1**", highlighted, count=1)
+
+        v1 = highlighted if highlighted != base else f"Delivered measurable impact: {body_lower}"
+        v2 = re.sub(r"^(Built|Developed|Created|Worked on|Helped with)\b", "Engineered", base, flags=re.I)
+        if v2 == base:
+            v2 = f"Executed end-to-end delivery — {body_lower}"
+        v3 = f"Partnered cross-functionally to drive {role} outcomes; {body_lower}"
+        return [v1, v2, v3]

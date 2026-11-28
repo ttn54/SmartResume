@@ -251,8 +251,26 @@ def render_resume_html(
     contact: dict[str, str],
     resume: TailoredResumePayload,
     template_name: str = "latex_swe",
+    style_options: dict[str, object] | None = None,
 ) -> str:
-    style = _TEMPLATE_STYLES.get(template_name, _TEMPLATE_STYLES["latex_swe"])
+    style = dict(_TEMPLATE_STYLES.get(template_name, _TEMPLATE_STYLES["latex_swe"]))
+    opts = style_options or {}
+    accent = str(opts.get("accent_color") or "").strip()
+    if accent and re.fullmatch(r"#[0-9a-fA-F]{6}", accent):
+        style["accent"] = accent
+        if template_name == "modern":
+            style["border"] = f"2px solid {accent}"
+            style["header_border"] = f"border-left: 5px solid {accent};"
+        elif template_name == "classic":
+            style["top_bar"] = f"4px solid {accent}"
+            style["header_border"] = f"border-bottom: 2px solid {accent};"
+        else:
+            style["border"] = f"1.5px solid {accent}"
+
+    effective_resume = resume
+    if opts.get("show_summary") is False:
+        effective_resume = resume.model_copy(update={"tailored_summary": ""})
+
     parts = [
         contact.get("email", ""),
         contact.get("phone", ""),
@@ -263,7 +281,7 @@ def render_resume_html(
     ]
     contact_line = " | ".join(p for p in parts if p)
     tpl = _jinja.from_string(_RESUME_HTML_TEMPLATE)
-    return tpl.render(contact=contact, contact_line=contact_line, resume=resume, style=style)
+    return tpl.render(contact=contact, contact_line=contact_line, resume=effective_resume, style=style)
 
 
 def _strip_md(text: str) -> str:
@@ -649,8 +667,12 @@ def render_resume_pdf(
     contact: dict[str, str],
     resume: TailoredResumePayload,
     template_name: str = "latex_swe",
+    style_options: dict[str, object] | None = None,
 ) -> bytes:
     """Adaptive 1-page ATS-selectable PDF renderer (targets 88–96% vertical fill on 1 US Letter page)."""
+    opts = style_options or {}
+    if opts.get("show_summary") is False:
+        resume = resume.model_copy(update={"tailored_summary": ""})
     # Start at standard Jake's-Resume density (index 2), then expand if too short or tighten if > 1 page.
     best_bytes: bytes = b""
     standard_idx = 2
