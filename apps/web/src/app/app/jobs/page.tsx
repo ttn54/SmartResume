@@ -616,6 +616,17 @@ export default function JobsPage() {
                           return updated;
                         });
                       }}
+                      onDeleted={(kitId) => {
+                        setKitsByJobId((prev) => {
+                          const updated = { ...prev };
+                          for (const key of Object.keys(updated)) {
+                            if (updated[key].id === kitId) {
+                              delete updated[key];
+                            }
+                          }
+                          return updated;
+                        });
+                      }}
                     />
                     <div className="flex justify-end">
                       <Link

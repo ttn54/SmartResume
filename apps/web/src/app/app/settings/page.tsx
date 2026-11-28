@@ -1,0 +1,366 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import { CheckCircle2, KeyRound, Loader2, LogOut, ShieldCheck, User } from "lucide-react";
+import { apiFetch, setStoredToken } from "@/lib/api";
+
+interface MeResponse {
+  id: string;
+  email: string;
+  full_name: string;
+  inbox_alias: string;
+  created_at: string;
+}
+
+interface ProfileResponse {
+  full_name: string;
+  phone: string;
+  location: string;
+  github_url: string;
+  linkedin_url: string;
+  portfolio_url: string;
+  headline: string;
+  plan_code: string;
+  credit_balance: number;
+}
+
+export default function AccountSettingsPage() {
+  const router = useRouter();
+
+  const [me, setMe] = useState<MeResponse | null>(null);
+  const [planCode, setPlanCode] = useState("free");
+
+  // Profile & Name form
+  const [fullName, setFullName] = useState("");
+  const [headline, setHeadline] = useState("");
+  const [phone, setPhone] = useState("");
+  const [location, setLocation] = useState("");
+  const [linkedinUrl, setLinkedinUrl] = useState("");
+  const [githubUrl, setGithubUrl] = useState("");
+  const [portfolioUrl, setPortfolioUrl] = useState("");
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [profileMsg, setProfileMsg] = useState("");
+  const [profileErr, setProfileErr] = useState("");
+
+  // Password form
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [savingPw, setSavingPw] = useState(false);
+  const [pwMsg, setPwMsg] = useState("");
+  const [pwErr, setPwErr] = useState("");
+
+  const [loggingOutAll, setLoggingOutAll] = useState(false);
+
+  useEffect(() => {
+    Promise.all([
+      apiFetch<MeResponse>("/api/v1/auth/me"),
+      apiFetch<ProfileResponse>("/api/v1/profile"),
+    ])
+      .then(([u, p]) => {
+        setMe(u);
+        setPlanCode(p.plan_code || "free");
+        setFullName(p.full_name || u.full_name || "");
+        setHeadline(p.headline || "");
+        setPhone(p.phone || "");
+        setLocation(p.location || "");
+        setLinkedinUrl(p.linkedin_url || "");
+        setGithubUrl(p.github_url || "");
+        setPortfolioUrl(p.portfolio_url || "");
+      })
+      .catch(() => undefined);
+  }, []);
+
+  const saveProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingProfile(true);
+    setProfileMsg("");
+    setProfileErr("");
+    try {
+      const updated = await apiFetch<ProfileResponse>("/api/v1/profile", {
+        method: "PATCH",
+        body: JSON.stringify({
+          full_name: fullName.trim(),
+          headline: headline.trim(),
+          phone: phone.trim(),
+          location: location.trim(),
+          linkedin_url: linkedinUrl.trim(),
+          github_url: githubUrl.trim(),
+          portfolio_url: portfolioUrl.trim(),
+        }),
+      });
+      setFullName(updated.full_name);
+      setMe((prev) => (prev ? { ...prev, full_name: updated.full_name } : prev));
+      setProfileMsg("Profile & resume contact info updated.");
+    } catch (err) {
+      setProfileErr(err instanceof Error ? err.message : "Failed to save profile");
+    } finally {
+      setSavingProfile(false);
+    }
+  };
+
+  const changePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPwMsg("");
+    setPwErr("");
+    if (newPassword.length < 8) {
+      setPwErr("New password must be at least 8 characters.");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPwErr("New password and confirmation do not match.");
+      return;
+    }
+    setSavingPw(true);
+    try {
+      const res = await apiFetch<{ access_token: string }>("/api/v1/auth/change-password", {
+        method: "POST",
+        body: JSON.stringify({
+          current_password: currentPassword,
+          new_password: newPassword,
+        }),
+      });
+      if (res.access_token) {
+        setStoredToken(res.access_token);
+      }
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      setPwMsg("Password updated! All other devices were signed out for security.");
+    } catch (err) {
+      setPwErr(err instanceof Error ? err.message : "Failed to change password");
+    } finally {
+      setSavingPw(false);
+    }
+  };
+
+  const signOutAllDevices = async () => {
+    setLoggingOutAll(true);
+    try {
+      await apiFetch("/api/v1/auth/logout-all", { method: "POST" });
+      setStoredToken(null);
+      router.push("/login");
+    } finally {
+      setLoggingOutAll(false);
+    }
+  };
+
+  return (
+    <div className="mx-auto max-w-4xl space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold">Account Settings</h1>
+        <p className="text-sm text-slate-500">
+          Update your display name, resume contact details, password, and active sessions.
+        </p>
+      </div>
+
+      {/* Section 1: Name & Resume Contact Details */}
+      <form
+        onSubmit={saveProfile}
+        className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900"
+      >
+        <div className="flex items-center gap-2">
+          <User className="h-4 w-4 text-indigo-600" />
+          <h2 className="font-bold">Name &amp; Resume Contact Info</h2>
+        </div>
+        <p className="text-xs text-slate-500">
+          Used on your account and automatically placed in the header of every tailored resume &amp; cover letter.
+        </p>
+
+        {profileMsg && (
+          <div className="flex items-center gap-1.5 rounded-xl bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300">
+            <CheckCircle2 className="h-4 w-4" /> {profileMsg}
+          </div>
+        )}
+        {profileErr && (
+          <div className="rounded-xl bg-rose-50 px-4 py-2.5 text-xs font-medium text-rose-700 dark:bg-rose-950/50 dark:text-rose-300">
+            {profileErr}
+          </div>
+        )}
+
+        <div className="grid gap-4 md:grid-cols-2">
+          <div>
+            <label className="text-xs font-semibold uppercase text-slate-500">Full Name</label>
+            <input
+              value={fullName}
+              onChange={(e) => setFullName(e.target.value)}
+              placeholder="e.g. Zen Nguyen"
+              required
+              className="mt-1 w-full rounded-xl border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700"
+            />
+          </div>
+          <div>
+            <label className="text-xs font-semibold uppercase text-slate-500">Headline (Optional)</label>
+            <input
+              value={headline}
+              onChange={(e) => setHeadline(e.target.value)}
+              placeholder="e.g. CS Student · Backend & AI Systems"
+              className="mt-1 w-full rounded-xl border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700"
+            />
+          </div>
+          <div>
+            <label className="text-xs font-semibold uppercase text-slate-500">Phone</label>
+            <input
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              placeholder="(672) 555-0123"
+              className="mt-1 w-full rounded-xl border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700"
+            />
+          </div>
+          <div>
+            <label className="text-xs font-semibold uppercase text-slate-500">Location</label>
+            <input
+              value={location}
+              onChange={(e) => setLocation(e.target.value)}
+              placeholder="e.g. Burnaby, BC"
+              className="mt-1 w-full rounded-xl border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700"
+            />
+          </div>
+          <div>
+            <label className="text-xs font-semibold uppercase text-slate-500">GitHub URL</label>
+            <input
+              value={githubUrl}
+              onChange={(e) => setGithubUrl(e.target.value)}
+              placeholder="github.com/username"
+              className="mt-1 w-full rounded-xl border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700"
+            />
+          </div>
+          <div>
+            <label className="text-xs font-semibold uppercase text-slate-500">LinkedIn URL</label>
+            <input
+              value={linkedinUrl}
+              onChange={(e) => setLinkedinUrl(e.target.value)}
+              placeholder="linkedin.com/in/username"
+              className="mt-1 w-full rounded-xl border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700"
+            />
+          </div>
+        </div>
+
+        <div>
+          <label className="text-xs font-semibold uppercase text-slate-500">Portfolio / Website URL</label>
+          <input
+            value={portfolioUrl}
+            onChange={(e) => setPortfolioUrl(e.target.value)}
+            placeholder="yourdomain.me"
+            className="mt-1 w-full rounded-xl border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700"
+          />
+        </div>
+
+        <button
+          type="submit"
+          disabled={savingProfile}
+          className="btn-brand inline-flex items-center gap-1.5 rounded-full px-6 py-2 text-sm font-semibold text-white"
+        >
+          {savingProfile && <Loader2 className="h-4 w-4 animate-spin" />}
+          {savingProfile ? "Saving..." : "Save Profile"}
+        </button>
+      </form>
+
+      {/* Section 2: Change Password */}
+      <form
+        onSubmit={changePassword}
+        className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900"
+      >
+        <div className="flex items-center gap-2">
+          <KeyRound className="h-4 w-4 text-indigo-600" />
+          <h2 className="font-bold">Change Password</h2>
+        </div>
+
+        {pwMsg && (
+          <div className="flex items-center gap-1.5 rounded-xl bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300">
+            <CheckCircle2 className="h-4 w-4" /> {pwMsg}
+          </div>
+        )}
+        {pwErr && (
+          <div className="rounded-xl bg-rose-50 px-4 py-2.5 text-xs font-medium text-rose-700 dark:bg-rose-950/50 dark:text-rose-300">
+            {pwErr}
+          </div>
+        )}
+
+        <div className="grid gap-4 md:grid-cols-3">
+          <div>
+            <label className="text-xs font-semibold uppercase text-slate-500">Current Password</label>
+            <input
+              type="password"
+              value={currentPassword}
+              onChange={(e) => setCurrentPassword(e.target.value)}
+              required
+              className="mt-1 w-full rounded-xl border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700"
+            />
+          </div>
+          <div>
+            <label className="text-xs font-semibold uppercase text-slate-500">New Password</label>
+            <input
+              type="password"
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              minLength={8}
+              required
+              placeholder="Min 8 characters"
+              className="mt-1 w-full rounded-xl border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700"
+            />
+          </div>
+          <div>
+            <label className="text-xs font-semibold uppercase text-slate-500">Confirm New Password</label>
+            <input
+              type="password"
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              minLength={8}
+              required
+              className="mt-1 w-full rounded-xl border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700"
+            />
+          </div>
+        </div>
+
+        <button
+          type="submit"
+          disabled={savingPw}
+          className="inline-flex items-center gap-1.5 rounded-full bg-slate-900 px-6 py-2 text-sm font-semibold text-white hover:bg-slate-800 dark:bg-indigo-600 dark:hover:bg-indigo-500"
+        >
+          {savingPw && <Loader2 className="h-4 w-4 animate-spin" />}
+          {savingPw ? "Updating..." : "Update Password"}
+        </button>
+      </form>
+
+      {/* Section 3: Account Identity & Sessions */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex items-center gap-2">
+          <ShieldCheck className="h-4 w-4 text-indigo-600" />
+          <h2 className="font-bold">Account &amp; Sessions</h2>
+        </div>
+
+        <div className="mt-4 grid gap-3 text-sm sm:grid-cols-3">
+          <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-950/60">
+            <div className="text-[11px] font-semibold uppercase text-slate-500">Email</div>
+            <div className="mt-0.5 truncate font-medium">{me?.email || "—"}</div>
+          </div>
+          <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-950/60">
+            <div className="text-[11px] font-semibold uppercase text-slate-500">Smart Inbox Alias</div>
+            <div className="mt-0.5 truncate font-mono-code text-xs">{me?.inbox_alias || "—"}</div>
+          </div>
+          <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-950/60">
+            <div className="text-[11px] font-semibold uppercase text-slate-500">Current Plan</div>
+            <div className="mt-0.5 font-semibold uppercase text-indigo-600 dark:text-indigo-400">{planCode}</div>
+          </div>
+        </div>
+
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4 dark:border-slate-800">
+          <div className="text-xs text-slate-500">
+            Revoke all refresh tokens across every browser and device immediately.
+          </div>
+          <button
+            type="button"
+            onClick={signOutAllDevices}
+            disabled={loggingOutAll}
+            className="inline-flex items-center gap-1.5 rounded-full border border-rose-300 px-4 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:border-rose-900 dark:text-rose-400 dark:hover:bg-rose-950/40"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            {loggingOutAll ? "Signing out..." : "Sign Out All Devices"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

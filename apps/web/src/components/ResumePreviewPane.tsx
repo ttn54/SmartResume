@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Download, Eye, GitCompare, Globe, Loader2 } from "lucide-react";
+import { Check, Copy, Download, Eye, GitCompare, Globe, Loader2, Pencil, Save, Sparkles, Trash2, Wand2 } from "lucide-react";
 import { apiFetch, apiFetchBlob } from "@/lib/api";
 
 export type TemplateId = "latex_swe" | "harvard" | "modern" | "classic";
@@ -50,6 +50,8 @@ export interface KitSummary {
   template_name: TemplateId;
   role: string;
   company: string;
+  job_description?: string;
+  cover_letter_text?: string | null;
   model_used?: string;
   ai_powered?: boolean;
   payload: {
@@ -71,22 +73,48 @@ export interface KitSummary {
 interface ResumePreviewPaneProps {
   kit: KitSummary;
   onTemplateChanged?: (kitId: string, nextTemplate: TemplateId) => void;
+  onDeleted?: (kitId: string) => void;
   compact?: boolean;
 }
 
-export function ResumePreviewPane({ kit, onTemplateChanged, compact = false }: ResumePreviewPaneProps) {
+export function ResumePreviewPane({ kit, onTemplateChanged, onDeleted, compact = false }: ResumePreviewPaneProps) {
   const [activeTemplate, setActiveTemplate] = useState<TemplateId>(kit.template_name || "latex_swe");
-  const [viewMode, setViewMode] = useState<"preview" | "diff">("preview");
+  const [viewMode, setViewMode] = useState<"preview" | "diff" | "cover_letter">("preview");
   const [htmlDoc, setHtmlDoc] = useState<string>("");
   const [loadingPreview, setLoadingPreview] = useState(true);
   const [switchingTpl, setSwitchingTpl] = useState(false);
   const [hostedSlug, setHostedSlug] = useState<string | null>(null);
   const [downloading, setDownloading] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  // Inline Cover Letter state
+  const [clTone, setClTone] = useState<"confident" | "professional" | "friendly">("confident");
+  const [coverLetter, setCoverLetter] = useState<string>(kit.cover_letter_text || "");
+  const [clHtml, setClHtml] = useState<string>("");
+  const [clEditing, setClEditing] = useState(false);
+  const [writingCl, setWritingCl] = useState(false);
+  const [savingCl, setSavingCl] = useState(false);
+  const [copiedCl, setCopiedCl] = useState(false);
+  const [clError, setClError] = useState("");
+
+  const loadCoverLetterHtml = (kitId: string) => {
+    apiFetchBlob(`/api/v1/kits/${kitId}/cover-letter/download?format=html`)
+      .then((b) => b.text())
+      .then((h) => setClHtml(h))
+      .catch(() => setClHtml(""));
+  };
 
   useEffect(() => {
     setActiveTemplate(kit.template_name || "latex_swe");
     setHostedSlug(null);
-  }, [kit.id, kit.template_name]);
+    setCoverLetter(kit.cover_letter_text || "");
+    setClEditing(false);
+    if (kit.cover_letter_text) {
+      loadCoverLetterHtml(kit.id);
+    } else {
+      setClHtml("");
+    }
+  }, [kit.id, kit.template_name, kit.cover_letter_text]);
 
   useEffect(() => {
     let cancelled = false;
@@ -150,6 +178,75 @@ export function ResumePreviewPane({ kit, onTemplateChanged, compact = false }: R
     setHostedSlug(res.slug);
   };
 
+  const handleDeleteKit = async () => {
+    if (!window.confirm(`Delete tailored resume for ${kit.role} at ${kit.company}?`)) return;
+    setDeleting(true);
+    try {
+      await apiFetch(`/api/v1/kits/${kit.id}`, { method: "DELETE" });
+      onDeleted?.(kit.id);
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const generateCoverLetter = async () => {
+    setWritingCl(true);
+    setClError("");
+    try {
+      const res = await apiFetch<{ body: string }>(`/api/v1/kits/${kit.id}/cover-letter`, {
+        method: "POST",
+        body: JSON.stringify({
+          job_description: kit.job_description || undefined,
+          tone: clTone,
+        }),
+      });
+      setCoverLetter(res.body);
+      setClEditing(false);
+      loadCoverLetterHtml(kit.id);
+    } catch (err) {
+      setClError(err instanceof Error ? err.message : "Failed to generate cover letter");
+    } finally {
+      setWritingCl(false);
+    }
+  };
+
+  const saveCoverLetterEdits = async () => {
+    if (!coverLetter.trim()) return;
+    setSavingCl(true);
+    setClError("");
+    try {
+      await apiFetch(`/api/v1/kits/${kit.id}/cover-letter`, {
+        method: "PATCH",
+        body: JSON.stringify({ body: coverLetter }),
+      });
+      setClEditing(false);
+      loadCoverLetterHtml(kit.id);
+    } catch (err) {
+      setClError(err instanceof Error ? err.message : "Failed to save cover letter");
+    } finally {
+      setSavingCl(false);
+    }
+  };
+
+  const copyCoverLetter = async () => {
+    if (!coverLetter) return;
+    await navigator.clipboard.writeText(coverLetter);
+    setCopiedCl(true);
+    setTimeout(() => setCopiedCl(false), 1800);
+  };
+
+  const downloadCoverLetter = async (fmt: "pdf" | "docx" | "txt") => {
+    if (!coverLetter) return;
+    const blob = await apiFetchBlob(`/api/v1/kits/${kit.id}/cover-letter/download?format=${fmt}`);
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    const slugName = `${kit.company}_${kit.role}`.toLowerCase().replace(/[^a-z0-9]+/g, "_").slice(0, 40);
+    a.download = `cover_letter_${slugName}.${fmt}`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <div className="space-y-3">
       {/* Header + ATS + Actions */}
@@ -208,6 +305,17 @@ export function ResumePreviewPane({ kit, onTemplateChanged, compact = false }: R
               <Globe className="h-3.5 w-3.5" /> Share Link
             </button>
           )}
+          {onDeleted && (
+            <button
+              type="button"
+              onClick={handleDeleteKit}
+              disabled={deleting}
+              title="Delete this resume"
+              className="inline-flex items-center gap-1 rounded-full border border-rose-200 px-2.5 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:border-rose-900 dark:text-rose-400 dark:hover:bg-rose-950/40"
+            >
+              {deleting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
+            </button>
+          )}
         </div>
       </div>
 
@@ -254,12 +362,23 @@ export function ResumePreviewPane({ kit, onTemplateChanged, compact = false }: R
                 : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
             }`}
           >
-            <GitCompare className="h-3 w-3" /> Grounded Diff ({kit.diff?.length ?? 0})
+            <GitCompare className="h-3 w-3" /> Diff ({kit.diff?.length ?? 0})
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode("cover_letter")}
+            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold ${
+              viewMode === "cover_letter"
+                ? "bg-indigo-600 text-white"
+                : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+            }`}
+          >
+            <Wand2 className="h-3 w-3" /> Cover Letter {coverLetter ? "✓" : ""}
           </button>
         </div>
       </div>
 
-      {/* Body: Live White-Paper 1-Page Resume iframe OR Grounded Diff */}
+      {/* Body: Live 1-Page Preview / Grounded Diff / Inline Cover Letter */}
       {viewMode === "preview" ? (
         <div className="relative overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-700">
           {loadingPreview && (
@@ -273,7 +392,7 @@ export function ResumePreviewPane({ kit, onTemplateChanged, compact = false }: R
             className={`w-full bg-white ${compact ? "h-[640px]" : "h-[780px]"}`}
           />
         </div>
-      ) : (
+      ) : viewMode === "diff" ? (
         <div className="max-h-[680px] space-y-2.5 overflow-y-auto rounded-2xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-950/60">
           {(kit.diff ?? []).length === 0 ? (
             <div className="text-xs text-slate-500">No bullet diffs recorded for this kit.</div>
@@ -299,6 +418,111 @@ export function ResumePreviewPane({ kit, onTemplateChanged, compact = false }: R
                 </p>
               </div>
             ))
+          )}
+        </div>
+      ) : (
+        <div className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-950/60">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="text-xs text-slate-500">
+              Grounded automatically on this job&apos;s <strong>full JD</strong> and your <strong>tailored resume</strong>.
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={clTone}
+                onChange={(e) => setClTone(e.target.value as "confident" | "professional" | "friendly")}
+                className="rounded-full border border-slate-300 bg-white px-3 py-1 text-xs font-medium dark:border-slate-700 dark:bg-slate-900"
+              >
+                <option value="confident">Confident</option>
+                <option value="professional">Professional</option>
+                <option value="friendly">Friendly</option>
+              </select>
+              <button
+                type="button"
+                onClick={generateCoverLetter}
+                disabled={writingCl}
+                className="btn-brand inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold text-white"
+              >
+                {writingCl ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+                {writingCl ? "Writing..." : coverLetter ? "Regenerate" : "Write Cover Letter"}
+              </button>
+              {coverLetter && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => downloadCoverLetter("pdf")}
+                    className="inline-flex items-center gap-1 rounded-full bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500"
+                  >
+                    <Download className="h-3.5 w-3.5" /> PDF
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => downloadCoverLetter("docx")}
+                    className="inline-flex items-center gap-1 rounded-full border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900"
+                  >
+                    <Download className="h-3.5 w-3.5" /> DOCX
+                  </button>
+                  <button
+                    type="button"
+                    onClick={copyCoverLetter}
+                    className="inline-flex items-center gap-1 rounded-full border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900"
+                  >
+                    {copiedCl ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+                    {copiedCl ? "Copied" : "Copy"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setClEditing((v) => !v)}
+                    className="inline-flex items-center gap-1 rounded-full border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900"
+                  >
+                    {clEditing ? <Eye className="h-3.5 w-3.5" /> : <Pencil className="h-3.5 w-3.5" />}
+                    {clEditing ? "Preview" : "Edit"}
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+
+          {clError && (
+            <div className="rounded-xl bg-rose-50 px-3.5 py-2 text-xs font-medium text-rose-700 dark:bg-rose-950/50 dark:text-rose-300">
+              {clError}
+            </div>
+          )}
+
+          {coverLetter ? (
+            clEditing || !clHtml ? (
+              <div className="space-y-2">
+                <textarea
+                  rows={16}
+                  value={coverLetter}
+                  onChange={(e) => setCoverLetter(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 bg-white p-4 font-serif text-sm leading-relaxed text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                />
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={saveCoverLetterEdits}
+                    disabled={savingCl}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-emerald-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500"
+                  >
+                    {savingCl ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+                    {savingCl ? "Saving..." : "Save & Update PDF"}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs dark:border-slate-700">
+                <iframe
+                  title={`Cover Letter — ${kit.role} at ${kit.company}`}
+                  srcDoc={clHtml}
+                  className={`w-full bg-white ${compact ? "h-[620px]" : "h-[760px]"}`}
+                />
+              </div>
+            )
+          ) : (
+            <div className="rounded-xl border border-dashed border-slate-300 py-14 text-center text-xs text-slate-500 dark:border-slate-700">
+              Click <strong>Write Cover Letter</strong> to generate a formal 1-page cover letter (Date · Hiring Manager
+              · Re: Role · 4 paragraphs · Sincerely) ready for PDF/DOCX export.
+            </div>
           )}
         </div>
       )}

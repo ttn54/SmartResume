@@ -14,6 +14,7 @@ import {
   LayoutDashboard,
   LogOut,
   MessageSquareCode,
+  Settings,
   SlidersHorizontal,
   Sparkles,
   Wand2,
@@ -33,6 +34,7 @@ const NAV_ITEMS = [
   { href: "/app/interview", label: "Interview Coach", icon: MessageSquareCode },
   { href: "/app/preferences", label: "Preferences", icon: SlidersHorizontal },
   { href: "/app/billing", label: "Billing & Credits", icon: CreditCard },
+  { href: "/app/settings", label: "Account Settings", icon: Settings },
 ];
 
 export default function AppWorkspaceLayout({ children }: { children: React.ReactNode }) {

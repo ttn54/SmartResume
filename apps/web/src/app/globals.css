@@ -3,6 +3,8 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
+  --font-outfit: "Outfit";
+  --font-jetbrains: "JetBrains Mono";
   --bg-canvas: #f6f6fa;
   --bg-surface: #ffffff;
   --text-primary: #0f172a;

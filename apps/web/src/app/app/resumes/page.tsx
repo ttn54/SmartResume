@@ -12,6 +12,7 @@ import {
   Loader2,
   Plus,
   Sparkles,
+  Trash2,
   Upload,
 } from "lucide-react";
 import {
@@ -140,6 +141,30 @@ export default function ResumesStudioPage() {
       setStatusMsg(err instanceof Error ? err.message : "Tailoring failed");
     } finally {
       setBusy(false);
+    }
+  };
+
+  const removeKitFromState = (kitId: string) => {
+    setKits((prev) => {
+      const remaining = prev.filter((k) => k.id !== kitId);
+      if (selectedKitId === kitId) {
+        setSelectedKitId(remaining[0]?.id || null);
+      }
+      return remaining;
+    });
+    setStatusMsg("Deleted tailored resume.");
+    setIsError(false);
+  };
+
+  const deleteKitQuick = async (e: React.MouseEvent, kit: KitSummary) => {
+    e.stopPropagation();
+    if (!window.confirm(`Delete tailored resume for ${kit.role} at ${kit.company}?`)) return;
+    try {
+      await apiFetch(`/api/v1/kits/${kit.id}`, { method: "DELETE" });
+      removeKitFromState(kit.id);
+    } catch (err) {
+      setIsError(true);
+      setStatusMsg(err instanceof Error ? err.message : "Failed to delete resume");
     }
   };
 
@@ -418,25 +443,41 @@ export default function ResumesStudioPage() {
               {kits.map((k) => {
                 const active = selectedKit?.id === k.id;
                 return (
-                  <button
+                  <div
                     key={k.id}
-                    type="button"
                     onClick={() => setSelectedKitId(k.id)}
-                    className={`w-full rounded-2xl border p-3.5 text-left transition ${
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") setSelectedKitId(k.id);
+                    }}
+                    className={`group w-full cursor-pointer rounded-2xl border p-3.5 text-left transition ${
                       active
                         ? "border-indigo-600 bg-indigo-50/50 shadow-xs dark:border-indigo-500 dark:bg-indigo-950/30"
                         : "border-slate-200 bg-white hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900"
                     }`}
                   >
-                    <div className="truncate text-sm font-bold">{k.role}</div>
-                    <div className="text-xs text-slate-500">{k.company}</div>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="truncate text-sm font-bold">{k.role}</div>
+                        <div className="truncate text-xs text-slate-500">{k.company}</div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={(e) => deleteKitQuick(e, k)}
+                        title="Delete resume"
+                        className="shrink-0 rounded-lg p-1 text-slate-400 opacity-70 transition hover:bg-rose-50 hover:text-rose-600 group-hover:opacity-100 dark:hover:bg-rose-950/50 dark:hover:text-rose-400"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                     <div className="mt-2 flex flex-wrap items-center justify-between gap-1 text-[11px]">
                       <span className="rounded-full bg-emerald-100 px-2 py-0.5 font-semibold text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
                         ATS {k.payload?.ats_score_before ?? 0} → {k.payload?.ats_score_after ?? 0}
                       </span>
                       <span className="text-slate-400">{k.template_name}</span>
                     </div>
-                  </button>
+                  </div>
                 );
               })}
             </div>
@@ -450,6 +491,7 @@ export default function ResumesStudioPage() {
                 onTemplateChanged={(kitId, nextTpl) =>
                   setKits((prev) => prev.map((k) => (k.id === kitId ? { ...k, template_name: nextTpl } : k)))
                 }
+                onDeleted={removeKitFromState}
               />
             )}
           </div>
