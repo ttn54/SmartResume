@@ -216,7 +216,7 @@ export default function FreeToolsPage() {
                   {atsFile ? `Uploaded: ${atsFile.name} (click to replace)` : "Upload Resume PDF / DOCX / TXT (optional — or paste text below)"}
                   <input
                     type="file"
-                    accept=".pdf,.docx,.txt,.md"
+                    accept=".pdf,.docx,.txt,.md,.jpg,.jpeg,.png,.webp"
                     className="hidden"
                     onChange={(e) => setAtsFile(e.target.files?.[0] || null)}
                   />

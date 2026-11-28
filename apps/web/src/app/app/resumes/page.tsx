@@ -3,9 +3,11 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import {
+  ArrowLeft,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Eye,
   FileCheck2,
   FileText,
   Github,
@@ -16,6 +18,7 @@ import {
   Sparkles,
   Trash2,
   Upload,
+  X,
 } from "lucide-react";
 import {
   ExperienceGraphEditor,
@@ -44,6 +47,7 @@ export default function ResumesStudioPage() {
   const [showCustomForm, setShowCustomForm] = useState(false);
   const [kits, setKits] = useState<KitSummary[]>([]);
   const [selectedKitId, setSelectedKitId] = useState<string | null>(null);
+  const [mobilePreviewOpen, setMobilePreviewOpen] = useState(false);
 
   const [githubUser, setGithubUser] = useState("");
   const [jobUrl, setJobUrl] = useState("");
@@ -112,6 +116,24 @@ export default function ResumesStudioPage() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Lock background scroll & support Escape when the mobile full-screen preview sheet is open (< lg)
+  useEffect(() => {
+    if (!mobilePreviewOpen || typeof window === "undefined") return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMobilePreviewOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    const mq = window.matchMedia("(max-width: 1023px)");
+    const prevOverflow = document.body.style.overflow;
+    if (mq.matches) {
+      document.body.style.overflow = "hidden";
+    }
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [mobilePreviewOpen]);
 
   const uploadCv = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -192,6 +214,7 @@ export default function ResumesStudioPage() {
       setStatusMsg(`Tailored 1-page resume for ${role} @ ${company}.`);
       setShowCustomForm(false);
       await loadAll(created.id);
+      setMobilePreviewOpen(true);
     } catch (err) {
       setIsError(true);
       setStatusMsg(err instanceof Error ? err.message : "Tailoring failed");
@@ -205,6 +228,9 @@ export default function ResumesStudioPage() {
       const remaining = prev.filter((k) => k.id !== kitId);
       if (selectedKitId === kitId) {
         setSelectedKitId(remaining[0]?.id || null);
+      }
+      if (remaining.length === 0) {
+        setMobilePreviewOpen(false);
       }
       return remaining;
     });
@@ -323,7 +349,7 @@ export default function ResumesStudioPage() {
             <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-indigo-500">
               <Upload className="h-3.5 w-3.5" />
               {busy ? "Uploading..." : graphMeta?.has_cv ? "Replace CV" : "Upload CV"}
-              <input type="file" accept=".pdf,.docx,.txt,.md" onChange={uploadCv} className="hidden" />
+              <input type="file" accept=".pdf,.docx,.txt,.md,.jpg,.jpeg,.png,.webp" onChange={uploadCv} className="hidden" />
             </label>
             <button
               type="button"
@@ -553,17 +579,23 @@ export default function ResumesStudioPage() {
             <div className="text-xs font-bold uppercase tracking-wider text-slate-500">
               Tailored Resumes ({kits.length})
             </div>
-            <div className="max-h-[820px] space-y-2 overflow-y-auto pr-1">
+            <div className="space-y-2 lg:max-h-[820px] lg:overflow-y-auto lg:pr-1">
               {kits.map((k) => {
                 const active = selectedKit?.id === k.id;
                 return (
                   <div
                     key={k.id}
-                    onClick={() => setSelectedKitId(k.id)}
+                    onClick={() => {
+                      setSelectedKitId(k.id);
+                      setMobilePreviewOpen(true);
+                    }}
                     role="button"
                     tabIndex={0}
                     onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") setSelectedKitId(k.id);
+                      if (e.key === "Enter" || e.key === " ") {
+                        setSelectedKitId(k.id);
+                        setMobilePreviewOpen(true);
+                      }
                     }}
                     className={`group w-full cursor-pointer rounded-2xl border p-3.5 text-left transition ${
                       active
@@ -589,7 +621,10 @@ export default function ResumesStudioPage() {
                       <span className="rounded-full bg-emerald-100 px-2 py-0.5 font-semibold text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
                         ATS {k.payload?.ats_score_before ?? 0} → {k.payload?.ats_score_after ?? 0}
                       </span>
-                      <span className="text-slate-400">{k.template_name}</span>
+                      <span className="hidden text-slate-400 lg:inline">{k.template_name}</span>
+                      <span className="inline-flex items-center gap-1 rounded-full bg-indigo-600 px-2.5 py-0.5 font-semibold text-white lg:hidden">
+                        <Eye className="h-3 w-3" /> View PDF
+                      </span>
                     </div>
                   </div>
                 );
@@ -597,20 +632,51 @@ export default function ResumesStudioPage() {
             </div>
           </div>
 
-          {/* Right Pane: Live 1-Page Preview & Template Switcher */}
-          <div className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900 lg:col-span-8">
-            {selectedKit && (
-              <ResumePreviewPane
-                kit={selectedKit}
-                onTemplateChanged={(kitId, nextTpl) =>
-                  setKits((prev) => prev.map((k) => (k.id === kitId ? { ...k, template_name: nextTpl } : k)))
-                }
-                onKitUpdated={(updated) =>
-                  setKits((prev) => prev.map((k) => (k.id === updated.id ? updated : k)))
-                }
-                onDeleted={removeKitFromState}
-              />
-            )}
+          {/* Right Pane: Full-screen slide-over sheet on mobile (< lg), sticky side-by-side pane on desktop (lg+) */}
+          <div
+            className={`${
+              mobilePreviewOpen
+                ? "fixed inset-0 z-50 flex flex-col bg-white dark:bg-slate-950"
+                : "hidden"
+            } lg:static lg:z-auto lg:col-span-8 lg:block lg:rounded-2xl lg:border lg:border-slate-200 lg:bg-white lg:p-4 lg:dark:border-slate-800 lg:dark:bg-slate-900`}
+          >
+            {/* Mobile Sticky Back Bar */}
+            <div className="sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-slate-200 bg-white/95 px-4 py-3 backdrop-blur dark:border-slate-800 dark:bg-slate-950/95 lg:hidden">
+              <button
+                type="button"
+                onClick={() => setMobilePreviewOpen(false)}
+                className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-800 dark:bg-slate-800 dark:text-slate-100"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                All Resumes ({kits.length})
+              </button>
+              <span className="truncate text-xs font-semibold text-slate-500">
+                {selectedKit?.company || "Resume Preview"}
+              </span>
+              <button
+                type="button"
+                onClick={() => setMobilePreviewOpen(false)}
+                aria-label="Close preview"
+                className="rounded-full p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 pb-10 lg:overflow-visible lg:p-0">
+              {selectedKit && (
+                <ResumePreviewPane
+                  kit={selectedKit}
+                  onTemplateChanged={(kitId, nextTpl) =>
+                    setKits((prev) => prev.map((k) => (k.id === kitId ? { ...k, template_name: nextTpl } : k)))
+                  }
+                  onKitUpdated={(updated) =>
+                    setKits((prev) => prev.map((k) => (k.id === updated.id ? updated : k)))
+                  }
+                  onDeleted={removeKitFromState}
+                />
+              )}
+            </div>
           </div>
         </div>
       )}

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import re
 import time
 from dataclasses import dataclass
@@ -311,3 +312,102 @@ class ModelRouter:
             ),
         )
         return [list(emb.values) for emb in resp.embeddings]
+
+    async def extract_text_from_image(self, data: bytes, mime_type: str = "image/jpeg") -> str:
+        """Transcribe a resume image (.jpg/.png/.webp) into clean structured plain text via multimodal LLM."""
+        prompt = (
+            "Transcribe ALL text from this resume image accurately into clean plain text.\n"
+            "RULES:\n"
+            "1. Preserve section headings on their own lines (e.g., EDUCATION, EXPERIENCE, LEADERSHIP, SKILLS).\n"
+            "2. Preserve every employer, job title, location, date range, GPA, degree, school, contact detail, and skill.\n"
+            "3. Prefix every bullet point with '• ' on its own line (join wrapped bullet lines onto the same bullet line).\n"
+            "4. Output ONLY the transcribed resume text — no markdown code fences, no commentary."
+        )
+
+        # Prefer OpenAI/OpenRouter if configured as primary, otherwise Gemini with automatic fallback to OpenAI if available.
+        async def _via_gemini() -> str:
+            from google.genai import types as gtypes
+
+            client = self._get_gemini()
+            seen: set[str] = set()
+            cascade = [
+                m
+                for m in (self.select_model("fast"), *_GEMINI_FALLBACK_CASCADE)
+                if "gemini" in m and not (m in seen or seen.add(m))
+            ]
+            now = time.monotonic()
+            active = [m for m in cascade if _RATE_LIMITED_UNTIL.get(m, 0.0) <= now] or cascade
+            last_err: Exception | None = None
+            for candidate in active:
+                try:
+                    resp = await asyncio.to_thread(
+                        client.models.generate_content,
+                        model=candidate,
+                        contents=[
+                            gtypes.Part.from_bytes(data=data, mime_type=mime_type),
+                            prompt,
+                        ],
+                    )
+                    txt = (resp.text or "").strip()
+                    if txt:
+                        return txt
+                except Exception as exc:
+                    last_err = exc
+                    if "429" in str(exc) or "RESOURCE_EXHAUSTED" in str(exc):
+                        _RATE_LIMITED_UNTIL[candidate] = time.monotonic() + 300.0
+                    logger.warning("gemini_vision_fallback", model=candidate, error=str(exc))
+            if last_err:
+                raise last_err
+            return ""
+
+        async def _via_openai_compat(client, model: str) -> str:
+            b64 = base64.b64encode(data).decode("ascii")
+            resp = await client.chat.completions.create(
+                model=model,
+                temperature=0.0,
+                messages=[
+                    {
+                        "role": "user",
+                        "content": [
+                            {"type": "text", "text": prompt},
+                            {"type": "image_url", "image_url": {"url": f"data:{mime_type};base64,{b64}"}},
+                        ],
+                    }
+                ],
+            )
+            return (resp.choices[0].message.content or "").strip()
+
+        providers_to_try: list[str] = [self.cfg.primary_llm_provider]
+        for fallback in ("gemini", "openai", "openrouter"):
+            if fallback not in providers_to_try:
+                providers_to_try.append(fallback)
+
+        last_err: Exception | None = None
+        for prov in providers_to_try:
+            try:
+                if prov == "gemini" and self.cfg.gemini_api_key:
+                    out = await _via_gemini()
+                    if out:
+                        return out
+                elif prov == "openai" and self.cfg.openai_api_key:
+                    model = "gpt-4o-mini"
+                    out = await _via_openai_compat(self._get_openai(), model)
+                    if out:
+                        return out
+                elif prov == "openrouter" and self.cfg.openrouter_api_key:
+                    chosen = self.select_model("fast")
+                    if "/" not in chosen:
+                        chosen = f"google/{chosen}"
+                    out = await _via_openai_compat(self._get_openrouter(), chosen)
+                    if out:
+                        return out
+            except Exception as exc:
+                last_err = exc
+                logger.warning("vision_provider_failed", provider=prov, error=str(exc))
+                continue
+
+        if last_err is not None:
+            raise RuntimeError(f"Image resume OCR failed: {last_err}") from last_err
+        raise RuntimeError(
+            "Image resume uploads (.jpg/.png/.webp) require a configured vision LLM API key (GEMINI_API_KEY, OPENAI_API_KEY, or OPENROUTER_API_KEY)."
+        )

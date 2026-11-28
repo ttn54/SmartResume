@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { ArrowRight, CheckCircle2, Eye, FileUp, GitCompare, Loader2, Sparkles, XCircle } from "lucide-react";
 import { PublicNavbar } from "@/components/Navbar";
 import { apiFetch } from "@/lib/api";
@@ -97,6 +97,7 @@ export default function InstantStartPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [preview, setPreview] = useState<PreviewResponse | null>(null);
+  const previewRef = useRef<HTMLDivElement | null>(null);
 
   const selectPreset = (preset: (typeof PRESETS)[number]) => {
     setActivePreset(preset.id);
@@ -140,6 +141,9 @@ export default function InstantStartPage() {
       if (typeof window !== "undefined" && data.extracted_resume_text) {
         window.sessionStorage.setItem("sr_demo_resume_text", data.extracted_resume_text);
       }
+      setTimeout(() => {
+        previewRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 60);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to run live preview");
     } finally {
@@ -209,7 +213,7 @@ export default function InstantStartPage() {
                 <span className="truncate">{uploadedFile ? uploadedFile.name : "Choose PDF, DOCX, or TXT"}</span>
                 <input
                   type="file"
-                  accept=".pdf,.docx,.txt,.md"
+                  accept=".pdf,.docx,.txt,.md,.jpg,.jpeg,.png,.webp"
                   className="hidden"
                   onChange={(e) => {
                     const f = e.target.files?.[0] || null;
@@ -266,7 +270,7 @@ export default function InstantStartPage() {
 
         {/* Live Result: Honest ATS Scorecard + Real 1-Page Preview & Bullet Diffs */}
         {preview && (
-          <div className="mt-8 space-y-6">
+          <div ref={previewRef} className="mt-8 scroll-mt-20 space-y-6">
             <div className="grid gap-4 sm:grid-cols-3">
               <div className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
                 <div className="text-xs text-slate-500">ATS Score (Before → Tailored)</div>

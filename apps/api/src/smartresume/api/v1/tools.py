@@ -15,6 +15,8 @@ from smartresume.documents.renderer import render_cover_letter_pdf, render_resum
 from smartresume.domain.experience import ATSScanResult
 from smartresume.integrations.enrichers import (
     extract_text_from_cv_bytes,
+    image_mime_type,
+    is_image_resume,
     parse_cv_text_deterministic,
 )
 
@@ -168,11 +170,19 @@ async def public_ats_scan(payload: ATSScanRequest) -> ATSScanResult:
 async def public_ats_scan_file(
     file: UploadFile = File(...),
     job_description: str = Form(..., min_length=30),
+    router_ai: ModelRouter = Depends(get_model_router),
 ) -> ATSScanResult:
     data = await file.read()
     if not data:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Uploaded file is empty.")
-    text = extract_text_from_cv_bytes(file.filename or "resume.txt", data)
+    fname = file.filename or "resume.txt"
+    if is_image_resume(fname):
+        try:
+            text = await router_ai.extract_text_from_image(data, mime_type=image_mime_type(fname))
+        except RuntimeError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    else:
+        text = extract_text_from_cv_bytes(fname, data)
     if len(text.strip()) < 20:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Could not read text from uploaded file.")
     return scan_resume_ats(text, job_description)
@@ -267,11 +277,18 @@ async def instant_onboarding_preview_file(
     data = await file.read()
     if not data:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Uploaded file is empty.")
-    text = extract_text_from_cv_bytes(file.filename or "resume.txt", data)
+    fname = file.filename or "resume.txt"
+    if is_image_resume(fname):
+        try:
+            text = await router_ai.extract_text_from_image(data, mime_type=image_mime_type(fname))
+        except RuntimeError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    else:
+        text = extract_text_from_cv_bytes(fname, data)
     if len(text.strip()) < 30:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Could not extract enough text from that file. Please upload a text-selectable PDF, DOCX, or TXT resume.",
+            detail="Could not extract enough text from that file. Please upload a text-selectable PDF, DOCX, TXT, or clear resume image.",
         )
     return await _build_instant_preview(
         resume_text=text,

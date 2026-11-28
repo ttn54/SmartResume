@@ -1,8 +1,7 @@
-"""Async enrichers (GitHub repo verifier, portfolio extractor, CV PDF/DOCX parser)."""
+"""CV text extraction (PDF/DOCX/TXT/Images), universal multi-industry parser, and GitHub verifier."""
 
 from __future__ import annotations
 
-import base64
 import io
 import re
 
@@ -21,141 +20,249 @@ from smartresume.domain.experience import (
 
 _GITHUB_API = "https://api.github.com"
 
+_IMAGE_EXTENSIONS = (".jpg", ".jpeg", ".png", ".webp")
+
+# Canonical multi-industry skill/competency dictionary (Tech, Hardware/CE, Finance/IB/FP&A,
+# Consulting, Biotech/Research, Healthcare/Nursing, Retail/Ops, Marketing/Sales)
 _CANONICAL_TECH: list[tuple[str, str, str]] = [
+    # ── Languages ────────────────────────────────────────────────────────────
     ("python", "Python", "Languages"),
     ("typescript", "TypeScript", "Languages"),
     ("javascript", "JavaScript", "Languages"),
-    ("golang", "Go", "Languages"),
-    ("rust", "Rust", "Languages"),
     ("java", "Java", "Languages"),
     ("c++", "C++", "Languages"),
     ("c#", "C#", "Languages"),
+    ("golang", "Go", "Languages"),
+    ("rust", "Rust", "Languages"),
     ("swift", "Swift", "Languages"),
     ("kotlin", "Kotlin", "Languages"),
     ("dart", "Dart", "Languages"),
+    ("ocaml", "OCaml", "Languages"),
+    ("haskell", "Haskell", "Languages"),
     ("ruby", "Ruby", "Languages"),
     ("php", "PHP", "Languages"),
     ("scala", "Scala", "Languages"),
-    ("sql", "SQL", "Languages"),
+    ("r programming", "R", "Languages"),
+    ("matlab", "MATLAB", "Languages"),
+    ("vba", "VBA", "Languages"),
+    ("verilog", "Verilog", "Languages"),
+    ("vhdl", "VHDL", "Languages"),
+    ("shell scripting", "Shell Scripting", "Languages"),
     ("bash", "Bash", "Languages"),
-    ("react", "React", "Frontend"),
-    ("next.js", "Next.js", "Frontend"),
-    ("nextjs", "Next.js", "Frontend"),
-    ("tailwind", "Tailwind CSS", "Frontend"),
-    ("vue", "Vue", "Frontend"),
-    ("angular", "Angular", "Frontend"),
-    ("svelte", "Svelte", "Frontend"),
-    ("fastapi", "FastAPI", "Backend & Systems"),
-    ("django", "Django", "Backend & Systems"),
-    ("flask", "Flask", "Backend & Systems"),
-    ("spring boot", "Spring Boot", "Backend & Systems"),
-    (".net", ".NET", "Backend & Systems"),
-    ("node.js", "Node.js", "Backend & Systems"),
-    ("express", "Express", "Backend & Systems"),
-    ("restful apis", "RESTful APIs", "Backend & Systems"),
-    ("graphql", "GraphQL", "Backend & Systems"),
-    ("grpc", "gRPC", "Backend & Systems"),
-    ("tcp sockets", "TCP Sockets", "Backend & Systems"),
-    ("postgresql", "PostgreSQL", "Databases"),
-    ("postgres", "PostgreSQL", "Databases"),
-    ("mysql", "MySQL", "Databases"),
-    ("sqlite", "SQLite", "Databases"),
-    ("pgvector", "pgvector", "Databases"),
-    ("redis", "Redis", "Databases"),
-    ("mongodb", "MongoDB", "Databases"),
-    ("docker", "Docker", "Cloud & DevOps"),
-    ("kubernetes", "Kubernetes", "Cloud & DevOps"),
-    ("aws", "AWS", "Cloud & DevOps"),
-    ("azure", "Azure", "Cloud & DevOps"),
-    ("gcp", "GCP", "Cloud & DevOps"),
-    ("terraform", "Terraform", "Cloud & DevOps"),
-    ("git", "Git", "Cloud & DevOps"),
-    ("github", "GitHub", "Cloud & DevOps"),
-    ("github actions", "GitHub Actions", "Cloud & DevOps"),
-    ("continuous integration", "CI/CD", "Cloud & DevOps"),
-    ("ci/cd", "CI/CD", "Cloud & DevOps"),
-    ("linux", "Linux", "Cloud & DevOps"),
-    ("maven", "Maven", "Cloud & DevOps"),
-    ("playwright", "Playwright", "Testing & Automation"),
-    ("pytest", "Pytest", "Testing & Automation"),
-    ("junit", "JUnit", "Testing & Automation"),
-    ("jest", "Jest", "Testing & Automation"),
-    ("cypress", "Cypress", "Testing & Automation"),
-    ("openai", "OpenAI", "AI & Data"),
-    ("anthropic", "Anthropic", "AI & Data"),
-    ("gemini", "Gemini", "AI & Data"),
+    ("sql", "SQL", "Languages"),
+    ("html", "HTML/CSS", "Languages"),
+    ("css", "HTML/CSS", "Languages"),
+    # ── Backend, Web & Hardware ──────────────────────────────────────────────
+    ("fastapi", "FastAPI", "Backend & Full-Stack"),
+    ("django", "Django", "Backend & Full-Stack"),
+    ("flask", "Flask", "Backend & Full-Stack"),
+    ("node.js", "Node.js", "Backend & Full-Stack"),
+    ("express", "Express", "Backend & Full-Stack"),
+    ("react", "React", "Backend & Full-Stack"),
+    ("next.js", "Next.js", "Backend & Full-Stack"),
+    ("vue", "Vue.js", "Backend & Full-Stack"),
+    ("angular", "Angular", "Backend & Full-Stack"),
+    ("flutter", "Flutter", "Backend & Full-Stack"),
+    ("jquery", "jQuery", "Backend & Full-Stack"),
+    ("tailwind", "Tailwind CSS", "Backend & Full-Stack"),
+    ("spring boot", "Spring Boot", "Backend & Full-Stack"),
+    ("graphql", "GraphQL", "Backend & Full-Stack"),
+    ("rest", "RESTful APIs", "Backend & Full-Stack"),
+    ("grpc", "gRPC", "Backend & Full-Stack"),
+    ("tcp", "TCP Sockets", "Backend & Full-Stack"),
+    ("arduino", "Arduino", "Hardware & Embedded"),
+    ("fpga", "FPGA", "Hardware & Embedded"),
+    ("embedded", "Embedded Systems", "Hardware & Embedded"),
+    ("rtos", "RTOS", "Hardware & Embedded"),
+    ("circuit design", "Circuit Design", "Hardware & Embedded"),
+    ("microcontroller", "Microcontrollers", "Hardware & Embedded"),
+    ("networking", "Networked Systems", "Hardware & Embedded"),
+    # ── Databases, Cloud & Tools ─────────────────────────────────────────────
+    ("postgresql", "PostgreSQL", "Cloud, Databases & Tools"),
+    ("postgres", "PostgreSQL", "Cloud, Databases & Tools"),
+    ("mysql", "MySQL", "Cloud, Databases & Tools"),
+    ("mongodb", "MongoDB", "Cloud, Databases & Tools"),
+    ("redis", "Redis", "Cloud, Databases & Tools"),
+    ("sqlite", "SQLite", "Cloud, Databases & Tools"),
+    ("hadoop", "Hadoop", "Cloud, Databases & Tools"),
+    ("openstack", "OpenStack", "Cloud, Databases & Tools"),
+    ("docker", "Docker", "Cloud, Databases & Tools"),
+    ("kubernetes", "Kubernetes", "Cloud, Databases & Tools"),
+    ("terraform", "Terraform", "Cloud, Databases & Tools"),
+    ("aws", "AWS", "Cloud, Databases & Tools"),
+    ("gcp", "GCP", "Cloud, Databases & Tools"),
+    ("azure", "Azure", "Cloud, Databases & Tools"),
+    ("github actions", "GitHub Actions", "Cloud, Databases & Tools"),
+    ("github", "GitHub", "Cloud, Databases & Tools"),
+    ("git", "Git", "Cloud, Databases & Tools"),
+    ("ci/cd", "CI/CD", "Cloud, Databases & Tools"),
+    ("linux", "Linux", "Cloud, Databases & Tools"),
+    ("nginx", "Nginx", "Cloud, Databases & Tools"),
+    ("playwright", "Playwright", "Cloud, Databases & Tools"),
+    ("pytest", "pytest", "Cloud, Databases & Tools"),
+    ("junit", "JUnit", "Cloud, Databases & Tools"),
+    ("maven", "Maven", "Cloud, Databases & Tools"),
+    ("jira", "Jira", "Cloud, Databases & Tools"),
+    ("agile", "Agile", "Cloud, Databases & Tools"),
+    # ── AI & Data ────────────────────────────────────────────────────────────
     ("pytorch", "PyTorch", "AI & Data"),
-    ("langchain", "LangChain", "AI & Data"),
-    ("rag", "RAG", "AI & Data"),
-    ("faiss", "FAISS", "AI & Data"),
+    ("tensorflow", "TensorFlow", "AI & Data"),
+    ("scikit-learn", "scikit-learn", "AI & Data"),
     ("pandas", "Pandas", "AI & Data"),
-    ("github copilot", "GitHub Copilot", "AI Tools"),
-    ("claude code", "Claude Code", "AI Tools"),
-    ("openai codex", "OpenAI Codex", "AI Tools"),
-    ("confluence", "Confluence", "Collaboration & Docs"),
-    ("sharepoint", "SharePoint", "Collaboration & Docs"),
-    ("microsoft 365", "Microsoft 365", "Collaboration & Docs"),
-    ("mermaid", "Mermaid", "Collaboration & Docs"),
-    ("jira", "Jira", "Collaboration & Docs"),
-    ("figma", "Figma", "Design"),
-    ("stripe", "Stripe", "Backend & Systems"),
-    # Retail, Operations, Hospitality, Business, Sales & General Workforce
+    ("numpy", "NumPy", "AI & Data"),
+    ("langchain", "LangChain", "AI & Data"),
+    ("rag", "RAG Architecture", "AI & Data"),
+    ("faiss", "FAISS", "AI & Data"),
+    ("chromadb", "ChromaDB", "AI & Data"),
+    ("pgvector", "pgvector", "AI & Data"),
+    ("openai", "OpenAI API", "AI & Data"),
+    ("anthropic", "Anthropic API", "AI & Data"),
+    ("tableau", "Tableau", "AI & Data"),
+    ("power bi", "Power BI", "AI & Data"),
+    ("jmp", "JMP", "AI & Data"),
+    ("spss", "SPSS", "AI & Data"),
+    ("machine learning", "Machine Learning", "AI & Data"),
+    ("stochastic gradient descent", "Machine Learning", "AI & Data"),
+    ("data analysis", "Data Analysis", "AI & Data"),
+    # ── Finance, IB & FP&A ───────────────────────────────────────────────────
+    ("dcf", "DCF Valuation", "Finance & Valuation"),
+    ("lbo", "LBO Modeling", "Finance & Valuation"),
+    ("accretion/dilution", "Accretion/Dilution Modeling", "Finance & Valuation"),
+    ("valuation", "Financial Valuation", "Finance & Valuation"),
+    ("financial modeling", "Financial Modeling", "Finance & Valuation"),
+    ("financial models", "Financial Modeling", "Finance & Valuation"),
+    ("financial analysis", "Financial Analysis", "Finance & Valuation"),
+    ("fp&a", "FP&A", "Finance & Valuation"),
+    ("budgeting", "Budgeting & Forecasting", "Finance & Valuation"),
+    ("forecasting", "Budgeting & Forecasting", "Finance & Valuation"),
+    ("variance", "Variance Analysis", "Finance & Valuation"),
+    ("p&l", "P&L Management", "Finance & Valuation"),
+    ("management reporting", "Management Reporting", "Finance & Valuation"),
+    ("accounting", "Accounting", "Finance & Valuation"),
+    ("investment banking", "Investment Banking", "Finance & Valuation"),
+    ("equity", "Equity & Capital Markets", "Finance & Valuation"),
+    ("commodity trading", "Commodity Trading", "Finance & Valuation"),
+    ("bloomberg", "Bloomberg Terminal", "Systems & Tools"),
+    ("capital iq", "Capital IQ", "Systems & Tools"),
+    ("pigment", "Pigment", "Systems & Tools"),
+    ("solver", "Excel Solver", "Systems & Tools"),
+    ("crystal ball", "Crystal Ball", "Systems & Tools"),
+    ("excel", "Microsoft Excel", "Systems & Tools"),
+    ("microsoft office", "Microsoft Office Suite", "Systems & Tools"),
+    ("powerpoint", "Microsoft PowerPoint", "Systems & Tools"),
+    ("ms access", "Microsoft Access", "Systems & Tools"),
+    # ── Consulting, Strategy & Marketing ─────────────────────────────────────
+    ("consulting", "Management Consulting", "Strategy & Analysis"),
+    ("market research", "Market Research", "Strategy & Analysis"),
+    ("competitive analysis", "Competitive Analysis", "Strategy & Analysis"),
+    ("market sizing", "Market Sizing & Strategy", "Strategy & Analysis"),
+    ("business plan", "Business Planning & Strategy", "Strategy & Analysis"),
+    ("due diligence", "Due Diligence", "Strategy & Analysis"),
+    ("content marketing", "Content Marketing", "Marketing & Growth"),
+    ("digital marketing", "Digital Marketing", "Marketing & Growth"),
+    ("social media", "Social Media Marketing", "Marketing & Growth"),
+    ("email newsletter", "Email & Lifecycle Marketing", "Marketing & Growth"),
+    ("seo", "SEO", "Marketing & Growth"),
+    ("adobe creative cloud", "Adobe Creative Cloud", "Systems & Tools"),
+    ("graphic design", "Graphic Design", "Marketing & Growth"),
+    ("salesforce", "Salesforce", "Systems & Tools"),
+    ("crm", "CRM Management", "Marketing & Growth"),
+    # ── Biotech & Academic Research ──────────────────────────────────────────
+    ("pcr", "PCR", "Laboratory & Research"),
+    ("primer design", "Primer Design", "Laboratory & Research"),
+    ("restriction enzyme", "Restriction Enzyme Digestion", "Laboratory & Research"),
+    ("gel electrophoresis", "Gel Electrophoresis", "Laboratory & Research"),
+    ("elisa", "ELISA", "Laboratory & Research"),
+    ("elispot", "ELISPOT", "Laboratory & Research"),
+    ("flow cytometry", "Flow Cytometry", "Laboratory & Research"),
+    ("tissue harvest", "Tissue Harvest & Histology", "Laboratory & Research"),
+    ("immunizations", "Immunology Lab Assays", "Laboratory & Research"),
+    ("clinical research", "Clinical Research", "Laboratory & Research"),
+    ("health surveillance", "Public Health Surveillance", "Laboratory & Research"),
+    ("survey data", "Survey & Clinical Data Management", "Laboratory & Research"),
+    # ── Healthcare & Nursing ─────────────────────────────────────────────────
+    ("nicu", "NICU & Neonatal Care", "Clinical & Patient Care"),
+    ("pediatrics", "Pediatric Care", "Clinical & Patient Care"),
+    ("pediatric", "Pediatric Care", "Clinical & Patient Care"),
+    ("breastfeeding", "Lactation & Breastfeeding Support", "Clinical & Patient Care"),
+    ("lactation", "Lactation & Breastfeeding Support", "Clinical & Patient Care"),
+    ("patient care", "Patient Care", "Clinical & Patient Care"),
+    ("clinical documentation", "Clinical Documentation", "Clinical & Patient Care"),
+    ("ehr", "EHR / Charting", "Healthcare Systems"),
+    ("epic", "Epic EHR", "Healthcare Systems"),
+    ("triage", "Patient Triage & Assessment", "Clinical & Patient Care"),
+    ("medication administration", "Medication Administration", "Clinical & Patient Care"),
+    ("vital signs", "Vital Signs & Monitoring", "Clinical & Patient Care"),
+    ("clinical assessment", "Clinical Assessment", "Clinical & Patient Care"),
+    ("care plan", "Patient Care Planning", "Clinical & Patient Care"),
+    ("family education", "Patient & Family Education", "Clinical & Patient Care"),
+    ("hipaa", "HIPAA Compliance", "Clinical & Patient Care"),
+    ("cpr", "CPR / BLS Certified", "Clinical & Patient Care"),
+    ("care coordination", "Care Coordination", "Clinical & Patient Care"),
+    ("interdisciplinary", "Interdisciplinary Care Coordination", "Clinical & Patient Care"),
+    ("child development", "Child Development & Family Care", "Clinical & Patient Care"),
+    ("infant", "Infant & Neonatal Care", "Clinical & Patient Care"),
+    ("bedside", "Bedside Patient Support", "Clinical & Patient Care"),
+    ("home visit", "Home Visit Assessments", "Clinical & Patient Care"),
+    ("nursing", "Clinical Nursing Practice", "Clinical & Patient Care"),
+    # ── Retail, Operations & Hospitality ─────────────────────────────────────
+    ("inventory management", "Inventory Management", "Operations & Inventory"),
+    ("inventory accuracy", "Inventory Accuracy", "Operations & Inventory"),
     ("inventory", "Inventory Management", "Operations & Inventory"),
-    ("stocking", "Replenishment & Stocking", "Operations & Inventory"),
-    ("stock merchandise", "Replenishment & Stocking", "Operations & Inventory"),
     ("replenishment", "Replenishment & Stocking", "Operations & Inventory"),
     ("fulfillment", "Order Fulfillment", "Operations & Inventory"),
     ("merchandising", "Merchandising & Presentation", "Operations & Inventory"),
-    ("merchandise presentation", "Merchandising & Presentation", "Operations & Inventory"),
+    ("merchandise", "Merchandising & Presentation", "Operations & Inventory"),
     ("floor set", "Floor Set Execution", "Operations & Inventory"),
     ("loss prevention", "Loss Prevention", "Operations & Inventory"),
-    ("standard operating procedures", "Standard Operating Procedures (SOPs)", "Operations & Inventory"),
-    ("safety", "Workplace Safety & Hygiene", "Operations & Inventory"),
-    ("onboarding", "Onboarding & Training", "Leadership & Teamwork"),
-    ("training", "Staff Training", "Leadership & Teamwork"),
-    ("conflict resolution", "Conflict Resolution", "Leadership & Teamwork"),
-    ("customer service", "Customer Service", "Customer Experience & Sales"),
-    ("customer care", "Customer Service", "Customer Experience & Sales"),
-    ("customer-facing", "Customer Service", "Customer Experience & Sales"),
-    ("customer experience", "Customer Experience", "Customer Experience & Sales"),
-    ("retail", "Retail Operations", "Operations & Inventory"),
-    ("point-of-sale", "POS Systems", "Systems & Tools"),
-    ("pos", "POS Systems", "Systems & Tools"),
-    ("cash handling", "Cash Handling", "Customer Experience & Sales"),
-    ("cashier", "Cashier & Checkout Operations", "Customer Experience & Sales"),
-    ("loyalty program", "Loyalty Program Enrollment", "Customer Experience & Sales"),
-    ("warranty sales", "Warranty & Add-on Sales", "Customer Experience & Sales"),
-    ("credit card enrollment", "Credit Card Enrollment", "Customer Experience & Sales"),
-    ("product recommendations", "Product Recommendations", "Customer Experience & Sales"),
-    ("sales", "Sales & Upselling", "Customer Experience & Sales"),
-    ("food safety", "Food Safety & Sanitation", "Operations & Inventory"),
+    ("workplace safety", "Workplace Safety & Hygiene", "Operations & Inventory"),
     ("sanitation", "Sanitation & Hygiene", "Operations & Inventory"),
-    ("scheduling", "Shift Scheduling", "Operations & Inventory"),
-    ("bilingual", "Bilingual Communication", "Languages & Communication"),
-    ("excel", "Microsoft Excel", "Systems & Tools"),
-    ("salesforce", "Salesforce", "Systems & Tools"),
-    ("pigment", "Pigment", "Systems & Tools"),
-    ("financial modeling", "Financial Modeling", "Finance & Analytics"),
-    ("financial analysis", "Financial Analysis", "Finance & Analytics"),
-    ("fp&a", "FP&A", "Finance & Analytics"),
-    ("budgeting", "Budgeting & Forecasting", "Finance & Analytics"),
-    ("forecasting", "Budgeting & Forecasting", "Finance & Analytics"),
-    ("variance", "Variance Analysis", "Finance & Analytics"),
-    ("p&l", "P&L Management", "Finance & Analytics"),
-    ("management reporting", "Management Reporting", "Finance & Analytics"),
-    ("accounting", "Accounting", "Finance & Analytics"),
-    ("barista", "Barista & Beverage Preparation", "Customer Experience & Sales"),
-    ("cooking", "Food Preparation & Kitchen Operations", "Operations & Inventory"),
+    ("food safety", "Food Safety & Sanitation", "Operations & Inventory"),
     ("hygienic", "Food Safety & Hygiene", "Operations & Inventory"),
     ("wastage", "Waste & Inventory Control", "Operations & Inventory"),
     ("spoilage", "Waste & Inventory Control", "Operations & Inventory"),
+    ("customer service", "Customer Service", "Customer Experience & Sales"),
+    ("customer experience", "Customer Experience", "Customer Experience & Sales"),
+    ("point-of-sale", "POS Systems", "Systems & Tools"),
+    ("pos", "POS Systems", "Systems & Tools"),
+    ("cash register", "Cash Handling & POS", "Customer Experience & Sales"),
     ("cash out", "Cash Handling & Reconciliation", "Customer Experience & Sales"),
     ("handling money", "Cash Handling & Reconciliation", "Customer Experience & Sales"),
-    ("conflict", "Conflict Resolution & Teamwork", "Leadership & Communication"),
-    ("teamwork", "Teamwork & Collaboration", "Leadership & Communication"),
-    ("mathematics", "Quantitative & Math Skills", "Finance & Analytics"),
-    ("math skills", "Quantitative & Math Skills", "Finance & Analytics"),
+    ("cashier", "Cashier & Checkout Operations", "Customer Experience & Sales"),
+    ("barista", "Barista & Beverage Preparation", "Customer Experience & Sales"),
+    ("sales", "Sales & Upselling", "Customer Experience & Sales"),
+    ("onboarding", "Onboarding & Training", "Leadership & Teamwork"),
+    ("training", "Staff Training", "Leadership & Teamwork"),
+    ("mentoring", "Mentoring & Coaching", "Leadership & Teamwork"),
+    ("tutoring", "Teaching & Tutoring", "Leadership & Teamwork"),
+    ("teamwork", "Teamwork & Collaboration", "Leadership & Teamwork"),
+    ("mathematics", "Quantitative Analysis", "Analytical & Quantitative"),
+    ("math skills", "Quantitative Analysis", "Analytical & Quantitative"),
 ]
+
+
+def is_image_resume(filename: str) -> bool:
+    return (filename or "").lower().endswith(_IMAGE_EXTENSIONS)
+
+
+def image_mime_type(filename: str) -> str:
+    low = (filename or "").lower()
+    if low.endswith(".png"):
+        return "image/png"
+    if low.endswith(".webp"):
+        return "image/webp"
+    return "image/jpeg"
+
+
+def _clean_extracted_text(raw: str) -> str:
+    """Normalize PDF font-encoding glitches ((cid:3), Wingdings bullets, smart dashes)."""
+    text = raw.replace("(cid:3)", " ").replace("(cid:882)", "-").replace("(cid:173)", "-")
+    text = re.sub(r"\(cid:\d+\)", " ", text)
+    # Normalize all Unicode / Symbol / Wingdings bullet glyphs to standard "• "
+    text = re.sub(r"[\uf0b7\uf0a7\uf076\uf0d8\u2022\u2023\u25aa\u25cf\u25cb\u25e6\u25a0\u27a2]\s*", "• ", text)
+    # Normalize multiple spaces (but keep double spaces only inside letter-spaced headers? no, clean cleanly)
+    text = re.sub(r"[ \t]{2,}", " ", text)
+    return text.strip()
 
 
 def _extract_pdf_page_column_aware(page: pdfplumber.page.Page) -> str:
@@ -163,7 +270,7 @@ def _extract_pdf_page_column_aware(page: pdfplumber.page.Page) -> str:
     bx0, btop, bx1, bbot = page.bbox
     w, h = bx1 - bx0, bbot - btop
     if w <= 0 or h <= 0:
-        return (page.extract_text() or "").strip()
+        return _clean_extracted_text(page.extract_text() or "")
 
     words = page.extract_words() or []
     hdr_y = btop + h * 0.14
@@ -186,10 +293,10 @@ def _extract_pdf_page_column_aware(page: pdfplumber.page.Page) -> str:
             right_txt = page.crop((best_split, hdr_y, bx1, bbot)).extract_text() or ""
             merged = "\n\n".join(p.strip() for p in (top_hdr, left_txt, right_txt) if p.strip())
             if merged:
-                return merged
+                return _clean_extracted_text(merged)
         except Exception:
             pass
-    return (page.extract_text() or "").strip()
+    return _clean_extracted_text(page.extract_text() or "")
 
 
 def extract_known_skills(text: str) -> list[tuple[str, str]]:
@@ -207,7 +314,7 @@ def extract_known_skills(text: str) -> list[tuple[str, str]]:
 
 def extract_text_from_cv_bytes(filename: str, data: bytes) -> str:
     """Extract plain text from uploaded PDF, DOCX, or TXT/MD resume bytes."""
-    lower = filename.lower()
+    lower = (filename or "").lower()
     if lower.endswith(".pdf"):
         parts: list[str] = []
         with pdfplumber.open(io.BytesIO(data)) as pdf:
@@ -219,17 +326,67 @@ def extract_text_from_cv_bytes(filename: str, data: bytes) -> str:
 
     if lower.endswith(".docx"):
         doc = Document(io.BytesIO(data))
-        return "\n".join(p.text.strip() for p in doc.paragraphs if p.text.strip())
+        return _clean_extracted_text("\n".join(p.text.strip() for p in doc.paragraphs if p.text.strip()))
 
-    return data.decode("utf-8", errors="replace").strip()
+    if is_image_resume(lower):
+        return ""
 
+    return _clean_extracted_text(data.decode("utf-8", errors="replace"))
+
+
+_MONTH_OR_SEASON = (
+    r"(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|"
+    r"Aug(?:ust)?|Sep(?:t|tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?|"
+    r"Spring|Summer|Fall|Autumn|Winter)\.?"
+)
+_YEAR_TOK = r"20(?:\d\d|[xX]{2})"
 
 _DATE_RANGE_RE = re.compile(
-    r"((?:(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+)?20\d\d\s*[–\-]\s*"
-    r"(?:Present|Current|(?:(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+)?20\d\d))",
+    rf"((?:{_MONTH_OR_SEASON}\s+)?{_YEAR_TOK}(?:\s*[–\-]\s*(?:Present|Current|(?:{_MONTH_OR_SEASON}\s+)?{_YEAR_TOK}))?|"
+    rf"(?:{_MONTH_OR_SEASON}\s+20\s*[–\-]\s*(?:Present|Current|(?:{_MONTH_OR_SEASON}\s+)?20(?:\d\d|[xX]{2})?\b)))",
     re.I,
 )
 
+_MULTI_WORD_CITIES = (
+    "New York", "San Francisco", "Los Angeles", "San Jose", "San Diego", "Las Vegas",
+    "Salt Lake City", "King of Prussia", "North Vancouver", "West Vancouver", "New Westminster",
+    "Hong Kong", "Ann Arbor", "Palo Alto", "Mountain View", "Santa Clara", "New Haven",
+    "New Orleans", "St. Louis", "Baton Rouge", "West Chester", "Fort Worth", "El Paso",
+    "Grand Rapids", "Chapel Hill", "State College", "College Park", "Jersey City", "White Plains",
+)
+
+_LOCATION_RE = re.compile(
+    r"(?:\b(?:"
+    + "|".join(re.escape(c) for c in _MULTI_WORD_CITIES)
+    + r")|\b[A-Z][a-z]{2,}(?:-[A-Z][a-z]+)?),\s*(?:[A-Z]{2}\b|U\.A\.E\.|England\b|Korea\b|Canada\b|Saskatchewan\b|Ontario\b|British Columbia\b)"
+)
+
+_NOT_CITY_WORDS = {
+    "Assistant", "Technology", "Pennsylvania", "University", "College", "School", "Hospital",
+    "Department", "Management", "Institute", "Program", "Center", "Engineering", "Science",
+    "Research", "Clinical", "Laboratory", "Associate", "Intern", "Analyst", "Consultant",
+    "Director", "Manager", "Coordinator", "Supervisor", "President", "Captain", "Boy",
+}
+
+
+def _extract_location(text: str) -> str:
+    """Extract a genuine City, ST/Country location without grabbing preceding role/school words."""
+    for m in _LOCATION_RE.finditer(text):
+        cand = m.group(0).strip()
+        city_part = cand.split(",", 1)[0].strip()
+        if city_part in _NOT_CITY_WORDS:
+            continue
+        return cand
+    return ""
+
+
+def _normalize_date_token(tok: str) -> str:
+    clean = re.sub(r"\s+", " ", tok.strip())
+    # Fix placeholder dates with blank digits like 'September 20' -> 'September 20XX'
+    clean = re.sub(r"\b20$", "20XX", clean)
+    return clean
+
+_BULLET_PREFIX_RE = re.compile(r"^[•\-\*▪◦●○]\s*")
 
 _ROLE_TITLE_WORDS = {
     "engineer", "developer", "student", "manager", "analyst", "specialist",
@@ -239,10 +396,8 @@ _ROLE_TITLE_WORDS = {
 
 
 def _normalize_spaced_name(raw: str) -> str:
-    """Collapse Canva letter-spaced names like 'D A T T O' -> 'Dat To'."""
     tokens = raw.strip().split()
     if len(tokens) >= 4 and all(len(t) == 1 and t.isalpha() for t in tokens):
-        # Preserve double-space word boundaries if present
         words = ["".join(part.split()).title() for part in re.split(r"\s{2,}", raw.strip()) if part.strip()]
         return " ".join(words)
     return raw.strip()
@@ -264,21 +419,114 @@ def _looks_like_person_name(line: str) -> bool:
     return all(w[0].isupper() for w in words if w)
 
 
+def _classify_section_heading(line: str) -> str | None:
+    """Identify resume section headers across all industries (Consulting, Finance, Nursing, Research, Tech, Retail)."""
+    stripped = line.strip()
+    if not stripped or len(stripped) > 52 or _BULLET_PREFIX_RE.match(stripped):
+        return None
+    # Section headings are usually ALL CAPS or Title Case without ending punctuation or dates
+    if stripped.endswith(".") or _DATE_RANGE_RE.search(stripped):
+        return None
+    letters = [c for c in stripped if c.isalpha()]
+    if not letters:
+        return None
+    upper_ratio = sum(1 for c in letters if c.isupper()) / len(letters)
+    word_count = len(stripped.split())
+    up = re.sub(r"[^A-Z &/]", "", stripped.upper()).strip()
+
+    # For Title-Case lines (not ALL CAPS), require an exact/canonical section header phrase
+    # so role titles like "Community Food Bank Volunteer" are NEVER mistaken for section headers!
+    if upper_ratio < 0.8:
+        exact_title_case_headers = {
+            "CONTACT": "header",
+            "CONTACT INFORMATION": "header",
+            "PROFILE": "profile",
+            "SUMMARY": "profile",
+            "PROFESSIONAL SUMMARY": "profile",
+            "OBJECTIVE": "profile",
+            "ABOUT ME": "profile",
+            "EDUCATION": "education",
+            "ACADEMIC BACKGROUND": "education",
+            "RELEVANT COURSEWORK": "coursework",
+            "COURSEWORK": "coursework",
+            "SKILLS": "skills",
+            "TECHNICAL SKILLS": "skills",
+            "SKILLS & COMPETENCIES": "skills",
+            "SKILLS AND INTERESTS": "skills",
+            "CORE COMPETENCIES": "skills",
+            "ADDITIONAL": "skills",
+            "ADDITIONAL INFORMATION": "skills",
+            "EXPERIENCE": "experience",
+            "WORK EXPERIENCE": "experience",
+            "PROFESSIONAL EXPERIENCE": "experience",
+            "RELEVANT EXPERIENCE": "experience",
+            "RESEARCH EXPERIENCE": "experience",
+            "CLINICAL EXPERIENCE": "experience",
+            "HEALTHCARE EXPERIENCE": "experience",
+            "ADDITIONAL EXPERIENCE": "experience",
+            "OTHER EXPERIENCE": "experience",
+            "EMPLOYMENT": "experience",
+            "EMPLOYMENT HISTORY": "experience",
+            "PROJECTS": "projects",
+            "TECHNICAL PROJECTS": "projects",
+            "VOLUNTEER": "projects",
+            "VOLUNTEER EXPERIENCE": "projects",
+            "VOLUNTEER & COMMUNITY": "projects",
+            "LEADERSHIP": "projects",
+            "LEADERSHIP EXPERIENCE": "projects",
+            "LEADERSHIP & ACTIVITIES": "projects",
+            "EXTRACURRICULAR ACTIVITIES": "projects",
+            "EXTRACURRICULAR EXPERIENCE": "projects",
+            "COMMUNITY INVOLVEMENT": "projects",
+            "HONORS AND AWARDS": "projects",
+            "HONORS & AWARDS": "projects",
+            "ACTIVITIES": "projects",
+            "REFERENCES": "other",
+            "INTERESTS": "other",
+            "LANGUAGES": "other",
+        }
+        return exact_title_case_headers.get(up)
+
+    if word_count > 6:
+        return None
+    if up in {"CONTACT", "CONTACT INFORMATION"}:
+        return "header"
+    if up in {"PROFILE", "SUMMARY", "OBJECTIVE", "ABOUT ME", "PROFESSIONAL SUMMARY"}:
+        return "profile"
+    if "COURSEWORK" in up:
+        return "coursework"
+    if up in {"EDUCATION", "ACADEMIC BACKGROUND", "EDUCATION & TRAINING"} or up.startswith("EDUCATION"):
+        return "education"
+    if any(k in up for k in ("SKILL", "COMPETENC", "QUALIFICATION", "TECHNOLOG")) or up in {"ADDITIONAL", "ADDITIONAL INFORMATION"}:
+        return "skills"
+    if any(k in up for k in ("PROJECT", "VOLUNTEER", "EXTRACURRICULAR", "COMMUNITY", "ACTIVIT", "LEADERSHIP", "HONORS", "AWARDS")):
+        return "projects"
+    if "EXPERIENCE" in up or up in {"EMPLOYMENT", "EMPLOYMENT HISTORY", "INTERNSHIPS", "CLINICAL ROTATIONS"}:
+        return "experience"
+    if up in {"REFERENCES", "INTERESTS", "HOBBIES", "LANGUAGES", "PERSONAL"}:
+        return "other"
+    return None
+
+
 def _parse_plain_sentences(lines: list[str]) -> list[str]:
-    """Turn bullet-less Canva sentence lines into clean individual resume bullets."""
+    """Extract clean bullets from either explicit bulleted lines or bullet-less Canva sentence lines."""
+    has_explicit_bullets = any(_BULLET_PREFIX_RE.match(ln) for ln in lines)
     bullets: list[str] = []
+    if has_explicit_bullets:
+        for ln in lines:
+            if _BULLET_PREFIX_RE.match(ln):
+                clean = _BULLET_PREFIX_RE.sub("", ln).strip()
+                if clean:
+                    bullets.append(clean)
+            elif bullets and not ln.endswith(":"):
+                bullets[-1] = f"{bullets[-1]} {ln}".strip()
+        return [b for b in bullets if len(b) >= 14]
+
     buf = ""
     for ln in lines:
-        clean = re.sub(r"^[•\-\*▪]\s+", "", ln).strip()
+        clean = ln.strip()
         if not clean:
             continue
-        if re.match(r"^[•\-\*▪]\s+", ln):
-            if buf:
-                bullets.append(buf.strip())
-                buf = ""
-            bullets.append(clean)
-            continue
-        # Start a new bullet when line ends a previous sentence or starts with a capitalized action phrase
         if not buf:
             buf = clean
         elif buf.endswith(".") or (clean[0].isupper() and len(buf) >= 45):
@@ -291,13 +539,383 @@ def _parse_plain_sentences(lines: list[str]) -> list[str]:
     return [b for b in bullets if len(b) >= 18]
 
 
-def parse_cv_text_deterministic(raw_text: str) -> ExperienceGraphData:
-    """Fast, section-aware zero-LLM fallback parser supporting 1-col LaTeX and 2-col Canva PDFs."""
-    lines = [ln.strip() for ln in raw_text.splitlines() if ln.strip()]
-    verified_skills = [
-        VerifiedSkill(name=name, category=cat, source="resume")
-        for name, cat in extract_known_skills(raw_text)
+def _split_outside_parens(text: str) -> list[str]:
+    """Split a comma/semicolon-delimited skill list without splitting inside parentheses."""
+    parts: list[str] = []
+    buf: list[str] = []
+    depth = 0
+    for ch in text:
+        if ch == "(":
+            depth += 1
+            buf.append(ch)
+        elif ch == ")":
+            depth = max(0, depth - 1)
+            buf.append(ch)
+        elif ch in ",;|" and depth == 0:
+            parts.append("".join(buf))
+            buf = []
+        else:
+            buf.append(ch)
+    if buf:
+        parts.append("".join(buf))
+    return parts
+
+
+def _extract_explicit_skills_from_lines(skill_lines: list[str]) -> list[VerifiedSkill]:
+    """Parse explicit 'Category: item1, item2, ...' lines directly from a resume's SKILLS / ADDITIONAL section."""
+    out: list[VerifiedSkill] = []
+    seen: set[str] = set()
+    # Join wrapped lines cleanly
+    joined: list[str] = []
+    for ln in skill_lines:
+        clean = _BULLET_PREFIX_RE.sub("", ln).strip()
+        if not clean:
+            continue
+        if ":" in clean and len(clean.split(":", 1)[0]) <= 36:
+            joined.append(clean)
+        elif joined and not clean.lower().startswith("interests"):
+            joined[-1] = f"{joined[-1]} {clean}".strip()
+
+    for line in joined:
+        cat_raw, items_raw = line.split(":", 1)
+        cat = cat_raw.strip()
+        if cat.lower() in {"interests", "hobbies", "honors", "awards"}:
+            continue
+        # Strip qualifiers like "Fluent in", "Proficient in", "Familiar with", "Working knowledge of"
+        cleaned_items = re.sub(
+            r"\b(?:fluent|proficient|familiar|experienced|skilled)\s+(?:in|with)\b",
+            "",
+            items_raw,
+            flags=re.I,
+        )
+        raw_tokens = _split_outside_parens(cleaned_items)
+        expanded: list[str] = []
+        for tok in raw_tokens:
+            # Split simple 'X and Y' pairs outside parentheses (e.g. 'OCaml and Arduino')
+            if "(" not in tok and " and " in tok and len(tok.split()) <= 5:
+                expanded.extend(tok.split(" and "))
+            else:
+                expanded.append(tok)
+        for token in expanded:
+            item = token.strip(" .")
+            if not item or len(item) < 2 or len(item) > 65:
+                continue
+            # Skip non-skill conversational filler phrases
+            low_item = item.lower()
+            if any(phrase in low_item for phrase in ("talent for", "internet proficiency", "strong work ethic", "team player")):
+                continue
+            if len(item.split()) > 7 and "(" not in item:
+                continue
+            # Capitalize cleanly if item starts lowercase (e.g. 'business proficiency in French')
+            if item[0].islower():
+                item = item[0].upper() + item[1:]
+            key = low_item
+            if key not in seen:
+                seen.add(key)
+                out.append(VerifiedSkill(name=item, category=cat or "Core Competencies", source="resume"))
+    return out
+
+
+def _split_role_header(header_lines: list[str]) -> tuple[str, str, str, str, str]:
+    """Parse 1-3 header lines into (title, company, location, start_date, end_date)."""
+    joined = " | ".join(header_lines)
+    dm = _DATE_RANGE_RE.search(joined)
+    start_d, end_d = "", ""
+    if dm:
+        raw_d = dm.group(1).strip()
+        parts_d = re.split(r"\s*[–\-]\s*", raw_d, maxsplit=1)
+        start_d = _normalize_date_token(parts_d[0])
+        end_d = _normalize_date_token(parts_d[1]) if len(parts_d) > 1 else ""
+
+    cleaned_lines = [
+        re.sub(r"\(\s*\)", "", _DATE_RANGE_RE.sub("", ln)).strip(" ,|–-")
+        for ln in header_lines
     ]
+    cleaned_lines = [ln for ln in cleaned_lines if ln]
+
+    location = _extract_location(joined)
+    if location:
+        stripped_loc = [ln.replace(location, "").strip(" ,|–-") for ln in cleaned_lines]
+        cleaned_lines = [ln for ln in stripped_loc if ln]
+
+    if not cleaned_lines:
+        return ("Experience", "", location, start_d, end_d)
+
+    if len(cleaned_lines) == 1:
+        line0 = cleaned_lines[0]
+        if "," in line0:
+            parts = [p.strip() for p in line0.split(",") if p.strip()]
+            org_hints = (
+                "university", "hospital", "bank", "inc", "corp", "center", "institute",
+                "commission", "department", "restaurant", "loft", "network", "club", "college",
+                "school", "clinic", "solutions", "group", "missions", "company",
+            )
+            if len(parts) == 2 or any(any(h in p.lower() for h in org_hints) for p in parts):
+                return (parts[1][:100], parts[0][:100], location, start_d, end_d)
+            return (line0[:100], "", location, start_d, end_d)
+        if " - " in line0 or " — " in line0 or " – " in line0:
+            sp = re.split(r"\s*(?:—|–|-)\s*", line0, maxsplit=1)
+            return (sp[0][:100], sp[1][:100], location, start_d, end_d)
+        return (line0[:100], "", location, start_d, end_d)
+
+    line0 = cleaned_lines[0]
+    line1 = cleaned_lines[1]
+
+    # Special case: project subtitle line like "Personal Project Python, LangChain, FAISS"
+    if re.match(r"^(?:Personal|Collaborative|Team|Academic|Course|Side|Open[- ]Source)\s+Project\b", line1, re.I):
+        return (line0[:110], "", location, start_d, end_d)
+
+    # Heuristic: if line0 looks like an organization (ALL CAPS, or has Bank/University/Hospital/Inc/Center/Commission),
+    # then line0=company and line1=title; otherwise line0=title and line1=company.
+    org_signals = (
+        "university", "hospital", "bank", "inc", "corp", "center", "institute", "commission",
+        "department", "restaurant", "loft", "network", "club", "college", "school", "clinic",
+        "solutions", "group", "missions", "project", "children",
+    )
+    title_signals = (
+        "assistant", "intern", "analyst", "consultant", "engineer", "developer", "associate",
+        "coordinator", "manager", "director", "president", "captain", "member", "volunteer",
+        "nurse", "student", "researcher", "specialist", "lead", "winner", "boy", "representative",
+    )
+    line0_is_org = line0.isupper() or any(w in line0.lower() for w in org_signals)
+    line1_is_org = any(w in line1.lower() for w in org_signals)
+    line0_is_title = any(w in line0.lower() for w in title_signals)
+    line1_is_title = any(w in line1.lower() for w in title_signals)
+
+    if line0_is_org and not line1_is_org:
+        return (line1[:100], line0[:100], location, start_d, end_d)
+    if line1_is_org and not line0_is_org:
+        return (line0[:100], line1[:100], location, start_d, end_d)
+    if line1_is_title and not line0_is_title:
+        return (line1[:100], line0[:100], location, start_d, end_d)
+    if line0_is_title and not line1_is_title:
+        return (line0[:100], line1[:100], location, start_d, end_d)
+    return (line1[:100], line0[:100], location, start_d, end_d)
+
+
+def _parse_role_blocks(lines: list[str], fallback_title: str = "Experience") -> list[tuple[str, str, str, str, str, list[str]]]:
+    """Split a section's lines into distinct (title, company, location, start, end, bullets) entries."""
+    if not lines:
+        return []
+
+    has_bullets = any(_BULLET_PREFIX_RE.match(ln) for ln in lines)
+    blocks: list[tuple[list[str], list[str]]] = []
+
+    if has_bullets:
+        cur_headers: list[str] = []
+        cur_bullets: list[str] = []
+        for ln in lines:
+            is_b = bool(_BULLET_PREFIX_RE.match(ln))
+            # Sub-headers like "Selected Transactions:" stay inside current role
+            if ln.endswith(":") and len(ln) <= 36 and cur_bullets:
+                continue
+            if is_b:
+                cur_bullets.append(ln)
+            else:
+                if cur_bullets:
+                    # A continuation line starting with lowercase is NEVER a new role header!
+                    if ln[0].islower():
+                        cur_bullets[-1] = f"{cur_bullets[-1]} {ln}".strip()
+                        continue
+                    looks_like_new_role = bool(_DATE_RANGE_RE.search(ln)) or (
+                        len(ln) <= 78
+                        and ln[0].isupper()
+                        and not ln.endswith(".")
+                        and ("," in ln or " - " in ln or " – " in ln or ln.isupper() or len(ln.split()) <= 6)
+                    )
+                    if looks_like_new_role:
+                        blocks.append((cur_headers, cur_bullets))
+                        cur_headers = [ln]
+                        cur_bullets = []
+                    else:
+                        cur_bullets[-1] = f"{cur_bullets[-1]} {ln}".strip()
+                else:
+                    cur_headers.append(ln)
+        if cur_headers or cur_bullets:
+            blocks.append((cur_headers, cur_bullets))
+    else:
+        # Bullet-less Canva / sentence-based experience blocks split by date lines
+        cur_headers = []
+        cur_body: list[str] = []
+
+        def _is_short_hdr(s: str) -> bool:
+            return len(s) <= 52 and not s.endswith(".") and len(s.split()) <= 6
+
+        for idx, ln in enumerate(lines):
+            dm = _DATE_RANGE_RE.search(ln)
+            if dm:
+                # Pop up to 2 short header lines (e.g., Role + Company) sitting immediately above the date line
+                popped_hdrs: list[str] = []
+                while cur_body and len(popped_hdrs) < 2 and _is_short_hdr(cur_body[-1]):
+                    popped_hdrs.insert(0, cur_body.pop())
+                if popped_hdrs:
+                    if cur_headers or cur_body:
+                        blocks.append((cur_headers, cur_body))
+                    cur_headers = [*popped_hdrs, ln]
+                    cur_body = []
+                elif not cur_body and cur_headers:
+                    cur_headers.append(ln)
+                else:
+                    if cur_headers or cur_body:
+                        blocks.append((cur_headers, cur_body))
+                    cur_headers = [ln]
+                    cur_body = []
+            elif not cur_headers and idx == 0:
+                cur_headers = [ln]
+            elif not cur_body and len(cur_headers) == 1 and _is_short_hdr(ln):
+                cur_headers.append(ln)
+            else:
+                cur_body.append(ln)
+        if cur_headers or cur_body:
+            blocks.append((cur_headers, cur_body))
+
+    parsed: list[tuple[str, str, str, str, str, list[str]]] = []
+    for hdrs, body in blocks:
+        bullets = _parse_plain_sentences(body)
+        if not bullets and not hdrs:
+            continue
+        title, company, loc, sd, ed = _split_role_header(hdrs)
+        if not title:
+            title = fallback_title
+        parsed.append((title, company, loc, sd, ed, bullets))
+    return parsed
+
+
+def _parse_educations(edu_lines: list[str], coursework_lines: list[str]) -> list[EducationNode]:
+    if not edu_lines:
+        return []
+    school_kw = ("university", "college", "collegiate", "high school", "academy", "institute", "school")
+    non_school_starts = (
+        "cumulative gpa", "gpa", "cgpa", "minor:", "minor ", "honors:", "honors ",
+        "dean's list", "relevant coursework", "coursework:", "activities:", "school of engineering",
+        "college of arts", "wharton school", "bachelor", "master", "b.sc", "b.s.", "m.s.", "candidate for",
+        "high school diploma", "diploma", "associate of", "academic average",
+    )
+    groups: list[list[str]] = []
+    for ln in edu_lines:
+        clean = _BULLET_PREFIX_RE.sub("", ln).strip()
+        low = clean.lower()
+        is_bullet = bool(_BULLET_PREFIX_RE.match(ln))
+        starts_as_detail = any(low.startswith(p) for p in non_school_starts)
+        has_school = any(k in low for k in school_kw) and not starts_as_detail
+        is_inline_school_bullet = is_bullet and has_school and "|" in clean
+        if has_school and (not is_bullet or is_inline_school_bullet) and groups:
+            # If the current group doesn't yet contain a school line (e.g., degree came on line 1, university on line 2),
+            # keep this university inside the SAME education entry!
+            cur_has_school = any(
+                any(k in _BULLET_PREFIX_RE.sub("", gl).lower() for k in school_kw)
+                and not any(_BULLET_PREFIX_RE.sub("", gl).lower().startswith(p) for p in non_school_starts)
+                for gl in groups[-1]
+            )
+            if cur_has_school:
+                groups.append([ln])
+            else:
+                groups[-1].append(ln)
+        elif not groups:
+            groups.append([ln])
+        else:
+            groups[-1].append(ln)
+
+    cw_list: list[str] = []
+    if coursework_lines:
+        cw_blob = " ".join(coursework_lines)
+        cw_list = [c.strip(" .;") for c in re.split(r"[,;]", cw_blob) if len(c.strip()) >= 3][:10]
+
+    educations: list[EducationNode] = []
+    for idx, grp in enumerate(groups[:3]):
+        blob = " ".join(grp)
+        dm = _DATE_RANGE_RE.search(blob)
+        sd, ed = "", ""
+        if dm:
+            parts_d = re.split(r"\s*[–\-]\s*", dm.group(1), maxsplit=1)
+            sd = _normalize_date_token(parts_d[0])
+            ed = _normalize_date_token(parts_d[1]) if len(parts_d) > 1 else ""
+        gpa_m = re.search(
+            r"(?:Cumulative\s+)?(?:C?G\.?P\.?A\.?|Academic Average)\s*:?\s*([0-9.]+(?:\s*/\s*[0-9.]+)?%?)",
+            blob,
+            re.I,
+        )
+        gpa_val = re.sub(r"\s*/\s*", "/", gpa_m.group(1).strip()) if gpa_m else ""
+        location = _extract_location(blob)
+
+        # Find institution line (prefer line containing a school keyword)
+        inst_line = grp[0]
+        for gl in grp:
+            cl = _BULLET_PREFIX_RE.sub("", gl).strip()
+            low_cl = cl.lower()
+            if any(k in low_cl for k in school_kw) and not any(low_cl.startswith(p) for p in non_school_starts):
+                inst_line = cl
+                break
+        inst = _DATE_RANGE_RE.sub("", _BULLET_PREFIX_RE.sub("", inst_line)).strip(" ,|–-")
+        if gpa_m:
+            inst = inst.replace(gpa_m.group(0), "").strip(" ,|–-")
+        if location and inst.endswith(location):
+            inst = inst[: -len(location)].strip(" ,|–-")
+        elif location and f", {location}" in inst:
+            inst = inst.replace(f", {location}", "").strip(" ,|–-")
+        elif location:
+            inst = inst.replace(location, "").strip(" ,|–-")
+        if inst.lower().endswith("university of"):
+            city = location.split(",", 1)[0].strip()
+            if city:
+                inst = f"{inst} {city}"
+
+        # Find degree line (explicit degree keyword across ANY line in the group, excluding the chosen inst_line)
+        deg = ""
+        for gl in grp:
+            c = _BULLET_PREFIX_RE.sub("", gl).strip()
+            if c == inst_line and len(grp) > 1:
+                continue
+            low_c = c.lower()
+            if any(k in low_c for k in ("bachelor", "master", "b.sc", "b.s.", "bse", "bsn", "bs in", "ba in", "diploma", "candidate for", "high school", "degree", "cum laude", "honor")):
+                deg_clean = _DATE_RANGE_RE.sub("", c).strip(" ,|–-")
+                if gpa_m:
+                    deg_clean = deg_clean.replace(gpa_m.group(0), "").strip(" ,|–-")
+                deg = deg_clean[:130]
+                break
+        if not deg:
+            if any(k in blob.lower() for k in ("collegiate", "high school")):
+                deg = "High School Diploma"
+            else:
+                other_lines = [
+                    _BULLET_PREFIX_RE.sub("", gl).strip()
+                    for gl in grp
+                    if _BULLET_PREFIX_RE.sub("", gl).strip() != inst_line
+                    and not _BULLET_PREFIX_RE.sub("", gl).strip().lower().startswith("relevant coursework")
+                ]
+                deg = _DATE_RANGE_RE.sub("", other_lines[0]).strip(" ,|–-")[:120] if other_lines else ""
+
+        # Inline coursework inside education lines (match per-line so a following college never leaks in!)
+        entry_cw = list(cw_list) if idx == 0 else []
+        if not entry_cw:
+            for gl in grp:
+                cw_m = re.search(r"Relevant Coursework\s*:\s*(.+)$", _BULLET_PREFIX_RE.sub("", gl).strip(), re.I)
+                if cw_m:
+                    entry_cw = [c.strip(" .;") for c in re.split(r"[,;]", cw_m.group(1)) if len(c.strip()) >= 3][:10]
+                    break
+
+        if not deg and " | " in inst:
+            inst_p, deg_p = inst.split(" | ", 1)
+            inst, deg = inst_p.strip(), deg_p.strip()
+
+        educations.append(
+            EducationNode(
+                institution=inst[:120],
+                degree=deg[:130],
+                location=location,
+                start_date=sd,
+                end_date=ed,
+                gpa=gpa_val,
+                coursework=entry_cw,
+            )
+        )
+    return educations
+
+
+def parse_cv_text_deterministic(raw_text: str) -> ExperienceGraphData:
+    """Universal section-aware zero-LLM resume parser for all industries & PDF formats."""
+    cleaned_raw = _clean_extracted_text(raw_text)
+    lines = [ln.strip() for ln in cleaned_raw.splitlines() if ln.strip()]
 
     section = "header"
     sec_lines: dict[str, list[str]] = {
@@ -306,202 +924,66 @@ def parse_cv_text_deterministic(raw_text: str) -> ExperienceGraphData:
         "skills": [],
         "experience": [],
         "projects": [],
-        "volunteer": [],
         "education": [],
+        "coursework": [],
         "other": [],
     }
     for ln in lines:
-        upper = re.sub(r"[^A-Z ]", "", ln.upper()).strip()
-        if len(upper) <= 34:
-            if upper in {"CONTACT", "CONTACT INFORMATION"}:
-                section = "header"
-                continue
-            if upper in {"PROFILE", "SUMMARY", "OBJECTIVE", "ABOUT ME", "PROFESSIONAL SUMMARY"}:
-                section = "profile"
-                continue
-            if upper in {"SKILLS", "TECHNICAL SKILLS", "CORE COMPETENCIES", "TECHNOLOGIES", "KEY SKILLS"}:
-                section = "skills"
-                continue
-            if upper in {"EXPERIENCE", "WORK EXPERIENCE", "PROFESSIONAL EXPERIENCE", "EMPLOYMENT", "EMPLOYMENT HISTORY"}:
-                section = "experience"
-                continue
-            if upper in {"PROJECTS", "TECHNICAL PROJECTS", "PERSONAL PROJECTS", "SELECTED PROJECTS"}:
-                section = "projects"
-                continue
-            if upper in {"VOLUNTEER", "VOLUNTEER EXPERIENCE", "VOLUNTEERING", "ACTIVITIES", "EXTRACURRICULAR ACTIVITIES", "LEADERSHIP"}:
-                section = "volunteer"
-                continue
-            if upper in {"EDUCATION", "ACADEMIC BACKGROUND"}:
-                section = "education"
-                continue
-            if upper in {"REFERENCES", "INTERESTS", "HOBBIES", "LANGUAGES"}:
-                section = "other"
-                continue
+        detected = _classify_section_heading(ln)
+        if detected is not None:
+            section = detected
+            continue
         sec_lines[section].append(ln)
 
-    # 1. Projects section (explicit bullets or sentences)
-    projects: list[ProjectNode] = []
-    if sec_lines["projects"]:
-        cur_name = ""
-        cur_date = ""
-        cur_bullets: list[str] = []
-        for ln in sec_lines["projects"]:
-            if re.match(r"^[•\-\*▪]\s+", ln):
-                cur_bullets.append(re.sub(r"^[•\-\*▪]\s+", "", ln).strip())
-            elif cur_bullets and not _DATE_RANGE_RE.search(ln):
-                cur_bullets[-1] = f"{cur_bullets[-1]} {ln}".strip()
-            else:
-                if cur_name and cur_bullets:
-                    projects.append(
-                        ProjectNode(
-                            name=cur_name,
-                            date=cur_date,
-                            tech_stack=[s for s, _ in extract_known_skills(f"{cur_name} {' '.join(cur_bullets)}")][:6],
-                            bullets=cur_bullets[:4],
-                            source="resume",
-                        )
-                    )
-                    cur_bullets = []
-                dm = _DATE_RANGE_RE.search(ln)
-                if dm:
-                    cur_date = dm.group(1)
-                    cur_name = ln[: dm.start()].strip(" |–-")
-                elif not cur_name:
-                    cur_name = ln[:100]
-        if cur_name and cur_bullets:
-            projects.append(
-                ProjectNode(
-                    name=cur_name,
-                    date=cur_date,
-                    tech_stack=[s for s, _ in extract_known_skills(f"{cur_name} {' '.join(cur_bullets)}")][:6],
-                    bullets=cur_bullets[:4],
-                    source="resume",
-                )
-            )
+    # 1. Verified skills = canonical skills across entire CV + explicit skills declared in SKILLS/ADDITIONAL sections
+    skills_by_key: dict[str, VerifiedSkill] = {}
+    for sk in _extract_explicit_skills_from_lines(sec_lines["skills"]):
+        skills_by_key[sk.name.lower()] = sk
+    for name, cat in extract_known_skills(cleaned_raw):
+        skills_by_key.setdefault(name.lower(), VerifiedSkill(name=name, category=cat, source="resume"))
+    verified_skills = list(skills_by_key.values())
 
-    # Volunteer section -> structured ProjectNode entries so they're preserved in tailoring!
-    if sec_lines["volunteer"]:
-        vol_name = ""
-        vol_lines: list[str] = []
-        for ln in sec_lines["volunteer"]:
-            is_title_line = (
-                len(ln) <= 45
-                and not ln.endswith(",")
-                and (
-                    " - " in ln
-                    or ln.istitle()
-                    or (len(ln.split()) <= 4 and ln[0].isupper() and not ln.lower().startswith(("help ", "make ", "organize ", "assist ")))
-                )
-            )
-            if is_title_line and vol_lines:
-                projects.append(
-                    ProjectNode(
-                        name=vol_name or "Volunteer Activity",
-                        date="Volunteer",
-                        bullets=_parse_plain_sentences(vol_lines)[:3] or [" ".join(vol_lines)],
-                        source="resume",
-                    )
-                )
-                vol_name = ln.rstrip(".")
-                vol_lines = []
-            elif not vol_name:
-                vol_name = ln.rstrip(".")
-            else:
-                vol_lines.append(ln)
-        if vol_name:
-            projects.append(
-                ProjectNode(
-                    name=vol_name,
-                    date="Volunteer",
-                    bullets=_parse_plain_sentences(vol_lines)[:3] or ([" ".join(vol_lines)] if vol_lines else []),
-                    source="resume",
-                )
-            )
-
-    # 2. Work Experiences (handles BOTH bulleted LaTeX resumes AND bullet-less multi-role Canva resumes!)
+    # 2. Work Experiences
     experiences: list[WorkExperienceNode] = []
-    exp_lines = sec_lines["experience"]
-    if exp_lines:
-        cur_title = ""
-        cur_company = ""
-        cur_start = ""
-        cur_end = ""
-        cur_body: list[str] = []
+    for title, company, loc, sd, ed, bullets in _parse_role_blocks(sec_lines["experience"]):
+        if not bullets and not company:
+            continue
+        experiences.append(
+            WorkExperienceNode(
+                title=title,
+                company=company,
+                location=loc,
+                start_date=sd,
+                end_date=ed or ("Present" if sd else ""),
+                bullets=bullets[:6],
+                skills=[s for s, _ in extract_known_skills(" ".join(bullets))][:6],
+                source="resume",
+            )
+        )
 
-        def _flush_exp() -> None:
-            if not cur_title and not cur_company:
-                return
-            bullets = _parse_plain_sentences(cur_body)
-            if bullets:
-                experiences.append(
-                    WorkExperienceNode(
-                        title=(cur_title or cur_company)[:100],
-                        company=cur_company[:100],
-                        start_date=cur_start,
-                        end_date=cur_end or "Present",
-                        bullets=bullets[:6],
-                        skills=[s for s, _ in extract_known_skills(" ".join(bullets))][:6],
-                        source="resume",
-                    )
-                )
+    # 3. Projects / Volunteer / Leadership / Extracurriculars
+    projects: list[ProjectNode] = []
+    for title, company, _loc, sd, ed, bullets in _parse_role_blocks(sec_lines["projects"], fallback_title="Project"):
+        if not bullets and not title:
+            continue
+        proj_name = f"{title} — {company}" if (company and company.lower() not in title.lower()) else title
+        date_str = f"{sd} - {ed}".strip(" -") if (sd or ed) else ""
+        url_m = re.search(r"([a-z0-9-]+\.(?:dev|me|io|com|org|app)(?:/[\w-]+)?)", f"{proj_name} {' '.join(bullets)}", re.I)
+        extracted_url = url_m.group(1) if url_m else ""
+        if extracted_url:
+            proj_name = re.sub(rf"\s*\({re.escape(extracted_url)}\)", "", proj_name, flags=re.I).strip()
+        projects.append(
+            ProjectNode(
+                name=proj_name[:110],
+                date=date_str,
+                url=extracted_url,
+                tech_stack=[s for s, _ in extract_known_skills(f"{proj_name} {' '.join(bullets)}")][:6],
+                bullets=bullets[:4],
+                source="resume",
+            )
+        )
 
-        for idx, ln in enumerate(exp_lines):
-            dm = _DATE_RANGE_RE.search(ln)
-            is_bullet = bool(re.match(r"^[•\-\*▪]\s+", ln))
-            if dm and not is_bullet:
-                # Company + date line (or "Title - Company | 2021 - 2023")
-                before_date = ln[: dm.start()].strip(" |–-")
-                date_str = dm.group(1)
-                parts_d = re.split(r"\s*[–\-]\s*", date_str, maxsplit=1)
-                d_start = parts_d[0].strip()
-                d_end = parts_d[1].strip() if len(parts_d) > 1 else "Present"
-
-                # Check if previous buffered line was a short role title (e.g. "Cook", "Barista", "Cashier")
-                if cur_body and len(cur_body[-1]) <= 42 and not cur_body[-1].endswith(".") and len(cur_body[-1].split()) <= 5:
-                    next_title = cur_body.pop()
-                    _flush_exp()
-                    cur_title = next_title
-                    cur_company = before_date
-                elif not cur_body and cur_title and not cur_company:
-                    cur_company = before_date
-                else:
-                    _flush_exp()
-                    if " - " in before_date or " — " in before_date or " | " in before_date:
-                        sp = re.split(r"\s*(?:—|-|\|)\s*", before_date, maxsplit=1)
-                        cur_title = sp[0].strip()
-                        cur_company = sp[1].strip() if len(sp) > 1 else ""
-                    else:
-                        cur_title = before_date
-                        cur_company = ""
-                cur_start = d_start
-                cur_end = d_end
-                cur_body = []
-            elif not is_bullet and not cur_title and idx == 0:
-                if " - " in ln or " — " in ln:
-                    sp = re.split(r"\s*(?:—|-)\s*", ln, maxsplit=1)
-                    cur_title = sp[0].strip()
-                    cur_company = sp[1].strip() if len(sp) > 1 else ""
-                else:
-                    cur_title = ln[:100]
-            else:
-                cur_body.append(ln)
-        _flush_exp()
-
-        # Fallback if experience lines had no recognizable date headers
-        if not experiences:
-            bullets = _parse_plain_sentences(exp_lines[1:] if len(exp_lines) > 1 else exp_lines)
-            if bullets:
-                experiences.append(
-                    WorkExperienceNode(
-                        title=exp_lines[0][:100],
-                        company="",
-                        bullets=bullets[:6],
-                        skills=[s.name for s in verified_skills[:8]],
-                        source="resume",
-                    )
-                )
-
-    # 3. Education (supports universities, colleges, AND high schools / collegiates!)
+    # 4. Education (supports multiple degrees + coursework + GPA/Average)
     edu_pool = sec_lines["education"] or [
         ln
         for ln in lines
@@ -510,38 +992,12 @@ def parse_cv_text_deterministic(raw_text: str) -> ExperienceGraphData:
             for kw in ("university", "college", "collegiate", "high school", "secondary", "bachelor", "master", "b.sc", "b.s.", "m.s.", "diploma")
         )
     ]
-    educations: list[EducationNode] = []
-    if edu_pool:
-        edu_blob = " ".join(edu_pool)
-        dm = _DATE_RANGE_RE.search(edu_blob)
-        e_start, e_end = "", ""
-        if dm:
-            parts_d = re.split(r"\s*[–\-]\s*", dm.group(1), maxsplit=1)
-            e_start = parts_d[0].strip()
-            e_end = parts_d[1].strip() if len(parts_d) > 1 else ""
-        gpa_m = re.search(r"(?:GPA|Academic Average)\s*:?\s*([0-9.]+%?)", edu_blob, re.I)
-        inst = edu_pool[0].strip(" ,")[:120]
-        deg = ""
-        for ln in edu_pool[1:]:
-            if any(k in ln.lower() for k in ("bachelor", "master", "b.sc", "b.s.", "diploma", "high school", "degree", "honor", "average")):
-                deg = ln[:120]
-                break
-        if not deg:
-            deg = "High School Diploma" if any(k in edu_blob.lower() for k in ("collegiate", "high school")) else (edu_pool[1][:120] if len(edu_pool) > 1 else "Degree")
-        educations.append(
-            EducationNode(
-                institution=inst,
-                degree=deg,
-                start_date=e_start,
-                end_date=e_end,
-                gpa=gpa_m.group(1) if gpa_m else "",
-            )
-        )
+    educations = _parse_educations(edu_pool, sec_lines["coursework"])
 
-    # 4. Contact & Summary
+    # 5. Contact & Summary
     header_text = "\n".join(sec_lines["header"][:10])
     email_m = re.search(r"[\w.+-]+@[\w-]+\.[\w.-]+", header_text)
-    phone_m = re.search(r"(\+?\d{1,2}[\s.-]?)?\(?\d{3}\)?[\s.-]+\d{3}[\s.-]+\d{4}", header_text)
+    phone_m = re.search(r"(\+?\d{1,2}[ \t.-])?\(?\d{3}\)?[ \t.-]+\d{3}[ \t.-]+\d{4}", header_text)
     gh_m = re.search(r"(?:https?://)?(?:www\.)?github\.com/[\w-]+", header_text, re.I)
     li_m = re.search(r"(?:https?://)?(?:www\.)?linkedin\.com/in/[\w-]+", header_text, re.I)
     full_name = ""
@@ -550,13 +1006,14 @@ def parse_cv_text_deterministic(raw_text: str) -> ExperienceGraphData:
         if _looks_like_person_name(first_line):
             full_name = first_line[:80]
     if not full_name:
-        name_intro = re.search(r"\b(?:my (?:legal )?name is)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+){1,2})\b", raw_text, re.I)
+        name_intro = re.search(
+            r"\b(?:my (?:legal )?name is)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+){1,2})\b",
+            cleaned_raw,
+            re.I,
+        )
         if name_intro:
             full_name = name_intro.group(1).strip()
-    location = ""
-    loc_m = re.search(r"\b([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?,\s*[A-Z]{2})\b", header_text)
-    if loc_m:
-        location = loc_m.group(1)
+    location = _extract_location(header_text)
 
     contact = ParsedContactInfo(
         full_name=full_name,
@@ -569,6 +1026,7 @@ def parse_cv_text_deterministic(raw_text: str) -> ExperienceGraphData:
 
     profile_lines = [ln for ln in sec_lines["profile"] if len(ln.strip()) >= 8 and not ln.strip().isdigit()]
     summary = " ".join(profile_lines)[:500].strip()
+
     return ExperienceGraphData(
         contact=contact,
         summary=summary,
@@ -598,57 +1056,39 @@ async def fetch_github_projects(username_or_url: str, max_repos: int = 6) -> lis
             return []
         repos = resp.json()
 
-        owned = [
-            r
-            for r in repos
-            if not r.get("fork", False)
-            and r.get("name", "").lower() != username.lower()
-            and r.get("language") is not None
-        ]
-        owned.sort(key=lambda r: (r.get("stargazers_count", 0), r.get("pushed_at", "")), reverse=True)
-        selected = owned[:max_repos]
-
         projects: list[ProjectNode] = []
-        for repo in selected:
-            name = repo["name"]
+        for repo in repos:
+            if repo.get("fork"):
+                continue
+            name = repo.get("name", "")
             desc = (repo.get("description") or "").strip()
             lang = repo.get("language") or ""
-            readme_text = ""
-            readme_resp = await client.get(f"{_GITHUB_API}/repos/{username}/{name}/readme")
-            if readme_resp.status_code == 200:
-                rdata = readme_resp.json()
-                if rdata.get("encoding") == "base64":
-                    readme_text = base64.b64decode(rdata["content"].replace("\n", "")).decode(
-                        "utf-8", errors="replace"
-                    )[:4000]
+            topics = repo.get("topics") or []
+            stars = int(repo.get("stargazers_count") or 0)
+            url = repo.get("html_url", "")
+            pushed = (repo.get("pushed_at") or "")[:4]
 
-            combined = f"{lang} {desc}\n{readme_text}"
-            verified_tech = [t for t, _ in extract_known_skills(combined)]
-            if lang and lang.lower() not in {t.lower() for t in verified_tech}:
-                verified_tech.insert(0, lang)
-
+            verified_tech = list(dict.fromkeys([t for t in [lang, *topics] if t]))
             bullets: list[str] = []
             if desc:
                 bullets.append(desc)
-            for line in readme_text.splitlines():
-                clean = re.sub(r"^[•\-\*]\s+", "", line.strip())
-                if re.match(r"^[•\-\*]\s+", line.strip()) and 25 <= len(clean) <= 180:
-                    bullets.append(clean)
-                    if len(bullets) >= 3:
-                        break
-            if not bullets:
-                bullets.append(f"Built {name} using {', '.join(verified_tech[:4]) or lang}.")
+            if verified_tech:
+                bullets.append(
+                    f"Built with {', '.join(verified_tech[:6])}"
+                    + (f" ({stars} GitHub stars)." if stars > 0 else ".")
+                )
 
-            pushed = (repo.get("pushed_at") or "")[:7]
             projects.append(
                 ProjectNode(
                     name=name,
                     date=pushed,
-                    url=repo.get("html_url", ""),
+                    url=url,
                     tech_stack=verified_tech[:6],
-                    github_verified_tech=verified_tech[:10],
-                    bullets=bullets[:4],
+                    github_verified_tech=verified_tech[:8],
+                    bullets=bullets or [f"Public GitHub repository: {url}"],
                     source="github",
                 )
             )
+            if len(projects) >= max_repos:
+                break
         return projects

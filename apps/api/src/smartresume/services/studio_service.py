@@ -44,6 +44,8 @@ from smartresume.domain.experience import (
 from smartresume.integrations.enrichers import (
     extract_text_from_cv_bytes,
     fetch_github_projects,
+    image_mime_type,
+    is_image_resume,
 )
 from smartresume.integrations.storage import StorageBackend
 
@@ -206,7 +208,10 @@ class StudioService:
     ) -> ExperienceGraphData:
         r2_key = f"users/{user_id}/uploads/{uuid.uuid4().hex}_{filename}"
         await self.storage.put_bytes(r2_key, data)
-        text = extract_text_from_cv_bytes(filename, data)
+        if is_image_resume(filename):
+            text = await self.router.extract_text_from_image(data, mime_type=image_mime_type(filename))
+        else:
+            text = extract_text_from_cv_bytes(filename, data)
         parsed, _model_used = await self.tailor.parse_cv_to_graph(text)
 
         # Clean replace by default: never leak skills/projects from a prior candidate/CV

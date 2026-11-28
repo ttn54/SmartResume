@@ -183,9 +183,12 @@ async def upload_cv(
     data = await file.read()
     if not data:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Uploaded file is empty.")
-    return await StudioService(session, storage, router_ai).ingest_cv(
-        current_user.id, file.filename or "resume.txt", data, keep_github=keep_github
-    )
+    try:
+        return await StudioService(session, storage, router_ai).ingest_cv(
+            current_user.id, file.filename or "resume.txt", data, keep_github=keep_github
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
 
 @router.post("/experience-graph/enrich-github", response_model=ExperienceGraphData)
