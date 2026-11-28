@@ -2,9 +2,9 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { PublicNavbar } from "@/components/Navbar";
-import { apiFetch, setStoredToken } from "@/lib/api";
+import { API_BASE, apiFetch, setStoredToken } from "@/lib/api";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -12,6 +12,13 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [oauth, setOauth] = useState<{ google: boolean; github: boolean }>({ google: false, github: false });
+
+  useEffect(() => {
+    apiFetch<{ google: boolean; github: boolean }>("/api/v1/auth/oauth/providers")
+      .then(setOauth)
+      .catch(() => undefined);
+  }, []);
 
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -39,6 +46,30 @@ export default function LoginPage() {
           <h1 className="text-2xl font-bold">Welcome back</h1>
           <p className="mt-1 text-sm text-slate-500">Sign in to your SmartResume workspace.</p>
 
+          {(oauth.google || oauth.github) && (
+            <div className="mt-5 space-y-2">
+              {oauth.google && (
+                <a
+                  href={`${API_BASE}/api/v1/auth/oauth/google/start`}
+                  className="flex w-full items-center justify-center gap-2 rounded-full border border-slate-300 py-2.5 text-sm font-semibold hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800"
+                >
+                  Continue with Google
+                </a>
+              )}
+              {oauth.github && (
+                <a
+                  href={`${API_BASE}/api/v1/auth/oauth/github/start`}
+                  className="flex w-full items-center justify-center gap-2 rounded-full border border-slate-300 py-2.5 text-sm font-semibold hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800"
+                >
+                  Continue with GitHub
+                </a>
+              )}
+              <div className="relative my-4 text-center text-xs text-slate-400">
+                <span className="bg-white px-2 dark:bg-slate-900">or sign in with email</span>
+              </div>
+            </div>
+          )}
+
           <form onSubmit={onSubmit} className="mt-6 space-y-4">
             <div>
               <label className="text-xs font-semibold uppercase text-slate-500">Email</label>
@@ -51,7 +82,12 @@ export default function LoginPage() {
               />
             </div>
             <div>
-              <label className="text-xs font-semibold uppercase text-slate-500">Password</label>
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-semibold uppercase text-slate-500">Password</label>
+                <Link href="/forgot-password" className="text-xs font-medium text-indigo-600 hover:underline">
+                  Forgot password?
+                </Link>
+              </div>
               <input
                 type="password"
                 required

@@ -48,6 +48,17 @@ async def get_current_user(
             detail="Authentication required.",
         )
 
+    if raw_token.startswith("sr_ext_"):
+        from smartresume.services.auth_service import AuthService
+
+        user = await AuthService(session, cfg).authenticate_extension_token(raw_token)
+        if user is None or not user.is_active:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid or revoked extension token.",
+            )
+        return user
+
     try:
         user_id = decode_access_token(raw_token, cfg)
     except AuthError as exc:

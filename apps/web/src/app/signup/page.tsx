@@ -2,9 +2,9 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { PublicNavbar } from "@/components/Navbar";
-import { apiFetch, setStoredToken } from "@/lib/api";
+import { API_BASE, apiFetch, setStoredToken } from "@/lib/api";
 
 export default function SignupPage() {
   const router = useRouter();
@@ -13,6 +13,13 @@ export default function SignupPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [oauth, setOauth] = useState<{ google: boolean; github: boolean }>({ google: false, github: false });
+
+  useEffect(() => {
+    apiFetch<{ google: boolean; github: boolean }>("/api/v1/auth/oauth/providers")
+      .then(setOauth)
+      .catch(() => undefined);
+  }, []);
 
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -24,6 +31,21 @@ export default function SignupPage() {
         body: JSON.stringify({ full_name: fullName, email, password }),
       });
       setStoredToken(data.access_token);
+
+      // Carry over demo resume text from /start into Resume Studio automatically
+      const pendingCv = typeof window !== "undefined" ? window.sessionStorage.getItem("sr_demo_resume_text") : null;
+      if (pendingCv && pendingCv.trim().length >= 30) {
+        try {
+          const fd = new FormData();
+          fd.append("file", new Blob([pendingCv], { type: "text/plain" }), "demo_resume.txt");
+          await apiFetch("/api/v1/experience-graph/upload-cv", { method: "POST", body: fd });
+          window.sessionStorage.removeItem("sr_demo_resume_text");
+          router.push("/app/resumes");
+          return;
+        } catch {
+          // Proceed normally if auto-import fails
+        }
+      }
       router.push("/app");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Signup failed");
@@ -39,8 +61,32 @@ export default function SignupPage() {
         <div className="rounded-3xl border border-slate-200 bg-white p-8 shadow-sm dark:border-slate-800 dark:bg-slate-900">
           <h1 className="text-2xl font-bold">Create your SmartResume account</h1>
           <p className="mt-1 text-sm text-slate-500">
-            Includes 5 free Auto-Apply credits and your own `@mail.smartresume.dev` Smart Reply Inbox.
+            Start free with 3 tailored resumes/month, 5 bonus credits, and your own Smart Reply Inbox alias.
           </p>
+
+          {(oauth.google || oauth.github) && (
+            <div className="mt-5 space-y-2">
+              {oauth.google && (
+                <a
+                  href={`${API_BASE}/api/v1/auth/oauth/google/start`}
+                  className="flex w-full items-center justify-center gap-2 rounded-full border border-slate-300 py-2.5 text-sm font-semibold hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800"
+                >
+                  Continue with Google
+                </a>
+              )}
+              {oauth.github && (
+                <a
+                  href={`${API_BASE}/api/v1/auth/oauth/github/start`}
+                  className="flex w-full items-center justify-center gap-2 rounded-full border border-slate-300 py-2.5 text-sm font-semibold hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800"
+                >
+                  Continue with GitHub
+                </a>
+              )}
+              <div className="relative my-4 text-center text-xs text-slate-400">
+                <span className="bg-white px-2 dark:bg-slate-900">or sign up with email</span>
+              </div>
+            </div>
+          )}
 
           <form onSubmit={onSubmit} className="mt-6 space-y-4">
             <div>
@@ -49,7 +95,7 @@ export default function SignupPage() {
                 required
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
-                placeholder="Zen Nguyen"
+                placeholder="Alex Rivera"
                 className="mt-1 w-full rounded-xl border border-slate-300 bg-transparent px-3.5 py-2.5 text-sm dark:border-slate-700"
               />
             </div>
@@ -84,7 +130,19 @@ export default function SignupPage() {
             </button>
           </form>
 
-          <p className="mt-5 text-center text-sm text-slate-500">
+          <p className="mt-4 text-center text-[11px] text-slate-400">
+            By signing up you agree to our{" "}
+            <Link href="/terms" className="underline">
+              Terms
+            </Link>{" "}
+            and{" "}
+            <Link href="/privacy" className="underline">
+              Privacy Policy
+            </Link>
+            .
+          </p>
+
+          <p className="mt-4 text-center text-sm text-slate-500">
             Already have an account?{" "}
             <Link href="/login" className="font-semibold text-indigo-600 hover:underline">
               Log in

@@ -2,8 +2,20 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { CheckCircle2, KeyRound, Loader2, LogOut, ShieldCheck, User } from "lucide-react";
-import { apiFetch, setStoredToken } from "@/lib/api";
+import {
+  CheckCircle2,
+  Copy,
+  Download,
+  KeyRound,
+  Loader2,
+  LogOut,
+  MailCheck,
+  Puzzle,
+  ShieldCheck,
+  Trash2,
+  User,
+} from "lucide-react";
+import { apiFetch, apiFetchBlob, setStoredToken } from "@/lib/api";
 
 interface MeResponse {
   id: string;
@@ -53,12 +65,23 @@ export default function AccountSettingsPage() {
 
   const [loggingOutAll, setLoggingOutAll] = useState(false);
 
+  // Extension tokens, Email verification & GDPR
+  const [extTokens, setExtTokens] = useState<Array<{ id: string; label: string; created_at: string }>>([]);
+  const [newExtToken, setNewExtToken] = useState<string | null>(null);
+  const [extBusy, setExtBusy] = useState(false);
+  const [verifyMsg, setVerifyMsg] = useState("");
+  const [exporting, setExporting] = useState(false);
+  const [deleteConfirm, setDeleteConfirm] = useState("");
+  const [deletingAcct, setDeletingAcct] = useState(false);
+  const [deleteErr, setDeleteErr] = useState("");
+
   useEffect(() => {
     Promise.all([
       apiFetch<MeResponse>("/api/v1/auth/me"),
       apiFetch<ProfileResponse>("/api/v1/profile"),
+      apiFetch<Array<{ id: string; label: string; created_at: string }>>("/api/v1/auth/extension-tokens").catch(() => []),
     ])
-      .then(([u, p]) => {
+      .then(([u, p, toks]) => {
         setMe(u);
         setPlanCode(p.plan_code || "free");
         setFullName(p.full_name || u.full_name || "");
@@ -68,9 +91,79 @@ export default function AccountSettingsPage() {
         setLinkedinUrl(p.linkedin_url || "");
         setGithubUrl(p.github_url || "");
         setPortfolioUrl(p.portfolio_url || "");
+        setExtTokens(toks);
       })
       .catch(() => undefined);
+
+    if (typeof window !== "undefined") {
+      const vt = new URLSearchParams(window.location.search).get("verify_token");
+      if (vt) {
+        apiFetch("/api/v1/auth/verify-email", { method: "POST", body: JSON.stringify({ token: vt }) })
+          .then(() => setVerifyMsg("Email verified!"))
+          .catch(() => undefined);
+      }
+    }
   }, []);
+
+  const generateExtToken = async () => {
+    setExtBusy(true);
+    try {
+      const created = await apiFetch<{ id: string; label: string; token: string; created_at: string }>(
+        "/api/v1/auth/extension-token",
+        { method: "POST", body: JSON.stringify({ label: "Chrome Extension" }) }
+      );
+      setNewExtToken(created.token);
+      setExtTokens((prev) => [{ id: created.id, label: created.label, created_at: created.created_at }, ...prev]);
+    } finally {
+      setExtBusy(false);
+    }
+  };
+
+  const revokeExtToken = async (id: string) => {
+    await apiFetch(`/api/v1/auth/extension-tokens/${id}`, { method: "DELETE" });
+    setExtTokens((prev) => prev.filter((t) => t.id !== id));
+  };
+
+  const sendVerifyEmail = async () => {
+    await apiFetch("/api/v1/auth/send-verification", { method: "POST" });
+    setVerifyMsg("Verification email sent — check your inbox.");
+  };
+
+  const exportData = async () => {
+    setExporting(true);
+    try {
+      const blob = await apiFetchBlob("/api/v1/account/export");
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "smartresume_data_export.json";
+      a.click();
+      URL.revokeObjectURL(url);
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const deleteMyAccount = async () => {
+    if (deleteConfirm.trim().toUpperCase() !== "DELETE") {
+      setDeleteErr('Type "DELETE" to permanently delete your account.');
+      return;
+    }
+    setDeletingAcct(true);
+    setDeleteErr("");
+    try {
+      await apiFetch("/api/v1/account", {
+        method: "DELETE",
+        body: JSON.stringify({ confirm_text: "DELETE" }),
+      });
+      setStoredToken(null);
+      router.push("/");
+    } catch (err) {
+      setDeleteErr(err instanceof Error ? err.message : "Account deletion failed");
+    } finally {
+      setDeletingAcct(false);
+    }
+  };
 
   const saveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -185,7 +278,7 @@ export default function AccountSettingsPage() {
             <input
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
-              placeholder="e.g. Zen Nguyen"
+              placeholder="e.g. John Doe"
               required
               className="mt-1 w-full rounded-xl border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700"
             />
@@ -359,6 +452,126 @@ export default function AccountSettingsPage() {
             <LogOut className="h-3.5 w-3.5" />
             {loggingOutAll ? "Signing out..." : "Sign Out All Devices"}
           </button>
+        </div>
+
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4 dark:border-slate-800">
+          <div className="text-xs text-slate-500">
+            {verifyMsg ? (
+              <span className="font-semibold text-emerald-600">{verifyMsg}</span>
+            ) : (
+              "Verify your email address to enable Smart Inbox forwarding and daily job alerts."
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={sendVerifyEmail}
+            className="inline-flex items-center gap-1.5 rounded-full border border-slate-300 px-4 py-1.5 text-xs font-semibold hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800"
+          >
+            <MailCheck className="h-3.5 w-3.5" /> Send Verification Email
+          </button>
+        </div>
+      </div>
+
+      {/* Section 4: Chrome Extension API Tokens */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Puzzle className="h-4 w-4 text-indigo-600" />
+            <h2 className="font-bold">Chrome Extension API Token</h2>
+          </div>
+          <button
+            type="button"
+            onClick={generateExtToken}
+            disabled={extBusy}
+            className="btn-brand inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold text-white"
+          >
+            {extBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <KeyRound className="h-3.5 w-3.5" />}
+            Generate Extension Token
+          </button>
+        </div>
+        <p className="mt-1 text-xs text-slate-500">
+          Paste this personal token into the SmartResume Chrome Extension popup to autofill Workday, Greenhouse, Lever, and LinkedIn forms.
+        </p>
+
+        {newExtToken && (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs dark:border-emerald-900 dark:bg-emerald-950/40">
+            <code className="break-all font-mono font-bold text-emerald-800 dark:text-emerald-300">{newExtToken}</code>
+            <button
+              type="button"
+              onClick={() => navigator.clipboard.writeText(newExtToken)}
+              className="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-3 py-1 font-semibold text-white"
+            >
+              <Copy className="h-3 w-3" /> Copy Once
+            </button>
+          </div>
+        )}
+
+        {extTokens.length > 0 && (
+          <div className="mt-3 space-y-1.5">
+            {extTokens.map((t) => (
+              <div
+                key={t.id}
+                className="flex items-center justify-between rounded-xl bg-slate-50 px-3 py-2 text-xs dark:bg-slate-950/60"
+              >
+                <span>
+                  <strong>{t.label}</strong> · Created {new Date(t.created_at).toLocaleDateString()}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => revokeExtToken(t.id)}
+                  className="text-rose-600 hover:underline"
+                >
+                  Revoke
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Section 5: Data Ownership (GDPR Export & Delete Account) */}
+      <div className="space-y-4 rounded-2xl border border-rose-200 bg-white p-6 dark:border-rose-900/60 dark:bg-slate-900">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="font-bold">Data Export &amp; Privacy</h2>
+            <p className="text-xs text-slate-500">
+              Download a full JSON archive of your profile, ExperienceGraph, tailored kits, applications, and credit ledger.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={exportData}
+            disabled={exporting}
+            className="inline-flex items-center gap-1.5 rounded-full border border-slate-300 px-4 py-1.5 text-xs font-semibold hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800"
+          >
+            {exporting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
+            Export My Data (.json)
+          </button>
+        </div>
+
+        <div className="border-t border-rose-100 pt-4 dark:border-rose-950">
+          <div className="text-xs font-bold text-rose-600">Danger Zone: Permanently Delete Account</div>
+          <p className="mt-0.5 text-xs text-slate-500">
+            Type <code>DELETE</code> below to permanently erase your account, resumes, S3 files, and cancel any active subscription.
+          </p>
+          {deleteErr && <p className="mt-2 text-xs font-medium text-rose-600">{deleteErr}</p>}
+          <div className="mt-2.5 flex flex-wrap items-center gap-2">
+            <input
+              value={deleteConfirm}
+              onChange={(e) => setDeleteConfirm(e.target.value)}
+              placeholder='Type "DELETE" to confirm'
+              className="w-56 rounded-xl border border-rose-300 bg-transparent px-3 py-1.5 text-xs dark:border-rose-900"
+            />
+            <button
+              type="button"
+              onClick={deleteMyAccount}
+              disabled={deletingAcct}
+              className="inline-flex items-center gap-1.5 rounded-full bg-rose-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-rose-500 disabled:opacity-50"
+            >
+              {deletingAcct ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
+              Delete Account Forever
+            </button>
+          </div>
         </div>
       </div>
     </div>

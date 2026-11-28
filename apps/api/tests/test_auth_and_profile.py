@@ -24,13 +24,13 @@ async def test_register_bootstraps_user_inbox_and_credits(client: AsyncClient) -
         json={
             "email": "Zen.Dev@Example.com",
             "password": "StrongPassword123!",
-            "full_name": "Zen Nguyen",
+            "full_name": "John Doe",
         },
     )
     assert resp.status_code == 201
     data = resp.json()
     assert data["user"]["email"] == "zen.dev@example.com"
-    assert data["user"]["full_name"] == "Zen Nguyen"
+    assert data["user"]["full_name"] == "John Doe"
     assert data["user"]["inbox_alias"].endswith("@mail.smartresume.dev")
     assert data["access_token"]
     assert "sr_access" in resp.cookies
@@ -47,7 +47,7 @@ async def test_register_bootstraps_user_inbox_and_credits(client: AsyncClient) -
     prof = await client.get("/api/v1/profile")
     assert prof.status_code == 200
     p = prof.json()
-    assert p["full_name"] == "Zen Nguyen"
+    assert p["full_name"] == "John Doe"
     assert p["credit_balance"] == 5
     assert p["plan_code"] == "free"
 
