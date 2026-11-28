@@ -11,7 +11,7 @@ from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from smartresume.ai.router import ModelRouter
-from smartresume.db.models import ExperienceGraph, InterviewSession
+from smartresume.db.models import ApplicationKit, ExperienceGraph, InterviewSession
 from smartresume.domain.experience import ExperienceGraphData
 
 logger = structlog.get_logger(__name__)
@@ -106,6 +106,7 @@ class InterviewService:
         company: str,
         mode: str = "mock",
         match_id: uuid.UUID | None = None,
+        kit_id: uuid.UUID | None = None,
     ) -> dict:
         graph_res = await self.session.execute(
             select(ExperienceGraph).where(ExperienceGraph.user_id == user_id)
@@ -116,6 +117,21 @@ class InterviewService:
             if grow and grow.graph_json
             else ExperienceGraphData()
         )
+        jd_context = ""
+        if kit_id is not None:
+            k_res = await self.session.execute(
+                select(ApplicationKit).where(
+                    ApplicationKit.id == kit_id, ApplicationKit.user_id == user_id
+                )
+            )
+            kit = k_res.scalar_one_or_none()
+            if kit and kit.ai_json:
+                role = kit.ai_json.get("role") or role
+                company = kit.ai_json.get("company") or company
+                jd_context = str(kit.ai_json.get("job_description") or "")[:3000]
+                if match_id is None and kit.match_id:
+                    match_id = kit.match_id
+
         questions = _deterministic_questions(role, company, graph)
         model_used = "deterministic-offline"
         if self._has_live_llm():
@@ -123,10 +139,14 @@ class InterviewService:
                 bank, meta = await self.router.generate_structured(
                     system_prompt=(
                         "You are a senior hiring manager conducting a realistic technical & behavioral interview. "
-                        "Generate 4 sharp, specific interview questions tailored to the target company, role, and "
+                        "Generate 4 sharp, specific interview questions tailored to the target company, role, job description, and "
                         "the candidate's actual projects/experience from their ExperienceGraph."
                     ),
-                    user_prompt=f"COMPANY: {company}\nROLE: {role}\nCANDIDATE GRAPH:\n{graph.model_dump_json()[:6000]}",
+                    user_prompt=(
+                        f"COMPANY: {company}\nROLE: {role}\n"
+                        + (f"JOB DESCRIPTION:\n{jd_context}\n" if jd_context else "")
+                        + f"CANDIDATE GRAPH:\n{graph.model_dump_json()[:6000]}"
+                    ),
                     response_model=InterviewQuestionBank,
                     tier="fast",
                     temperature=0.4,
@@ -147,6 +167,7 @@ class InterviewService:
             rubric_scores_json={
                 "target_role": role,
                 "company": company,
+                "kit_id": str(kit_id) if kit_id else None,
                 "model_used": model_used,
                 "question_bank": questions,
                 "scores": [],
@@ -156,6 +177,43 @@ class InterviewService:
         await self.session.commit()
         await self.session.refresh(sess)
         return self._serialize(sess)
+
+    async def generate_thank_you_email(
+        self,
+        *,
+        user_id: uuid.UUID,
+        session_id: uuid.UUID,
+        candidate_name: str,
+        interviewer_name: str = "Hiring Team",
+    ) -> dict:
+        res = await self.session.execute(
+            select(InterviewSession).where(
+                InterviewSession.id == session_id, InterviewSession.user_id == user_id
+            )
+        )
+        sess = res.scalar_one_or_none()
+        if sess is None:
+            raise ValueError("Interview session not found.")
+        meta = sess.rubric_scores_json or {}
+        role = meta.get("target_role") or "the role"
+        company = meta.get("company") or "your team"
+        candidate_turns = [t["content"] for t in (sess.turns_json or []) if t.get("role") == "candidate"]
+        highlight = (
+            candidate_turns[-1][:180].rstrip(".")
+            if candidate_turns
+            else f"how my background aligns with the {role} role"
+        )
+        subject = f"Thank you — {role} interview at {company}"
+        body = (
+            f"Hi {interviewer_name},\n\n"
+            f"Thank you for taking the time to speak with me about the {role} position at {company}. "
+            f"I really enjoyed our conversation and learning more about the team's priorities.\n\n"
+            f"Reflecting on our discussion — especially regarding {highlight} — made me even more excited about "
+            f"contributing directly to {company}.\n\n"
+            f"Please let me know if I can share any additional details or work samples. I look forward to next steps!\n\n"
+            f"Warm regards,\n{candidate_name or 'Candidate'}"
+        )
+        return {"subject": subject, "body": body}
 
     async def submit_answer(
         self,

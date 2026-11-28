@@ -1,4 +1,4 @@
-"""Healthcheck endpoint."""
+"""Liveness & deep readiness healthcheck endpoints."""
 
 from __future__ import annotations
 
@@ -29,3 +29,43 @@ async def health_check(cfg: Settings = Depends(get_app_settings)) -> HealthRespo
         database=db_status,
         storage=cfg.storage_backend,
     )
+
+
+@router.get("/health/ready")
+async def readiness_check(cfg: Settings = Depends(get_app_settings)) -> dict:
+    db_ok = False
+    try:
+        await get_db_manager().ping()
+        db_ok = True
+    except Exception:
+        db_ok = False
+
+    redis_status = "skipped"
+    if cfg.app_env != "test" and cfg.redis_url:
+        try:
+            import redis.asyncio as aioredis
+
+            client = aioredis.from_url(cfg.redis_url, socket_connect_timeout=1.5, socket_timeout=1.5)
+            try:
+                await client.ping()
+                redis_status = "ok"
+            finally:
+                await client.aclose()
+        except Exception:
+            redis_status = "unreachable"
+
+    ai_configured = bool(cfg.openrouter_api_key or cfg.gemini_api_key or cfg.openai_api_key)
+    overall = "ready" if db_ok and redis_status != "unreachable" else "degraded"
+    return {
+        "status": overall,
+        "version": __version__,
+        "env": cfg.app_env,
+        "checks": {
+            "database": "ok" if db_ok else "unreachable",
+            "redis": redis_status,
+            "storage": cfg.storage_backend,
+            "ai_provider": cfg.primary_llm_provider if ai_configured else "offline_fallback",
+            "stripe": "configured" if cfg.stripe_secret_key else "beta_mode",
+            "mailer": "resend" if cfg.resend_api_key else ("smtp" if cfg.smtp_host else "dev_log"),
+        },
+    }
