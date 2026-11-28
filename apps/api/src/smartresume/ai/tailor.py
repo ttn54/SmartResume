@@ -25,12 +25,32 @@ logger = structlog.get_logger(__name__)
 _PLACEHOLDERS = ("[x]", "[y]", "[z]", "accomplished [x]", "insert metric")
 
 _DOMAIN_SIGNALS: dict[str, tuple[str, ...]] = {
-    "swe": ("software", "engineer", "developer", "backend", "frontend", "fullstack", "api", "distributed"),
-    "data_ml": ("machine learning", "data scientist", "ml ", "ai ", "llm", "analytics", "pytorch"),
+    "swe": ("software", "engineer", "developer", "backend", "frontend", "fullstack", "api", "distributed", "coding"),
+    "data_ml": ("machine learning", "data scientist", "ml ", "llm", "analytics", "pytorch", "data science"),
+    "retail_ops": (
+        "retail", "store", "merchandising", "inventory", "replenishment", "fulfillment", "cashier",
+        "loss prevention", "athlete experience", "floor set", "warehouse", "stocking", "hospitality", "restaurant",
+    ),
     "product": ("product manager", "roadmap", "stakeholder", "kpi", "prd", "product strategy"),
     "design": ("ux", "ui designer", "figma", "wireframe", "design system", "user research"),
-    "finance": ("financial analyst", "valuation", "modeling", "excel", "equity", "portfolio", "audit"),
+    "finance": ("financial analyst", "valuation", "modeling", "excel", "equity", "portfolio", "audit", "accounting"),
     "sales": ("account executive", "quota", "pipeline", "enterprise sales", "arr", "crm", "salesforce"),
+    "healthcare": ("nurse", "clinical", "patient care", "rn ", "pharmacy", "medical", "hipaa"),
+}
+
+_TECH_DOMAINS = {"swe", "data_ml"}
+
+_NON_SKILL_STOPWORDS = {
+    "confident", "access", "about", "overview", "qualifications", "requirements", "responsibilities",
+    "duties", "virtual", "cameras", "offers", "sport", "sports", "innovation", "athletes", "athlete",
+    "team", "company", "role", "position", "experience", "ability", "preferred", "required", "work",
+    "working", "strong", "excellent", "great", "good", "fast", "learner", "energetic", "coachable",
+    "accountable", "collaborative", "trustworthy", "inclusive", "diverse", "culture", "environment",
+    "background", "check", "verification", "accommodations", "diversity", "inclusion", "belonging",
+    "benefits", "salary", "hourly", "range", "apply", "today", "join", "career", "growth",
+    "opportunity", "opportunities", "high", "school", "diploma", "equivalent", "years", "months",
+    "hours", "standing", "walking", "bending", "lifting", "push", "pull", "reach", "stoop",
+    "communication", "teamwork", "problem", "solving", "analytical", "creative", "curiosity",
 }
 
 
@@ -45,19 +65,9 @@ def detect_domain(role: str, job_description: str) -> str:
 
 
 def extract_jd_keywords(job_description: str) -> list[str]:
-    """Extract canonical tech skills + high-signal domain phrases from a JD."""
+    """Extract real domain/technical skills from a JD (never random capitalized English words)."""
     canonical = [name for name, _ in extract_known_skills(job_description)]
-    # Supplement with notable capitalized/technical multi-char terms
-    extra_candidates = re.findall(r"\b[A-Z][A-Za-z0-9#+./-]{2,}\b", job_description)
-    stop = {"The", "And", "For", "With", "You", "Our", "Your", "We", "Are", "This", "That", "Will", "Role", "Team", "About", "Requirements", "Responsibilities"}
-    seen = {k.lower() for k in canonical}
-    for tok in extra_candidates:
-        if tok not in stop and tok.lower() not in seen and len(tok) <= 24:
-            seen.add(tok.lower())
-            canonical.append(tok)
-        if len(canonical) >= 24:
-            break
-    return canonical
+    return canonical[:24]
 
 
 def scan_resume_ats(resume_text: str, job_description: str) -> ATSScanResult:
@@ -112,42 +122,70 @@ def _skill_base_key(name: str) -> str:
     return no_suffix or name.strip().lower()
 
 
-def _normalize_category(raw_cat: str) -> str:
-    low = (raw_cat or "").lower()
+def _normalize_category(raw_cat: str, is_tech_domain: bool = True) -> str:
+    low = (raw_cat or "").strip().lower()
+    if is_tech_domain:
+        if any(k in low for k in ("lang",)):
+            return "Languages"
+        if any(k in low for k in ("ai", "ml", "data")):
+            return "AI & Data"
+        if any(k in low for k in ("backend", "system", "api", "frontend", "web")):
+            return "Backend & Full-Stack"
+        if any(k in low for k in ("cloud", "devops", "infra", "db", "database", "tool", "test")):
+            return "Cloud, Databases & Tools"
+        return "Technical Skills"
+
+    # Non-IT / multi-industry categories: preserve clean domain labels instead of forcing IT buckets!
+    if any(k in low for k in ("operat", "invent", "merchand", "safety", "kitchen", "logistics")):
+        return "Operations & Inventory"
+    if any(k in low for k in ("customer", "sales", "service", "hospitality", "client", "retail")):
+        return "Customer Experience & Sales"
+    if any(k in low for k in ("lead", "team", "interpersonal", "communic", "soft", "collab")):
+        return "Leadership & Teamwork"
     if any(k in low for k in ("lang",)):
         return "Languages"
-    if any(k in low for k in ("ai", "ml", "data")):
-        return "AI & Data"
-    if any(k in low for k in ("backend", "system", "api", "frontend", "web")):
-        return "Backend & Full-Stack"
-    if any(k in low for k in ("cloud", "devops", "infra", "db", "database", "tool", "test")):
-        return "Cloud, Databases & Tools"
-    return "Backend & Full-Stack"
+    if any(k in low for k in ("tool", "system", "pos", "software", "office")):
+        return "Systems & Tools"
+    if raw_cat and raw_cat.strip().lower() not in {"general", "github verified", "backend & full-stack", "technical skills"}:
+        return raw_cat.strip()
+    return "Core Competencies"
 
 
 _CANONICAL_CAT_BY_SKILL: dict[str, str] = {}
 
 
-def _canonical_category_for(skill_name: str, fallback_cat: str) -> str:
+def _canonical_category_for(skill_name: str, fallback_cat: str, is_tech_domain: bool = True) -> str:
     if not _CANONICAL_CAT_BY_SKILL:
         from smartresume.integrations.enrichers import _CANONICAL_TECH
 
         for needle, display, cat in _CANONICAL_TECH:
-            _CANONICAL_CAT_BY_SKILL[needle] = _normalize_category(cat)
-            _CANONICAL_CAT_BY_SKILL[display.lower()] = _normalize_category(cat)
+            _CANONICAL_CAT_BY_SKILL[needle] = cat
+            _CANONICAL_CAT_BY_SKILL[display.lower()] = cat
     low = skill_name.strip().lower()
     base = _skill_base_key(skill_name)
     if low in _CANONICAL_CAT_BY_SKILL:
-        return _CANONICAL_CAT_BY_SKILL[low]
+        return _normalize_category(_CANONICAL_CAT_BY_SKILL[low], is_tech_domain=is_tech_domain)
     if base in _CANONICAL_CAT_BY_SKILL:
-        return _CANONICAL_CAT_BY_SKILL[base]
-    if any(k in low for k in ("rag", "vector", "faiss", "chroma", "llm", "openai", "anthropic", "gemini", "langchain", "pandas")):
-        return "AI & Data"
-    if any(k in low for k in ("aws", "azure", "docker", "git", "linux", "postgres", "mongo", "redis", "sqlmodel", "maven", "junit", "nginx", "ci/cd")):
-        return "Cloud, Databases & Tools"
-    if any(k in low for k in ("html", "css", "c++", "python", "java", "typescript", "javascript", "sql")):
-        return "Languages"
-    return _normalize_category(fallback_cat)
+        return _normalize_category(_CANONICAL_CAT_BY_SKILL[base], is_tech_domain=is_tech_domain)
+    if is_tech_domain:
+        if any(k in low for k in ("rag", "vector", "faiss", "chroma", "llm", "openai", "anthropic", "gemini", "langchain", "pandas")):
+            return "AI & Data"
+        if any(k in low for k in ("aws", "azure", "docker", "git", "linux", "postgres", "mongo", "redis", "sqlmodel", "maven", "junit", "nginx", "ci/cd")):
+            return "Cloud, Databases & Tools"
+        if any(k in low for k in ("html", "css", "c++", "python", "java", "typescript", "javascript", "sql")):
+            return "Languages"
+    return _normalize_category(fallback_cat, is_tech_domain=is_tech_domain)
+
+
+def _is_meaningful_skill(term: str) -> bool:
+    clean = term.strip().lower()
+    if not clean or len(clean) < 2 or clean in _NON_SKILL_STOPWORDS:
+        return False
+    # Reject single generic adjectives/verbs that aren't in our canonical dictionary
+    if " " not in clean and clean not in _CANONICAL_CAT_BY_SKILL and len(clean) > 3:
+        if clean.endswith(("ing", "ly", "ed", "ful", "ness", "able", "ible")) and clean not in {"accounting", "merchandising", "networking", "marketing"}:
+            return False
+    return True
 
 
 def _term_in_jd(term: str, jd_lower: str) -> bool:
@@ -177,6 +215,7 @@ def validate_and_build_diff(
     node_labels = graph.all_node_ids()
     valid_node_ids = set(node_labels.keys())
     jd_lower = (job_description or "").lower()
+    is_tech_domain = payload.domain_detected in _TECH_DOMAINS
 
     # 1. Clean, deduplicate (e.g. 'AWS (EC2)' vs 'AWS', 'OpenAI API' vs 'OpenAI'), and consolidate into <= 4 neat rows
     if verified_skills:
@@ -184,7 +223,7 @@ def validate_and_build_diff(
         seen_base: dict[str, tuple[str, int]] = {}  # base_key -> (cat, idx)
 
         def _add_skill(cat: str, skill_name: str) -> None:
-            norm_cat = _canonical_category_for(skill_name, cat)
+            norm_cat = _canonical_category_for(skill_name, cat, is_tech_domain=is_tech_domain)
             base = _skill_base_key(skill_name)
             if base in seen_base:
                 # Prefer the more specific label (e.g. 'AWS (EC2)' over 'AWS', 'OpenAI API' over 'OpenAI')
@@ -201,7 +240,7 @@ def validate_and_build_diff(
                 if s.lower() in verified_skills or _skill_base_key(s) in verified_base_keys:
                     _add_skill(cat, s)
 
-        # Ensure strong verified CV skills aren't dropped, while avoiding 'General' / 'GitHub Verified' clutter
+        # Ensure strong verified CV skills aren't dropped, while keeping non-IT resumes concise
         for sk in graph.skills:
             if sk.source == "resume" or len(seen_base) < 16:
                 _add_skill(sk.category, sk.name)
@@ -213,7 +252,7 @@ def validate_and_build_diff(
 
         payload.skills_by_category = cleaned_cats
 
-        # Compute 100% honest missing_skills directly from the real JD
+        # Compute 100% honest missing_skills directly from the real JD (never generic adjectives like 'confident'/'access')
         if jd_lower:
             jd_canonical = [name for name, _ in extract_known_skills(job_description)]
             honest_missing: list[str] = []
@@ -226,7 +265,8 @@ def validate_and_build_diff(
             for m in payload.missing_skills:
                 bk = _skill_base_key(m)
                 if (
-                    _term_in_jd(m, jd_lower)
+                    _is_meaningful_skill(m)
+                    and _term_in_jd(m, jd_lower)
                     and m.lower() not in verified_skills
                     and bk not in verified_base_keys
                     and bk not in seen_miss
@@ -237,7 +277,9 @@ def validate_and_build_diff(
         else:
             payload.missing_skills = [
                 m for m in payload.missing_skills
-                if m.lower() not in verified_skills and _skill_base_key(m) not in verified_base_keys
+                if _is_meaningful_skill(m)
+                and m.lower() not in verified_skills
+                and _skill_base_key(m) not in verified_base_keys
             ]
 
     # 2. Restore exact education metadata (GPA, coursework, dates, location) & project URLs/tech grounding
@@ -472,15 +514,17 @@ class TailorEngine:
             return parse_cv_text_deterministic(raw_text), "deterministic-offline"
 
         system_prompt = (
-            "You are an exact Resume Parser. Extract the candidate's full structured ExperienceGraph JSON "
-            "from the raw resume text below.\n"
+            "You are an exact Multi-Industry Resume Parser (works for Retail, Operations, Hospitality, Healthcare, Finance, SWE, Trades, Students, etc.). "
+            "Extract the candidate's full structured ExperienceGraph JSON from the raw resume text below.\n"
             "RULES:\n"
-            "1. Extract `contact`: full_name, phone, location, github_url, linkedin_url, portfolio_url if present.\n"
-            "2. Extract ONLY real employment roles into `work_experiences` (exact title, company, location, start_date, end_date, bullets). "
-            "Do NOT put personal/academic projects into `work_experiences`! If there is no work experience section, return `work_experiences: []`.\n"
-            "3. Extract EVERY technical/personal project into `projects` (exact name, date, tech_stack, url, bullets).\n"
-            "4. Extract EVERY education entry into `educations` (institution, degree, location, start_date, end_date, coursework, gpa).\n"
-            "5. Extract all verified skills into `skills` grouped cleanly (Languages, Frontend, Backend & Systems, Databases, Cloud & DevOps).\n"
+            "1. Extract `contact`: full_name (normalize spaced letters like 'D A T T O' -> 'Dat To'), phone, location, github_url, linkedin_url, portfolio_url if present.\n"
+            "2. Extract ALL real employment roles into `work_experiences` (exact title, company, location, start_date, end_date, bullets). "
+            "If the candidate held multiple roles at the same employer (e.g. Cook, Cashier, Barista at one restaurant), extract each distinct role cleanly or group clearly with all factual bullets & metrics (like '50% efficiency', '10% waste reduction', '75 pounds'). "
+            "Do NOT put personal/academic projects into `work_experiences`.\n"
+            "3. Extract technical/personal projects OR volunteer/community leadership roles into `projects` (name, date, tech_stack, url, bullets).\n"
+            "4. Extract EVERY education entry into `educations` (institution, degree/program, location, start_date, end_date, coursework/electives, gpa/average).\n"
+            "5. Extract all verified skills (and spoken languages) into `skills` grouped cleanly using categories appropriate to the candidate's ACTUAL industry "
+            "(e.g. for tech: Languages, Backend & Full-Stack, AI & Data, Cloud & Tools; for retail/ops/business: Operations & Inventory, Customer Experience & Sales, Leadership & Teamwork, Systems & Tools, Languages).\n"
             "6. Never invent facts not in the raw resume text. Assign short unique node_ids like exp_1, proj_1, edu_1."
         )
         try:
@@ -513,32 +557,43 @@ class TailorEngine:
             return cleaned, diffs, "deterministic-offline"
 
         has_work = len(graph.work_experiences) > 0
+        is_tech = domain in _TECH_DOMAINS
         depth_rule = (
-            "- Keep 3–4 substantive bullets per role/project (aiming for ~480–620 words total so the final resume fills 90–96% of a crisp 1-page Letter sheet without spilling to page 2).\n"
+            "- Keep 3–4 substantive bullets per project (aiming for ~480–620 words total so the final resume fills 90–96% of a crisp 1-page Letter sheet without spilling to page 2).\n"
             if not has_work
-            else "- Keep 3–4 strong bullets per recent work role and 2–3 bullets per top project (~500–640 words total to fill 1 full Letter page cleanly).\n"
+            else "- Consolidate overlapping roles cleanly if the candidate has 4+ roles at the same employer, and keep 2–4 crisp, high-impact bullets per role + top 1–2 volunteer/project highlights (~450–600 words total to fit cleanly on 1 single Letter page).\n"
+        )
+        rewrite_example = (
+            "  Original: 'Engineered a scraping pipeline using Asyncio and HTTPX with semaphore-based rate limiting, increasing data throughput by 10x while respecting server constraints.'\n"
+            "  Tailored: 'Engineered an asynchronous **Python** **data processing** and **API** **automation** pipeline using Asyncio and HTTPX with semaphore-based rate limiting, increasing throughput by **10x** while enforcing server rate limits.'\n"
+            if is_tech
+            else "  Original: 'Responsible for physically assisting with the movement of goods between the stock area and the sales area. Weekend 12-hour shift worker who can carry over 75 pounds.'\n"
+            "  Tailored: 'Executed high-volume **inventory** replenishment between stockroom and sales floor during 12-hour shifts, safely lifting **75+ lbs** to keep shelves customer-ready.'\n"
+        )
+        skills_rule = (
+            "- Organize verified skills into AT MOST 4 clean categories: `Languages`, `Backend & Full-Stack`, `AI & Data`, `Cloud, Databases & Tools` (never create a 'General' bucket and never duplicate variants like 'AWS' + 'AWS (EC2)'). Put JD-matching skills FIRST inside each category."
+            if is_tech
+            else "- Organize verified skills into 3–4 clean, domain-appropriate categories (e.g. `Operations & Inventory`, `Customer Experience & Sales`, `Systems & Tools`, `Leadership & Teamwork`, `Languages` — NEVER use IT categories like 'Backend & Full-Stack' for non-IT roles!). Put JD-matching skills FIRST inside each category."
         )
         system_prompt = (
-            f"You are SmartResume's Elite Fact-Grounded ATS Resume Tailor (detected domain: {domain}).\n\n"
+            f"You are SmartResume's Elite Multi-Industry Fact-Grounded ATS Resume Tailor (detected domain: {domain}).\n\n"
             "RULE 0 — ZERO HALLUCINATIONS (ABSOLUTE):\n"
-            "- Every fact, metric, tool, methodology, company, GPA, coursework, and date MUST trace directly to the candidate's ExperienceGraph JSON.\n"
-            "- NEVER invent unverified tools or buzzwords not present in the ExperienceGraph.\n"
-            "- For each project's `tech_stack`, ONLY list technologies actually used in THAT specific project (from its own `tech_stack`, `github_verified_tech`, or `bullets`). Never leak tools from another project.\n"
-            "- NEVER invent skills in `skills_by_category`; put JD-required skills the candidate lacks into `missing_skills`.\n"
-            "- Proofread every tool/proper noun carefully (e.g. 'Apache Maven', never typos).\n\n"
-            "RULE 1 — GENUINE TAILORING (DO NOT JUST COPY-PASTE VERBATIM!):\n"
-            "- `tailored_summary`: Write 1–2 concise sentences in your own words grounded in the candidate's ACTUAL degree, stack, and top projects tailored to this role. NEVER copy-paste phrases verbatim from the job description marketing text (no 'transform AI ideas into secure, scalable enterprise solutions' or 'demonstrated programming ability').\n"
+            "- Every fact, metric, tool, employer, school, GPA, and date MUST trace directly to the candidate's ExperienceGraph JSON.\n"
+            "- NEVER invent unverified skills, certifications, or employers not present in the ExperienceGraph.\n"
+            "- NEVER list vague adjectives/words like 'confident', 'access', 'energetic', 'coachable', 'cameras' in `missing_skills` — ONLY concrete hard skills, certifications, tools, or job-specific requirements actually required by the JD (e.g. 'Loyalty Program Enrollment', 'Loss Prevention', 'Warranty Sales', 'Floor Set Execution').\n"
+            "- Proofread and polish grammar/spelling cleanly (fix typos from the candidate's raw resume while staying 100% truthful!).\n\n"
+            "RULE 1 — GENUINE TAILORING & HUMAN VOICE:\n"
+            f"- Set `domain_detected` to `{domain}`.\n"
+            "- `tailored_summary`: Write 1–2 concise sentences in your own words grounded in the candidate's ACTUAL experience, strengths, and measurable results tailored to this role. NEVER copy-paste phrases verbatim from the job description marketing text.\n"
             + depth_rule
-            + "- ACTIVELY REWRITE at least 5–7 bullets (NOT verbatim copies!) so each bullet highlights the engineering angle this JD cares about most while keeping 100% factual accuracy. Example of honest tailoring:\n"
-            "  Original: 'Engineered a scraping pipeline using Asyncio and HTTPX with semaphore-based rate limiting, increasing data throughput by 10x while respecting server constraints.'\n"
-            "  Tailored for an automation/API role: 'Engineered an asynchronous **Python** **data processing** and **API** **automation** pipeline using Asyncio and HTTPX with semaphore-based rate limiting, increasing throughput by **10x** while enforcing server rate limits.'\n"
-            "- STRICTLY FORBIDDEN AI-SLOP FILLER: Never append hollow participial fluff like ', showcasing robust backend logic', "
-            "', demonstrating efficient handling...', or ', ensuring robust deployment practices'. End every bullet on a real technical fact or concrete metric.\n"
-            "- BOLDING RULE: Wrap ONLY 5–8 exact verified terms that ACTUALLY APPEAR IN THE JOB DESCRIPTION (or key metrics like **10x**) in **double asterisks**. Never bold tools the JD didn't ask for.\n"
-            "- Every TailoredBullet MUST cite the exact `source_node_id`, include verbatim `original_text`, and list in `added_keywords` ONLY terms that actually appear in the JOB DESCRIPTION.\n"
-            "- Rank the most JD-relevant projects first. Preserve exact dates, URLs, titles, companies, GPA, and coursework.\n\n"
-            "RULE 2 — CLEAN 4-CATEGORY VERIFIED SKILLS:\n"
-            "- Organize verified skills into AT MOST 4 clean categories: `Languages`, `Backend & Full-Stack`, `AI & Data`, `Cloud, Databases & Tools` (never create a 'General' bucket and never duplicate variants like 'AWS' + 'AWS (EC2)' or 'OpenAI' + 'OpenAI API'). Put JD-matching skills FIRST inside each category."
+            + "- ACTIVELY REWRITE bullets (NOT verbatim copies!) so each bullet fixes grammar, leads with a strong action verb, and connects the candidate's real verified work to this JD's priorities while keeping every true number/metric:\n"
+            + rewrite_example
+            + "- STRICTLY FORBIDDEN AI-SLOP FILLER: Never append hollow participial fluff like ', showcasing strong teamwork' or ', ensuring robust operational practices'. End every bullet on a real fact or concrete metric.\n"
+            "- BOLDING RULE: Wrap ONLY 5–8 concrete JD-relevant skills/responsibilities (or real metrics like **50%**, **10%**, **75+ lbs**, **10x**) in **double asterisks**. Never bold random filler words.\n"
+            "- Every TailoredBullet MUST cite the exact `source_node_id`, include verbatim `original_text`, and list in `added_keywords` ONLY concrete skills/requirements present in the JOB DESCRIPTION.\n"
+            "- Preserve exact dates, URLs, titles, companies, GPA, and coursework.\n\n"
+            "RULE 2 — CLEAN DOMAIN-APPROPRIATE SKILLS:\n"
+            + skills_rule
         )
         user_prompt = (
             f"TARGET COMPANY: {company}\nTARGET ROLE: {role}\n\n"

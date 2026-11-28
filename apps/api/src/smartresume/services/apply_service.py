@@ -9,7 +9,7 @@ from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from smartresume.ai.router import ModelRouter
-from smartresume.ai.tailor import _skill_base_key, _term_in_jd
+from smartresume.ai.tailor import _is_meaningful_skill, _skill_base_key, _term_in_jd
 from smartresume.db.models import (
     AnswerLibraryEntry,
     ApplicationKit,
@@ -457,6 +457,8 @@ class ApplyService:
             matched_skills: list[str] = []
             seen_match_bases: set[str] = set()
             for sk in [*jd_skills, *(evidence.get("matched_skills") or []), *surfaced_keywords]:
+                if not _is_meaningful_skill(sk):
+                    continue
                 if jd_lower and not _term_in_jd(sk, jd_lower):
                     continue
                 bk = _skill_base_key(sk)
@@ -467,6 +469,8 @@ class ApplyService:
             missing_skills: list[str] = []
             seen_miss_bases: set[str] = set()
             for sk in [*jd_skills, *(evidence.get("missing_skills") or []), *(payload.get("missing_skills") or [])]:
+                if not _is_meaningful_skill(sk):
+                    continue
                 if jd_lower and not _term_in_jd(sk, jd_lower):
                     continue
                 bk = _skill_base_key(sk)

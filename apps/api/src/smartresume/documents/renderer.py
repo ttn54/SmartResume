@@ -171,7 +171,7 @@ _RESUME_HTML_TEMPLATE = """<!DOCTYPE html>
 
   {% if resume.skills_by_category %}
   <section>
-    <h2>Technical Skills</h2>
+    <h2>{{ 'Technical Skills' if resume.domain_detected in ['swe', 'data_ml'] else 'Skills & Competencies' }}</h2>
     {% for cat, items in resume.skills_by_category.items() %}
     <div class="skills-row"><strong>{{ cat }}:</strong> {{ items | join(', ') }}</div>
     {% endfor %}
@@ -183,7 +183,7 @@ _RESUME_HTML_TEMPLATE = """<!DOCTYPE html>
     <h2>Experience</h2>
     {% for exp in resume.experiences %}
     <div class="entry">
-      <div class="entry-head"><span>{{ exp.title }} — {{ exp.company }}</span><span class="date">{{ exp.start_date }}{% if exp.end_date %} – {{ exp.end_date }}{% endif %}</span></div>
+      <div class="entry-head"><span>{{ exp.title }}{% if exp.company %} — {{ exp.company }}{% endif %}</span><span class="date">{{ exp.start_date }}{% if exp.end_date %} – {{ exp.end_date }}{% endif %}</span></div>
       {% if exp.location %}<div class="entry-sub"><span>{{ exp.location }}</span></div>{% endif %}
       <ul>
         {% for b in exp.bullets %}<li>{{ b.text | mdbold }}</li>{% endfor %}
@@ -195,7 +195,7 @@ _RESUME_HTML_TEMPLATE = """<!DOCTYPE html>
 
   {% if resume.projects %}
   <section>
-    <h2>Technical Projects</h2>
+    <h2>{{ 'Technical Projects' if resume.domain_detected in ['swe', 'data_ml'] else 'Volunteer & Projects' }}</h2>
     {% for proj in resume.projects %}
     <div class="entry">
       <div class="entry-head">
@@ -587,8 +587,10 @@ def _build_pdf_with_density(
     if not resume.experiences:
         _render_education()
 
+    is_tech_resume = resume.domain_detected in {"swe", "data_ml"}
+
     if resume.skills_by_category:
-        _section_heading("Technical Skills")
+        _section_heading("Technical Skills" if is_tech_resume else "Skills & Competencies")
         for cat, items in resume.skills_by_category.items():
             pdf.set_x(pdf.l_margin)
             pdf.set_font(font_family, "", body_pt)
@@ -608,14 +610,15 @@ def _build_pdf_with_density(
         _section_heading("Experience")
         for exp in resume.experiences:
             date_str = f"{exp.start_date} - {exp.end_date}".strip(" -")
-            _header_row(f"{exp.title} - {exp.company}", exp.location, date_str)
+            left_title = f"{exp.title} - {exp.company}" if exp.company else exp.title
+            _header_row(left_title, exp.location, date_str)
             for b in exp.bullets:
                 _bullet(b.text)
             pdf.ln(entry_gap)
         pdf.ln(sec_gap * 0.4)
 
     if resume.projects:
-        _section_heading("Technical Projects")
+        _section_heading("Technical Projects" if is_tech_resume else "Volunteer & Projects")
         for proj in resume.projects:
             title = f"{proj.name} ({proj.url})" if proj.url else proj.name
             tech = ", ".join(proj.tech_stack[:6])
