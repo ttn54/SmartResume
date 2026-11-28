@@ -33,6 +33,7 @@ class Settings(BaseSettings):
     app_base_url: str = "http://localhost:3000"
     api_base_url: str = "http://localhost:8000"
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
+    admin_emails: str = "tat.tung1305@gmail.com"
 
     # ── Database ─────────────────────────────────────────────────────────────
     database_url: str = Field(
@@ -119,6 +120,10 @@ class Settings(BaseSettings):
     @property
     def cors_origin_list(self) -> list[str]:
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+
+    @property
+    def admin_email_set(self) -> set[str]:
+        return {e.strip().lower() for e in self.admin_emails.split(",") if e.strip()}
 
     @property
     def is_postgres(self) -> bool:

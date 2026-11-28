@@ -163,29 +163,34 @@ class AuthService:
         if existing.scalar_one_or_none() is not None:
             raise AuthError("An account with this email already exists.", status_code=409)
 
+        is_admin = normalized_email in self.cfg.admin_email_set
+        initial_plan = PlanCode.POWER_MONTHLY.value if is_admin else PlanCode.FREE.value
+        initial_credits = 9999 if is_admin else _SIGNUP_BONUS_CREDITS
+
         user = User(
             email=normalized_email,
             password_hash=hash_password(password),
             full_name=full_name.strip(),
             inbox_alias=_make_inbox_alias(normalized_email, self.cfg.inbox_domain),
+            email_verified=is_admin,
         )
         self.session.add(user)
         await self.session.flush()
 
-        # Bootstrap candidate profile, empty graph, preferences, free tier, and bonus credits
+        # Bootstrap candidate profile, empty graph, preferences, tier, and welcome credits
         self.session.add_all(
             [
                 UserProfile(user_id=user.id, full_name=user.full_name),
                 ExperienceGraph(user_id=user.id, graph_json={}),
                 UserSearchPreferences(user_id=user.id),
-                Subscription(user_id=user.id, plan_code=PlanCode.FREE.value, status="active"),
-                UserCreditWallet(user_id=user.id, balance=_SIGNUP_BONUS_CREDITS),
+                Subscription(user_id=user.id, plan_code=initial_plan, status="active"),
+                UserCreditWallet(user_id=user.id, balance=initial_credits),
                 CreditLedgerEntry(
                     user_id=user.id,
-                    delta=_SIGNUP_BONUS_CREDITS,
+                    delta=initial_credits,
                     tx_type=CreditTxType.GRANT_SIGNUP_BONUS.value,
                     idempotency_key=f"signup-bonus:{user.id}",
-                    note="Welcome bonus credits",
+                    note="Admin Power account credits" if is_admin else "Welcome bonus credits",
                 ),
             ]
         )
@@ -470,6 +475,9 @@ class AuthService:
             user = u_res.scalar_one_or_none()
 
         if user is None:
+            is_admin = normalized_email in self.cfg.admin_email_set
+            initial_plan = PlanCode.POWER_MONTHLY.value if is_admin else PlanCode.FREE.value
+            initial_credits = 9999 if is_admin else _SIGNUP_BONUS_CREDITS
             user = User(
                 email=normalized_email,
                 password_hash=None,
@@ -484,14 +492,14 @@ class AuthService:
                     UserProfile(user_id=user.id, full_name=user.full_name),
                     ExperienceGraph(user_id=user.id, graph_json={}),
                     UserSearchPreferences(user_id=user.id),
-                    Subscription(user_id=user.id, plan_code=PlanCode.FREE.value, status="active"),
-                    UserCreditWallet(user_id=user.id, balance=_SIGNUP_BONUS_CREDITS),
+                    Subscription(user_id=user.id, plan_code=initial_plan, status="active"),
+                    UserCreditWallet(user_id=user.id, balance=initial_credits),
                     CreditLedgerEntry(
                         user_id=user.id,
-                        delta=_SIGNUP_BONUS_CREDITS,
+                        delta=initial_credits,
                         tx_type=CreditTxType.GRANT_SIGNUP_BONUS.value,
                         idempotency_key=f"signup-bonus:{user.id}",
-                        note="Welcome bonus credits",
+                        note="Admin Power account credits" if is_admin else "Welcome bonus credits",
                     ),
                 ]
             )

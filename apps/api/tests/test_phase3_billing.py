@@ -154,3 +154,23 @@ async def test_free_quota_enforced_and_pro_unlimited(client: AsyncClient) -> Non
     assert usage.status_code == 200
     assert usage.json()["tailor"]["limit"] is None
     assert usage.json()["tailor"]["used"] == 4
+
+
+@pytest.mark.asyncio
+async def test_admin_email_automatically_has_power_plan_and_unlimited_quotas(client: AsyncClient) -> None:
+    reg = await client.post(
+        "/api/v1/auth/register",
+        json={"email": "tat.tung1305@gmail.com", "password": "AdminPassword123!", "full_name": "Tung Admin"},
+    )
+    assert reg.status_code == 201
+
+    prof = await client.get("/api/v1/profile")
+    assert prof.status_code == 200
+    assert prof.json()["plan_code"] == "power_monthly"
+    assert prof.json()["credit_balance"] == 9999
+
+    summary = await client.get("/api/v1/billing/summary")
+    assert summary.status_code == 200
+    assert summary.json()["plan_code"] == "power_monthly"
+    assert summary.json()["is_admin"] is True
+    assert summary.json()["usage"]["tailor"]["limit"] is None

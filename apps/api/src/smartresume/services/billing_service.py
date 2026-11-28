@@ -14,7 +14,7 @@ import httpx
 from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from smartresume.config import Settings
+from smartresume.config import Settings, settings
 from smartresume.db.models import (
     ApplicationKit,
     CreditLedgerEntry,
@@ -202,7 +202,15 @@ class BillingService:
         )
         return res.scalar_one_or_none() is not None
 
-    async def get_plan_code(self, user_id: uuid.UUID) -> str:
+    async def _is_admin_user(self, user_id: uuid.UUID, cfg: Settings | None = None) -> bool:
+        active_cfg = cfg or settings
+        u_res = await self.session.execute(select(User.email).where(User.id == user_id))
+        email = (u_res.scalar_one_or_none() or "").strip().lower()
+        return bool(email and email in active_cfg.admin_email_set)
+
+    async def get_plan_code(self, user_id: uuid.UUID, cfg: Settings | None = None) -> str:
+        if await self._is_admin_user(user_id, cfg):
+            return PlanCode.POWER_MONTHLY.value
         res = await self.session.execute(
             select(Subscription).where(Subscription.user_id == user_id)
         )
@@ -630,10 +638,13 @@ class BillingService:
             }
             for e in ledger_res.scalars().all()
         ]
+        is_admin = await self._is_admin_user(user_id, cfg)
+        effective_plan = PlanCode.POWER_MONTHLY.value if is_admin else (sub.plan_code if sub else PlanCode.FREE.value)
         return {
-            "plan_code": sub.plan_code if sub else PlanCode.FREE.value,
-            "subscription_status": sub.status if sub else "active",
-            "cancel_at_period_end": sub.cancel_at_period_end if sub else False,
+            "plan_code": effective_plan,
+            "is_admin": is_admin,
+            "subscription_status": "active" if is_admin else (sub.status if sub else "active"),
+            "cancel_at_period_end": False if is_admin else (sub.cancel_at_period_end if sub else False),
             "has_stripe_customer": bool(sub and sub.stripe_customer_id),
             "stripe_configured": bool(cfg and cfg.stripe_secret_key),
             "credit_balance": wallet.balance,
