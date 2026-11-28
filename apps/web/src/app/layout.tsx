@@ -2,9 +2,27 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "SmartResume — Fact-Grounded, Agent-Native Career Automation",
+  metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL || "https://smartresume.dev"),
+  title: {
+    default: "SmartResume — Fact-Grounded AI Resume & Career Studio",
+    template: "%s | SmartResume",
+  },
   description:
-    "Beat spray-and-pray job bots. Deterministic hard-filters, verified ExperienceGraph resume diffs, 3-tier Auto-Apply with automatic credit refunds, and Smart Reply Inbox.",
+    "Tailor 1-page resumes and formal cover letters for any industry in 60 seconds with zero hallucinated skills, live ATS checklists, guided apply, and STAR interview coaching.",
+  openGraph: {
+    type: "website",
+    siteName: "SmartResume",
+    title: "SmartResume — Fact-Grounded AI Resume & Career Studio",
+    description:
+      "One verified profile. Tailored 1-page PDFs, formal cover letters, Application Packets, and guided job tracking across every industry.",
+    url: "https://smartresume.dev",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "SmartResume — Fact-Grounded AI Resume & Career Studio",
+    description:
+      "Tailor 1-page resumes & formal cover letters for any industry with zero hallucinated skills.",
+  },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
