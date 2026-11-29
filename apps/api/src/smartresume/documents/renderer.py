@@ -7,7 +7,7 @@ import re
 from typing import Literal
 
 from docx import Document
-from docx.shared import Pt
+from docx.shared import Inches, Pt
 from fpdf import FPDF
 from jinja2 import BaseLoader, Environment
 from markupsafe import Markup, escape
@@ -920,9 +920,17 @@ def render_cover_letter_html(body: str, role: str = "", company: str = "") -> st
 
 def render_cover_letter_docx(body: str) -> bytes:
     doc = Document()
+    for sec in doc.sections:
+        sec.top_margin = Inches(0.75)
+        sec.bottom_margin = Inches(0.75)
+        sec.left_margin = Inches(0.85)
+        sec.right_margin = Inches(0.85)
     blocks = [b.strip() for b in re.split(r"\n\s*\n", body.strip()) if b.strip()]
     for block in blocks:
         p = doc.add_paragraph(block)
+        p.paragraph_format.space_before = Pt(0)
+        p.paragraph_format.space_after = Pt(8)
+        p.paragraph_format.line_spacing = 1.15
         for run in p.runs:
             run.font.name = "Times New Roman"
             run.font.size = Pt(11)

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Check, CheckCircle2, Copy, Download, Eye, Loader2, Pencil, Save, Sparkles } from "lucide-react";
+import { ScaledLetterPreview } from "@/components/ResumePreviewPane";
 import { apiFetch, apiFetchBlob } from "@/lib/api";
 
 interface KitItem {
@@ -23,7 +24,10 @@ export default function CoverLettersPage() {
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [downloadingFmt, setDownloadingFmt] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [statusMsg, setStatusMsg] = useState("");
+  const [isError, setIsError] = useState(false);
 
   const loadHtmlPreview = (kitId: string) => {
     apiFetchBlob(`/api/v1/kits/${kitId}/cover-letter/download?format=html`)
@@ -37,6 +41,8 @@ export default function CoverLettersPage() {
     setJd(kit.job_description || "");
     setLetter(kit.cover_letter_text || "");
     setEditing(false);
+    setStatusMsg("");
+    setIsError(false);
     if (kit.cover_letter_text) {
       loadHtmlPreview(kit.id);
     } else {
@@ -64,6 +70,8 @@ export default function CoverLettersPage() {
   const generate = async () => {
     if (!selectedId) return;
     setBusy(true);
+    setStatusMsg("");
+    setIsError(false);
     try {
       const res = await apiFetch<{ body: string }>(`/api/v1/kits/${selectedId}/cover-letter`, {
         method: "POST",
@@ -78,6 +86,10 @@ export default function CoverLettersPage() {
       setKits((prev) =>
         prev.map((k) => (k.id === selectedId ? { ...k, cover_letter_text: res.body, job_description: jd } : k))
       );
+      setStatusMsg("Generated 1-page cover letter ready for PDF & DOCX export.");
+    } catch (err) {
+      setIsError(true);
+      setStatusMsg(err instanceof Error ? err.message : "Failed to generate cover letter.");
     } finally {
       setBusy(false);
     }
@@ -86,6 +98,8 @@ export default function CoverLettersPage() {
   const saveEdits = async () => {
     if (!selectedId || !letter.trim()) return;
     setSaving(true);
+    setStatusMsg("");
+    setIsError(false);
     try {
       await apiFetch(`/api/v1/kits/${selectedId}/cover-letter`, {
         method: "PATCH",
@@ -94,6 +108,10 @@ export default function CoverLettersPage() {
       setEditing(false);
       loadHtmlPreview(selectedId);
       setKits((prev) => prev.map((k) => (k.id === selectedId ? { ...k, cover_letter_text: letter } : k)));
+      setStatusMsg("Saved edits — PDF & DOCX downloads updated.");
+    } catch (err) {
+      setIsError(true);
+      setStatusMsg(err instanceof Error ? err.message : "Failed to save cover letter edits.");
     } finally {
       setSaving(false);
     }
@@ -108,17 +126,26 @@ export default function CoverLettersPage() {
 
   const downloadFormat = async (fmt: "pdf" | "docx" | "txt") => {
     if (!selectedId || !letter) return;
-    const current = kits.find((k) => k.id === selectedId);
-    const slug = current
-      ? `${current.company}_${current.role}`.toLowerCase().replace(/[^a-z0-9]+/g, "_").slice(0, 40)
-      : "smartresume";
-    const blob = await apiFetchBlob(`/api/v1/kits/${selectedId}/cover-letter/download?format=${fmt}`);
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `cover_letter_${slug}.${fmt}`;
-    a.click();
-    URL.revokeObjectURL(url);
+    setDownloadingFmt(fmt);
+    setIsError(false);
+    try {
+      const current = kits.find((k) => k.id === selectedId);
+      const slug = current
+        ? `${current.company}_${current.role}`.toLowerCase().replace(/[^a-z0-9]+/g, "_").slice(0, 40)
+        : "smartresume";
+      const blob = await apiFetchBlob(`/api/v1/kits/${selectedId}/cover-letter/download?format=${fmt}`);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `cover_letter_${slug}.${fmt}`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setIsError(true);
+      setStatusMsg(err instanceof Error ? err.message : `Failed to download ${fmt.toUpperCase()}.`);
+    } finally {
+      setDownloadingFmt(null);
+    }
   };
 
   return (
@@ -135,6 +162,10 @@ export default function CoverLettersPage() {
           Tailor a resume in{" "}
           <Link href="/app/jobs" className="font-semibold text-indigo-600 underline">
             Job Search
+          </Link>{" "}
+          or{" "}
+          <Link href="/app/resumes" className="font-semibold text-indigo-600 underline">
+            Resume Studio
           </Link>{" "}
           first — its job description and tailored resume will automatically appear here.
         </div>
@@ -189,6 +220,18 @@ export default function CoverLettersPage() {
             />
           </div>
 
+          {statusMsg && (
+            <div
+              className={`rounded-xl px-4 py-2 text-xs font-medium ${
+                isError
+                  ? "bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300"
+                  : "bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
+              }`}
+            >
+              {statusMsg}
+            </div>
+          )}
+
           <div className="flex flex-wrap items-center gap-2">
             <button
               onClick={generate}
@@ -202,24 +245,27 @@ export default function CoverLettersPage() {
               <>
                 <button
                   type="button"
+                  disabled={downloadingFmt !== null}
                   onClick={() => downloadFormat("pdf")}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
                 >
-                  <Download className="h-3.5 w-3.5" /> PDF
+                  {downloadingFmt === "pdf" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />} PDF
                 </button>
                 <button
                   type="button"
+                  disabled={downloadingFmt !== null}
                   onClick={() => downloadFormat("docx")}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-slate-300 px-4 py-2 text-xs font-semibold hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-slate-300 px-4 py-2 text-xs font-semibold hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:hover:bg-slate-800"
                 >
-                  <Download className="h-3.5 w-3.5" /> DOCX
+                  {downloadingFmt === "docx" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />} DOCX
                 </button>
                 <button
                   type="button"
+                  disabled={downloadingFmt !== null}
                   onClick={() => downloadFormat("txt")}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-slate-300 px-4 py-2 text-xs font-semibold hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-slate-300 px-4 py-2 text-xs font-semibold hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:hover:bg-slate-800"
                 >
-                  <Download className="h-3.5 w-3.5" /> TXT
+                  {downloadingFmt === "txt" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />} TXT
                 </button>
                 <button
                   type="button"
@@ -241,8 +287,8 @@ export default function CoverLettersPage() {
             )}
           </div>
 
-          {letter && (
-            editing || !htmlPreview ? (
+          {letter &&
+            (editing || !htmlPreview ? (
               <div className="space-y-2">
                 <textarea
                   rows={18}
@@ -255,7 +301,7 @@ export default function CoverLettersPage() {
                     type="button"
                     onClick={saveEdits}
                     disabled={saving}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-emerald-600 px-5 py-2 text-xs font-semibold text-white hover:bg-emerald-500"
+                    className="inline-flex items-center gap-1.5 rounded-full bg-emerald-600 px-5 py-2 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
                   >
                     {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
                     {saving ? "Saving..." : "Save & Update PDF"}
@@ -263,15 +309,14 @@ export default function CoverLettersPage() {
                 </div>
               </div>
             ) : (
-              <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-700">
-                <iframe
-                  title="Cover Letter 1-Page Preview"
-                  srcDoc={htmlPreview}
-                  className="h-[820px] w-full bg-white"
-                />
-              </div>
-            )
-          )}
+              <ScaledLetterPreview
+                title="Cover Letter 1-Page Preview"
+                htmlDoc={htmlPreview}
+                compact={false}
+                loading={false}
+                templateName="Cover Letter"
+              />
+            ))}
         </div>
       )}
     </div>

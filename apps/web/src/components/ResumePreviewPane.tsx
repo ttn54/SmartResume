@@ -147,8 +147,21 @@ interface HostedMeta {
   is_public: boolean;
   allow_download: boolean;
   view_count: number;
+  download_count?: number;
   last_viewed_at: string | null;
   public_path: string;
+  analytics?: {
+    download_count?: number;
+    daily_views?: Record<string, number>;
+    referrers?: Record<string, number>;
+    devices?: Record<string, number>;
+    recent_events?: Array<{
+      ts: string;
+      type: "view" | "pdf_download";
+      source: string;
+      device: string;
+    }>;
+  };
 }
 
 interface ResumePreviewPaneProps {
@@ -170,7 +183,7 @@ const ACCENT_PRESETS = [
 const LETTER_W = 816;
 const LETTER_H = 1056;
 
-function ScaledLetterPreview({
+export function ScaledLetterPreview({
   title,
   htmlDoc,
   compact,
@@ -281,13 +294,18 @@ export function ResumePreviewPane({
   const [showStudyChecklist, setShowStudyChecklist] = useState(true);
   const [customSlug, setCustomSlug] = useState("");
   const [hostBusy, setHostBusy] = useState(false);
+  const [hostError, setHostError] = useState("");
+  const [copiedHostLink, setCopiedHostLink] = useState(false);
+  const [actionError, setActionError] = useState("");
 
   // Inline Tailored Resume Editor state
   const [editPayload, setEditPayload] = useState<KitSummary["payload"]>(kit.payload);
+  const [localMatchedSkills, setLocalMatchedSkills] = useState<string[]>(kit.matched_skills || []);
   const [showSummary, setShowSummary] = useState<boolean>(kit.style_options?.show_summary !== false);
   const [accentColor, setAccentColor] = useState<string>(kit.style_options?.accent_color || "");
   const [savingPayload, setSavingPayload] = useState(false);
   const [editMsg, setEditMsg] = useState("");
+  const [editIsError, setEditIsError] = useState(false);
   const [rewritingKey, setRewritingKey] = useState<string | null>(null);
   const [rewriteVariants, setRewriteVariants] = useState<Record<string, string[]>>({});
   const [rewriteInstruction, setRewriteInstruction] = useState("");
@@ -312,10 +330,14 @@ export function ResumePreviewPane({
   useEffect(() => {
     setActiveTemplate(kit.template_name || "latex_swe");
     setEditPayload(kit.payload);
+    setLocalMatchedSkills(kit.matched_skills || []);
     setShowSummary(kit.style_options?.show_summary !== false);
     setAccentColor(kit.style_options?.accent_color || "");
     setRewriteVariants({});
     setEditMsg("");
+    setEditIsError(false);
+    setHostError("");
+    setActionError("");
     setCoverLetter(kit.cover_letter_text || "");
     setClEditing(false);
     if (kit.cover_letter_text) {
@@ -329,7 +351,7 @@ export function ResumePreviewPane({
         setCustomSlug(r.hosted?.slug || "");
       })
       .catch(() => setHosted(null));
-  }, [kit.id, kit.template_name, kit.cover_letter_text, kit.payload, kit.style_options]);
+  }, [kit.id, kit.template_name, kit.cover_letter_text, kit.payload, kit.style_options, kit.matched_skills]);
 
   useEffect(() => {
     let cancelled = false;
@@ -369,6 +391,7 @@ export function ResumePreviewPane({
 
   const downloadFormat = async (fmt: "pdf" | "docx" | "txt" | "zip") => {
     setDownloading(fmt);
+    setActionError("");
     try {
       const path =
         fmt === "zip"
@@ -382,6 +405,19 @@ export function ResumePreviewPane({
       a.download = fmt === "zip" ? `application_packet_${slugName}.zip` : `smartresume_${slugName}.${fmt}`;
       a.click();
       URL.revokeObjectURL(url);
+      if (fmt === "zip" && !coverLetter) {
+        apiFetch<KitSummary>(`/api/v1/kits/${kit.id}`)
+          .then((fresh) => {
+            if (fresh.cover_letter_text) {
+              setCoverLetter(fresh.cover_letter_text);
+              loadCoverLetterHtml(kit.id);
+              onKitUpdated?.(fresh);
+            }
+          })
+          .catch(() => undefined);
+      }
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : `Failed to download ${fmt.toUpperCase()}.`);
     } finally {
       setDownloading(null);
     }
@@ -389,6 +425,7 @@ export function ResumePreviewPane({
 
   const saveHostedSettings = async (updates: { is_public?: boolean; slug?: string; allow_download?: boolean }) => {
     setHostBusy(true);
+    setHostError("");
     try {
       const res = await apiFetch<HostedMeta>(`/api/v1/kits/${kit.id}/hosted`, {
         method: "PATCH",
@@ -400,14 +437,25 @@ export function ResumePreviewPane({
       });
       setHosted(res);
       setCustomSlug(res.slug);
+    } catch (err) {
+      setHostError(err instanceof Error ? err.message : "Failed to update hosted link settings.");
     } finally {
       setHostBusy(false);
     }
   };
 
+  const copyHostedUrl = async () => {
+    if (!hosted || typeof window === "undefined") return;
+    const fullUrl = `${window.location.origin}/r/${hosted.slug}`;
+    await navigator.clipboard.writeText(fullUrl);
+    setCopiedHostLink(true);
+    setTimeout(() => setCopiedHostLink(false), 1800);
+  };
+
   const savePayloadEdits = async () => {
     setSavingPayload(true);
     setEditMsg("");
+    setEditIsError(false);
     try {
       const updated = await apiFetch<KitSummary>(`/api/v1/kits/${kit.id}/payload`, {
         method: "PATCH",
@@ -420,10 +468,12 @@ export function ResumePreviewPane({
         }),
       });
       setEditPayload(updated.payload);
+      setLocalMatchedSkills(updated.matched_skills || []);
       onKitUpdated?.(updated);
       setPreviewRev((r) => r + 1);
-      setEditMsg(`Saved! Updated PDF & live ATS score (${updated.payload.ats_score_after}).`);
+      setEditMsg(`Saved! Updated PDF, DOCX & live ATS score (${updated.payload.ats_score_after}).`);
     } catch (err) {
+      setEditIsError(true);
       setEditMsg(err instanceof Error ? err.message : "Failed to save resume edits");
     } finally {
       setSavingPayload(false);
@@ -480,7 +530,12 @@ export function ResumePreviewPane({
     bulletIndex: number
   ) => {
     const key = `${section}-${itemIndex}-${bulletIndex}`;
+    const currentBullet =
+      section === "experience"
+        ? editPayload.experiences?.[itemIndex]?.bullets?.[bulletIndex]?.text || ""
+        : editPayload.projects?.[itemIndex]?.bullets?.[bulletIndex]?.text || "";
     setRewritingKey(key);
+    setEditIsError(false);
     try {
       const res = await apiFetch<{ variants: string[] }>(`/api/v1/kits/${kit.id}/rewrite-bullet`, {
         method: "POST",
@@ -489,12 +544,66 @@ export function ResumePreviewPane({
           item_index: itemIndex,
           bullet_index: bulletIndex,
           instruction: rewriteInstruction,
+          bullet_text: currentBullet.trim() || undefined,
         }),
       });
       setRewriteVariants((prev) => ({ ...prev, [key]: res.variants }));
+    } catch (err) {
+      setEditIsError(true);
+      setEditMsg(err instanceof Error ? err.message : "Could not rewrite bullet.");
     } finally {
       setRewritingKey(null);
     }
+  };
+
+  const removeBullet = (
+    section: "experience" | "project",
+    itemIndex: number,
+    bulletIndex: number
+  ) => {
+    setEditPayload((prev) => {
+      if (section === "experience") {
+        const exps = (prev.experiences || []).map((e, i) =>
+          i === itemIndex ? { ...e, bullets: e.bullets.filter((_, j) => j !== bulletIndex) } : e
+        );
+        return { ...prev, experiences: exps };
+      }
+      const projs = (prev.projects || []).map((p, i) =>
+        i === itemIndex ? { ...p, bullets: p.bullets.filter((_, j) => j !== bulletIndex) } : p
+      );
+      return { ...prev, projects: projs };
+    });
+  };
+
+  const updateSkillCategory = (category: string, rawCsv: string) => {
+    const items = rawCsv
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    setEditPayload((prev) => ({
+      ...prev,
+      skills_by_category: {
+        ...(prev.skills_by_category || {}),
+        [category]: items,
+      },
+    }));
+  };
+
+  const addKeywordToSkills = (keyword: string) => {
+    setEditPayload((prev) => {
+      const cats = { ...(prev.skills_by_category || {}) };
+      const existingAll = Object.values(cats).flat().map((s) => s.toLowerCase());
+      if (existingAll.includes(keyword.toLowerCase())) return prev;
+      const firstKey = Object.keys(cats)[0] || "Technical Skills";
+      cats[firstKey] = [...(cats[firstKey] || []), keyword];
+      return {
+        ...prev,
+        skills_by_category: cats,
+        missing_skills: (prev.missing_skills || []).filter((k) => k.toLowerCase() !== keyword.toLowerCase()),
+      };
+    });
+    setEditIsError(false);
+    setEditMsg(`Added "${keyword}" to Skills — click "Save & Update PDF" to re-score ATS.`);
   };
 
   const applyBulletText = (
@@ -733,50 +842,180 @@ export function ResumePreviewPane({
         </div>
       )}
 
+      {actionError && (
+        <div className="rounded-xl bg-rose-50 px-3.5 py-2 text-xs font-medium text-rose-700 dark:bg-rose-950/50 dark:text-rose-300">
+          {actionError}
+        </div>
+      )}
+
       {/* Hosted Link & Recruiter Analytics Bar */}
       {showHostPanel && hosted && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/60 p-3 text-xs dark:border-emerald-900 dark:bg-emerald-950/30">
-          <div className="flex flex-wrap items-center gap-2">
-            <Link href={`/r/${hosted.slug}`} target="_blank" className="font-bold text-emerald-700 underline dark:text-emerald-300">
-              /r/{hosted.slug}
-            </Link>
-            <span className="text-slate-500">
-              · {hosted.view_count} recruiter views
-              {hosted.last_viewed_at ? ` · Last viewed ${new Date(hosted.last_viewed_at).toLocaleDateString()}` : ""}
-            </span>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <input
-              value={customSlug}
-              onChange={(e) => setCustomSlug(e.target.value)}
-              placeholder="custom-slug"
-              className="w-36 rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs dark:border-slate-700 dark:bg-slate-900"
-            />
-            <label className="inline-flex items-center gap-1 text-[11px]">
+        <div className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50/60 p-3.5 text-xs dark:border-emerald-900 dark:bg-emerald-950/30">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <Link
+                href={`/r/${hosted.slug}`}
+                target="_blank"
+                className="font-bold text-emerald-700 underline dark:text-emerald-300"
+              >
+                /r/{hosted.slug}
+              </Link>
+              <button
+                type="button"
+                onClick={copyHostedUrl}
+                className="inline-flex items-center gap-1 rounded-full border border-emerald-300 bg-white px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800 dark:bg-slate-900 dark:text-emerald-300"
+              >
+                {copiedHostLink ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                {copiedHostLink ? "Copied Link!" : "Copy Link"}
+              </button>
+              <span
+                className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                  hosted.is_public
+                    ? "bg-emerald-600 text-white"
+                    : "bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+                }`}
+              >
+                {hosted.is_public ? "Public" : "Private"}
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
               <input
-                type="checkbox"
-                checked={hosted.allow_download}
-                onChange={(e) => saveHostedSettings({ allow_download: e.target.checked })}
+                value={customSlug}
+                onChange={(e) => setCustomSlug(e.target.value)}
+                placeholder="custom-slug"
+                className="w-36 rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs dark:border-slate-700 dark:bg-slate-900"
               />
-              Allow PDF
-            </label>
-            <button
-              type="button"
-              disabled={hostBusy}
-              onClick={() => saveHostedSettings({ slug: customSlug, is_public: hosted.is_public })}
-              className="rounded-full bg-slate-900 px-3 py-1 text-[11px] font-semibold text-white dark:bg-indigo-600"
-            >
-              Save Slug
-            </button>
-            <button
-              type="button"
-              disabled={hostBusy}
-              onClick={() => saveHostedSettings({ is_public: !hosted.is_public })}
-              className="rounded-full border border-slate-300 bg-white px-3 py-1 text-[11px] font-semibold dark:border-slate-700 dark:bg-slate-900"
-            >
-              {hosted.is_public ? "Make Private" : "Publish"}
-            </button>
+              <label className="inline-flex items-center gap-1 text-[11px]">
+                <input
+                  type="checkbox"
+                  checked={hosted.allow_download}
+                  onChange={(e) => saveHostedSettings({ allow_download: e.target.checked })}
+                />
+                Allow PDF
+              </label>
+              <button
+                type="button"
+                disabled={hostBusy}
+                onClick={() => saveHostedSettings({ slug: customSlug, is_public: hosted.is_public })}
+                className="rounded-full bg-slate-900 px-3 py-1 text-[11px] font-semibold text-white disabled:opacity-50 dark:bg-indigo-600"
+              >
+                Save Slug
+              </button>
+              <button
+                type="button"
+                disabled={hostBusy}
+                onClick={() => saveHostedSettings({ is_public: !hosted.is_public })}
+                className="rounded-full border border-slate-300 bg-white px-3 py-1 text-[11px] font-semibold disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900"
+              >
+                {hosted.is_public ? "Make Private" : "Publish"}
+              </button>
+            </div>
           </div>
+
+          {hostError && (
+            <div className="rounded-lg bg-rose-50 px-2.5 py-1.5 text-[11px] font-medium text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
+              {hostError}
+            </div>
+          )}
+
+          {/* Recruiter Analytics Breakdown */}
+          {(() => {
+            const analytics = hosted.analytics || {};
+            const downloads = hosted.download_count ?? analytics.download_count ?? 0;
+            const dailyEntries = Object.entries(analytics.daily_views || {}).slice(-7);
+            const maxDay = Math.max(1, ...dailyEntries.map(([, c]) => Number(c) || 0));
+            const referrerEntries = Object.entries(analytics.referrers || {}).sort((a, b) => b[1] - a[1]);
+            const deviceEntries = Object.entries(analytics.devices || {}).sort((a, b) => b[1] - a[1]);
+            const recentEvents = (analytics.recent_events || []).slice(0, 5);
+
+            return (
+              <div className="grid gap-2.5 border-t border-emerald-200/70 pt-2.5 dark:border-emerald-900/60 sm:grid-cols-3">
+                <div className="rounded-lg bg-white/90 p-2.5 dark:bg-slate-900/80">
+                  <div className="text-[10px] font-bold uppercase tracking-wide text-slate-500">Engagement</div>
+                  <div className="mt-1 flex items-baseline gap-3">
+                    <div>
+                      <span className="text-lg font-extrabold text-slate-900 dark:text-white">{hosted.view_count}</span>
+                      <span className="ml-1 text-[11px] text-slate-500">views</span>
+                    </div>
+                    <div>
+                      <span className="text-lg font-extrabold text-indigo-600 dark:text-indigo-400">{downloads}</span>
+                      <span className="ml-1 text-[11px] text-slate-500">PDFs</span>
+                    </div>
+                  </div>
+                  <div className="mt-1 text-[10px] text-slate-500">
+                    {hosted.last_viewed_at
+                      ? `Last viewed ${new Date(hosted.last_viewed_at).toLocaleString()}`
+                      : "Share this link on LinkedIn or emails to track recruiter views."}
+                  </div>
+                  {dailyEntries.length > 0 && (
+                    <div className="mt-2 flex h-7 items-end gap-1" title="Daily views (last 7 active days)">
+                      {dailyEntries.map(([day, cnt]) => (
+                        <div key={day} className="flex flex-1 flex-col items-center gap-0.5">
+                          <div
+                            className="w-full rounded-t bg-emerald-500/80"
+                            style={{ height: `${Math.max(4, Math.round((Number(cnt) / maxDay) * 24))}px` }}
+                            title={`${day}: ${cnt} views`}
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="rounded-lg bg-white/90 p-2.5 dark:bg-slate-900/80">
+                  <div className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                    Traffic Sources &amp; Devices
+                  </div>
+                  {referrerEntries.length > 0 ? (
+                    <div className="mt-1.5 flex flex-wrap gap-1">
+                      {referrerEntries.slice(0, 5).map(([src, cnt]) => (
+                        <span
+                          key={src}
+                          className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+                        >
+                          {src}: {cnt}
+                        </span>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="mt-1 text-[10px] text-slate-400">No referrer traffic recorded yet.</p>
+                  )}
+                  {deviceEntries.length > 0 && (
+                    <div className="mt-1.5 flex flex-wrap gap-1">
+                      {deviceEntries.map(([dev, cnt]) => (
+                        <span
+                          key={dev}
+                          className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+                        >
+                          {dev}: {cnt}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="rounded-lg bg-white/90 p-2.5 dark:bg-slate-900/80">
+                  <div className="text-[10px] font-bold uppercase tracking-wide text-slate-500">Recent Activity</div>
+                  {recentEvents.length > 0 ? (
+                    <ul className="mt-1 space-y-1 text-[10px] text-slate-600 dark:text-slate-300">
+                      {recentEvents.map((ev, idx) => (
+                        <li key={idx} className="flex items-center justify-between gap-1">
+                          <span className="truncate font-medium">
+                            {ev.type === "pdf_download" ? "⬇ PDF" : "👁 View"} · {ev.source} ({ev.device})
+                          </span>
+                          <span className="shrink-0 text-slate-400">
+                            {new Date(ev.ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="mt-1 text-[10px] text-slate-400">Visits and PDF downloads appear here in real time.</p>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
         </div>
       )}
 
@@ -906,7 +1145,13 @@ export function ResumePreviewPane({
           </div>
 
           {editMsg && (
-            <div className="rounded-xl bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300">
+            <div
+              className={`rounded-xl px-3 py-2 text-xs font-medium ${
+                editIsError
+                  ? "bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300"
+                  : "bg-emerald-50 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300"
+              }`}
+            >
               {editMsg}
             </div>
           )}
@@ -915,10 +1160,10 @@ export function ResumePreviewPane({
           <div className="grid gap-3 rounded-xl border border-slate-200 bg-white p-3 text-xs dark:border-slate-800 dark:bg-slate-900 md:grid-cols-2">
             <div>
               <div className="font-bold text-emerald-700 dark:text-emerald-400">
-                Covered JD Keywords ({kit.matched_skills?.length || 0})
+                Covered JD Keywords ({localMatchedSkills.length})
               </div>
               <div className="mt-1.5 flex flex-wrap gap-1">
-                {(kit.matched_skills || []).map((kw) => (
+                {localMatchedSkills.map((kw) => (
                   <span
                     key={kw}
                     className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-medium text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
@@ -926,27 +1171,52 @@ export function ResumePreviewPane({
                     <CheckCircle2 className="h-3 w-3" /> {kw}
                   </span>
                 ))}
-                {(!kit.matched_skills || kit.matched_skills.length === 0) && (
+                {localMatchedSkills.length === 0 && (
                   <span className="text-slate-400">Save edits to recalculate live ATS keyword coverage.</span>
                 )}
               </div>
             </div>
             <div>
               <div className="font-bold text-amber-700 dark:text-amber-400">
-                Missing JD Keywords (Only add if true)
+                Missing JD Keywords (Click to add only if true)
               </div>
               <div className="mt-1.5 flex flex-wrap gap-1">
                 {(editPayload.missing_skills || []).map((kw) => (
-                  <span
+                  <button
                     key={kw}
-                    className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800 dark:bg-amber-950/50 dark:text-amber-300"
+                    type="button"
+                    onClick={() => addKeywordToSkills(kw)}
+                    title={`Add "${kw}" to your Skills section (only if you genuinely know it)`}
+                    className="inline-flex items-center gap-0.5 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800 transition hover:bg-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:hover:bg-amber-900/70"
                   >
-                    {kw}
-                  </span>
+                    <Plus className="h-2.5 w-2.5" /> {kw}
+                  </button>
                 ))}
+                {(editPayload.missing_skills || []).length === 0 && (
+                  <span className="text-emerald-600 dark:text-emerald-400">All major JD keywords covered!</span>
+                )}
               </div>
             </div>
           </div>
+
+          {/* Skills Category Editor */}
+          {Object.keys(editPayload.skills_by_category || {}).length > 0 && (
+            <div className="space-y-2 rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
+              <div className="text-xs font-bold uppercase text-slate-500">Skills (comma-separated per category)</div>
+              <div className="grid gap-2 md:grid-cols-2">
+                {Object.entries(editPayload.skills_by_category || {}).map(([cat, sks]) => (
+                  <div key={cat}>
+                    <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">{cat}</label>
+                    <input
+                      value={sks.join(", ")}
+                      onChange={(e) => updateSkillCategory(cat, e.target.value)}
+                      className="mt-0.5 w-full rounded-lg border border-slate-300 bg-transparent px-2.5 py-1.5 text-xs dark:border-slate-700"
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* Summary Editor */}
           {showSummary && (
@@ -1012,6 +1282,14 @@ export function ResumePreviewPane({
                           <Sparkles className="h-3 w-3" />
                         )}
                         Rewrite
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => removeBullet("experience", ei, bi)}
+                        title="Remove bullet"
+                        className="inline-flex shrink-0 items-center rounded-lg border border-slate-200 p-1.5 text-slate-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 dark:border-slate-700 dark:hover:border-rose-900 dark:hover:bg-rose-950/40"
+                      >
+                        <Trash2 className="h-3 w-3" />
                       </button>
                     </div>
                     {rewriteVariants[key] && (
@@ -1092,6 +1370,14 @@ export function ResumePreviewPane({
                           <Sparkles className="h-3 w-3" />
                         )}
                         Rewrite
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => removeBullet("project", pi, bi)}
+                        title="Remove bullet"
+                        className="inline-flex shrink-0 items-center rounded-lg border border-slate-200 p-1.5 text-slate-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 dark:border-slate-700 dark:hover:border-rose-900 dark:hover:bg-rose-950/40"
+                      >
+                        <Trash2 className="h-3 w-3" />
                       </button>
                     </div>
                     {rewriteVariants[key] && (
@@ -1195,6 +1481,13 @@ export function ResumePreviewPane({
                   </button>
                   <button
                     type="button"
+                    onClick={() => downloadCoverLetter("txt")}
+                    className="inline-flex items-center gap-1 rounded-full border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900"
+                  >
+                    <Download className="h-3.5 w-3.5" /> TXT
+                  </button>
+                  <button
+                    type="button"
                     onClick={copyCoverLetter}
                     className="inline-flex items-center gap-1 rounded-full border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900"
                   >
@@ -1242,13 +1535,13 @@ export function ResumePreviewPane({
                 </div>
               </div>
             ) : (
-              <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs dark:border-slate-700">
-                <iframe
-                  title={`Cover Letter — ${kit.role} at ${kit.company}`}
-                  srcDoc={clHtml}
-                  className={`w-full bg-white ${compact ? "h-[620px]" : "h-[760px]"}`}
-                />
-              </div>
+              <ScaledLetterPreview
+                title={`Cover Letter — ${kit.role} at ${kit.company}`}
+                htmlDoc={clHtml}
+                compact={compact}
+                loading={false}
+                templateName="Cover Letter"
+              />
             )
           ) : (
             <div className="rounded-xl border border-dashed border-slate-300 py-14 text-center text-xs text-slate-500 dark:border-slate-700">
