@@ -110,6 +110,7 @@ export default function JobsPage() {
   const [queuingId, setQueuingId] = useState<string | null>(null);
   const [selectedJob, setSelectedJob] = useState<MatchedJob | null>(null);
   const [drawerTab, setDrawerTab] = useState<"details" | "resume">("details");
+  const [tailorMode, setTailorMode] = useState<"grounded" | "stretch">("grounded");
   const [kitsByJobId, setKitsByJobId] = useState<Record<string, KitSummary>>({});
   const [toast, setToast] = useState("");
 
@@ -275,6 +276,7 @@ export default function JobsPage() {
           job_description: jdText,
           template_name: "latex_swe",
           match_id: job.match_id,
+          tailor_mode: tailorMode,
         }),
       });
       setKitsByJobId((prev) => ({ ...prev, [job.job_id]: kit, [job.match_id]: kit }));
@@ -722,6 +724,18 @@ export default function JobsPage() {
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setTailorMode((m) => (m === "grounded" ? "stretch" : "grounded"))}
+                  title="Toggle Stretch + Study Checklist mode before tailoring"
+                  className={`rounded-full px-2.5 py-1.5 text-[11px] font-semibold transition ${
+                    tailorMode === "stretch"
+                      ? "bg-amber-500 text-white"
+                      : "border border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                  }`}
+                >
+                  {tailorMode === "stretch" ? "Mode: Stretch + Study" : "Mode: Grounded"}
+                </button>
                 <button
                   type="button"
                   onClick={(e) => tailorForJob(e, selectedJob, Boolean(activeKit))}

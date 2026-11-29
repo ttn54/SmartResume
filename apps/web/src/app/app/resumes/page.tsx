@@ -55,6 +55,7 @@ export default function ResumesStudioPage() {
   const [role, setRole] = useState("");
   const [company, setCompany] = useState("");
   const [template, setTemplate] = useState<TemplateId>("latex_swe");
+  const [tailorMode, setTailorMode] = useState<"grounded" | "stretch">("grounded");
   const [jd, setJd] = useState("");
   const [statusMsg, setStatusMsg] = useState("");
   const [isError, setIsError] = useState(false);
@@ -209,7 +210,7 @@ export default function ResumesStudioPage() {
     try {
       const created = await apiFetch<KitSummary>("/api/v1/kits/tailor", {
         method: "POST",
-        body: JSON.stringify({ role, company, job_description: jd, template_name: template }),
+        body: JSON.stringify({ role, company, job_description: jd, template_name: template, tailor_mode: tailorMode }),
       });
       setStatusMsg(`Tailored 1-page resume for ${role} @ ${company}.`);
       setShowCustomForm(false);
@@ -547,6 +548,42 @@ export default function ResumesStudioPage() {
             placeholder="Paste the full job description here..."
             className="w-full rounded-xl border border-slate-300 bg-transparent p-3 text-sm dark:border-slate-700"
           />
+
+          {/* Tailoring Strategy Mode */}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-slate-800 dark:bg-slate-950/60">
+            <div className="text-xs">
+              <div className="font-bold text-slate-800 dark:text-slate-100">Tailoring Mode</div>
+              <div className="text-[11px] text-slate-500">
+                {tailorMode === "stretch"
+                  ? "Adds top missing JD skills + generates a Study Before Interview checklist (never fakes employers or degrees)."
+                  : "100% verified ExperienceGraph skills only — zero unverified skills added."}
+              </div>
+            </div>
+            <div className="flex items-center gap-1 rounded-full bg-white p-1 shadow-2xs dark:bg-slate-900">
+              <button
+                type="button"
+                onClick={() => setTailorMode("grounded")}
+                className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
+                  tailorMode === "grounded"
+                    ? "bg-slate-900 text-white dark:bg-indigo-600"
+                    : "text-slate-600 hover:text-slate-900 dark:text-slate-300"
+                }`}
+              >
+                100% Grounded
+              </button>
+              <button
+                type="button"
+                onClick={() => setTailorMode("stretch")}
+                className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
+                  tailorMode === "stretch"
+                    ? "bg-amber-500 text-white"
+                    : "text-slate-600 hover:text-slate-900 dark:text-slate-300"
+                }`}
+              >
+                Stretch + Study List
+              </button>
+            </div>
+          </div>
 
           <button
             type="submit"

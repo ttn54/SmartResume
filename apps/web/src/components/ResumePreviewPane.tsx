@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import {
   Archive,
+  BookOpen,
   Check,
   CheckCircle2,
   Copy,
@@ -121,6 +122,13 @@ export interface KitSummary {
     ats_score_before: number;
     ats_score_after: number;
     missing_skills: string[];
+    tailor_mode?: "grounded" | "stretch";
+    study_checklist?: Array<{
+      skill: string;
+      category: string;
+      why_needed: string;
+      study_focus: string;
+    }>;
   };
   diff?: Array<{
     section: string;
@@ -269,6 +277,7 @@ export function ResumePreviewPane({
   // Hosted live link state
   const [hosted, setHosted] = useState<HostedMeta | null>(null);
   const [showHostPanel, setShowHostPanel] = useState(false);
+  const [showStudyChecklist, setShowStudyChecklist] = useState(true);
   const [customSlug, setCustomSlug] = useState("");
   const [hostBusy, setHostBusy] = useState(false);
 
@@ -624,6 +633,47 @@ export function ResumePreviewPane({
           )}
         </div>
       </div>
+
+      {/* Study Before Interview Checklist (shown when Stretch Mode added adjacent JD skills) */}
+      {editPayload?.study_checklist && editPayload.study_checklist.length > 0 && (
+        <div className="rounded-2xl border border-amber-300 bg-amber-50/80 p-3.5 text-xs dark:border-amber-800/80 dark:bg-amber-950/30">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 font-bold text-amber-900 dark:text-amber-200">
+              <BookOpen className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+              Study Before Interview ({editPayload.study_checklist.length} Stretch Skills Added to Resume)
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowStudyChecklist((v) => !v)}
+              className="rounded-full bg-white/80 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800 hover:bg-white dark:bg-amber-900/50 dark:text-amber-200"
+            >
+              {showStudyChecklist ? "Hide Study Guide" : "Show Study Guide"}
+            </button>
+          </div>
+          {showStudyChecklist && (
+            <div className="mt-2.5 grid gap-2 sm:grid-cols-2">
+              {editPayload.study_checklist.map((item) => (
+                <div
+                  key={item.skill}
+                  className="rounded-xl border border-amber-200/80 bg-white p-2.5 dark:border-amber-900/60 dark:bg-slate-900"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-slate-900 dark:text-slate-100">{item.skill}</span>
+                    <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+                      {item.category}
+                    </span>
+                  </div>
+                  {item.study_focus && (
+                    <p className="mt-1 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
+                      {item.study_focus}
+                    </p>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Hosted Link & Recruiter Analytics Bar */}
       {showHostPanel && hosted && (
