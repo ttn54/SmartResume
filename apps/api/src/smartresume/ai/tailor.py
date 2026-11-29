@@ -704,16 +704,15 @@ def validate_and_build_diff(
             ]
 
         # Opt-in Stretch Mode:
-        # 1. Core skill categories stay 100% VERIFIED — never stuff unverified frameworks into Languages / Backend!
-        # 2. Auto-add AT MOST 2 genuinely short-hop adjacent skills (e.g. PostgreSQL -> SQL Server) into a separate,
-        #    honest "Familiar With" row so recruiters see transparency, never JD copy-paste stuffing.
-        # 3. Put ALL top missing JD skills (up to 6) into `study_checklist` with `included_on_resume` flag so the user
-        #    can review what to study AND explicitly toggle any skill onto/off "Familiar With" in the UI.
+        # 1. Auto-add AT MOST 2 genuinely short-hop adjacent skills (e.g. PostgreSQL -> SQL Server) into their normal
+        #    natural skill category (no awkward "Familiar With" section!) so the resume looks 100% authentic.
+        # 2. Never stuff an unrelated 5-framework corporate stack (e.g. C#/.NET/ASP.NET/Entity Framework/Angular).
+        # 3. Record ALL top missing JD skills (up to 6) in `study_checklist` with `included_on_resume` flag so the user
+        #    can review what to study AND explicitly toggle any skill onto/off their resume in the UI.
         study_items: list[StudySkillItem] = []
-        familiar_added: list[str] = []
+        included_stretch: list[str] = []
         if tailor_mode == "stretch" and honest_missing:
             existing_study = {it.skill.lower(): it for it in payload.study_checklist}
-            # Prioritize short-hop adjacent skills first
             ordered_gaps = sorted(
                 honest_missing,
                 key=lambda sk: not _is_short_hop_adjacent(sk, verified_skills, verified_base_keys),
@@ -721,9 +720,10 @@ def validate_and_build_diff(
             for miss_sk in ordered_gaps[:6]:
                 norm_cat = _canonical_category_for(miss_sk, "Technical Skills", domain=domain)
                 short_hop = _is_short_hop_adjacent(miss_sk, verified_skills, verified_base_keys)
-                include_in_familiar = short_hop and len(familiar_added) < 2
-                if include_in_familiar:
-                    familiar_added.append(miss_sk)
+                include_on_pdf = short_hop and len(included_stretch) < 2
+                if include_on_pdf:
+                    _add_skill(norm_cat, miss_sk)
+                    included_stretch.append(miss_sk)
                 prev_it = existing_study.get(miss_sk.lower())
                 study_items.append(
                     StudySkillItem(
@@ -733,17 +733,17 @@ def validate_and_build_diff(
                             prev_it.why_needed
                             if prev_it and prev_it.why_needed
                             else (
-                                "Short-hop adjacent skill to your verified stack — listed honestly under 'Familiar With'."
-                                if include_in_familiar
-                                else "Requested in the JD — kept OFF your PDF by default until you study or confirm it."
+                                f"Short-hop adjacent to your verified stack — added to {norm_cat}. Review before interviewing."
+                                if include_on_pdf
+                                else "Requested in the JD — kept OFF your PDF by default until you study or add it."
                             )
                         ),
                         study_focus=(prev_it.study_focus if prev_it and prev_it.study_focus else _study_focus_for(miss_sk)),
-                        included_on_resume=include_in_familiar,
+                        included_on_resume=include_on_pdf,
                     )
                 )
             payload.study_checklist = study_items
-            added_low = {s.lower() for s in familiar_added}
+            added_low = {s.lower() for s in included_stretch}
             payload.missing_skills = [m for m in honest_missing if m.lower() not in added_low]
         else:
             payload.study_checklist = []
@@ -757,10 +757,6 @@ def validate_and_build_diff(
             cleaned_cats[cat] = _dedupe_subsumed_skills(cleaned_cats[cat])[:8]
             if not cleaned_cats[cat]:
                 del cleaned_cats[cat]
-
-        # Append the honest, clearly separated "Familiar With" row at the bottom when 1-2 short-hop skills were included
-        if familiar_added:
-            cleaned_cats["Familiar With"] = _dedupe_subsumed_skills(familiar_added)
 
         payload.skills_by_category = cleaned_cats
 
@@ -1111,7 +1107,7 @@ class TailorEngine:
             "RULE 0 — STRETCH / ADJACENT UPSKILL MODE (USER OPT-IN):\n"
             "- NEVER invent fake employers, fake degrees, fake dates, fake years of employment, OR stuff an entire unrelated corporate framework stack into the candidate's core skills.\n"
             "- Keep the candidate's core skills and project bullets 100% truthful while framing their REAL projects using the JD's engineering/domain vocabulary.\n"
-            "- Do NOT claim unverified frameworks in `tailored_summary` or project bullets. Put missing JD skills into `study_checklist` with concrete `study_focus` drills; the validator will add AT MOST 1–2 genuinely adjacent short-hop skills under a separate honest 'Familiar With' line.\n"
+            "- Do NOT claim unverified frameworks in `tailored_summary` or project bullets. Put missing JD skills into `study_checklist` with concrete `study_focus` drills; the validator will add AT MOST 1–2 genuinely adjacent short-hop skills into their normal skill categories.\n"
             "- Proofread and polish grammar/spelling cleanly.\n\n"
             if tailor_mode == "stretch"
             else "RULE 0 — ZERO HALLUCINATIONS (ABSOLUTE):\n"

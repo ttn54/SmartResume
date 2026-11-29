@@ -279,18 +279,15 @@ async def test_jpmorgan_regression_coursework_dedup_cover_letter_and_stretch_stu
     html = render_resume_html({"full_name": "Zen Nguyen", "email": "ttn54@sfu.ca"}, grounded)
     assert "(Autonomous AI Co-Pilot) (smartresume.dev)" not in html
 
-    # 5. Stretch mode: caps auto-added skills at <= 2 short-hop adjacent skills in separate 'Familiar With' row!
+    # 5. Stretch mode: caps auto-added skills at <= 2 short-hop adjacent skills in their normal categories (no awkward 'Familiar With' section!)
     stretched, _, _ = await engine.tailor_resume(
         graph=graph, role="Software Engineer III - Java, Database, AWS", company="JPMorganChase", job_description=jpmc_jd, tailor_mode="stretch"
     )
     assert len(stretched.study_checklist) >= 1
     included = [it for it in stretched.study_checklist if it.included_on_resume]
     assert 1 <= len(included) <= 2
-    assert "Familiar With" in stretched.skills_by_category
-    assert len(stretched.skills_by_category["Familiar With"]) <= 2
+    assert "Familiar With" not in stretched.skills_by_category
     assert "Spring Boot" in {it.skill for it in stretched.study_checklist}
-    # Core Languages/Backend rows must NOT be polluted with unverified stretch frameworks
-    assert "Spring Boot" not in stretched.skills_by_category.get("Backend & Full-Stack", [])
     assert all(it.study_focus for it in stretched.study_checklist)
 
     # 6. Cover letter is NEVER a 1-sentence stub (even offline / on fallback)
@@ -373,6 +370,7 @@ async def test_wellstar_healthtech_swe_blocks_patient_care_and_express_false_pos
     assert "C#" not in s_skills
     assert ".NET" not in s_skills
     assert "Angular" not in s_skills
-    assert len(stretched.skills_by_category.get("Familiar With", [])) <= 2
+    assert "Familiar With" not in stretched.skills_by_category
+    assert len([it for it in stretched.study_checklist if it.included_on_resume]) <= 2
     assert any(it.skill == "C#" and not it.included_on_resume for it in stretched.study_checklist)
     assert any("6-developer" in b.text for p in stretched.projects for b in p.bullets)

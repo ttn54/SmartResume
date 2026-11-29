@@ -430,20 +430,26 @@ export function ResumePreviewPane({
     }
   };
 
-  const toggleStudySkillOnResume = async (skillName: string) => {
-    const currentCats = { ...(editPayload.skills_by_category || {}) };
-    const currentFamiliar = [...(currentCats["Familiar With"] || [])];
-    const exists = currentFamiliar.some((s) => s.toLowerCase() === skillName.toLowerCase());
-    const nextFamiliar = exists
-      ? currentFamiliar.filter((s) => s.toLowerCase() !== skillName.toLowerCase())
-      : [...currentFamiliar, skillName];
-    if (nextFamiliar.length > 0) {
-      currentCats["Familiar With"] = nextFamiliar;
+  const toggleStudySkillOnResume = async (skillName: string, targetCategory: string) => {
+    const currentCats: Record<string, string[]> = {};
+    for (const [k, v] of Object.entries(editPayload.skills_by_category || {})) {
+      currentCats[k] = [...v];
+    }
+    const low = skillName.toLowerCase();
+    const existsAnywhere = Object.values(currentCats).some((list) =>
+      list.some((s) => s.toLowerCase() === low)
+    );
+    if (existsAnywhere) {
+      for (const k of Object.keys(currentCats)) {
+        currentCats[k] = currentCats[k].filter((s) => s.toLowerCase() !== low);
+        if (currentCats[k].length === 0) delete currentCats[k];
+      }
     } else {
-      delete currentCats["Familiar With"];
+      const catKey = targetCategory || Object.keys(currentCats)[0] || "Technical Skills";
+      currentCats[catKey] = [...(currentCats[catKey] || []), skillName];
     }
     const nextChecklist = (editPayload.study_checklist || []).map((it) =>
-      it.skill.toLowerCase() === skillName.toLowerCase() ? { ...it, included_on_resume: !exists } : it
+      it.skill.toLowerCase() === low ? { ...it, included_on_resume: !existsAnywhere } : it
     );
     const nextPayload: KitSummary["payload"] = {
       ...editPayload,
@@ -679,7 +685,7 @@ export function ResumePreviewPane({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 font-bold text-amber-900 dark:text-amber-200">
               <BookOpen className="h-4 w-4 text-amber-600 dark:text-amber-400" />
-              Study Before Interview ({editPayload.study_checklist.filter((i) => i.included_on_resume).length} on &ldquo;Familiar With&rdquo; ·{" "}
+              Study Before Interview ({editPayload.study_checklist.filter((i) => i.included_on_resume).length} on Resume ·{" "}
               {editPayload.study_checklist.filter((i) => !i.included_on_resume).length} Study Only)
             </div>
             <button
@@ -704,14 +710,14 @@ export function ResumePreviewPane({
                       <button
                         type="button"
                         disabled={savingPayload}
-                        onClick={() => toggleStudySkillOnResume(item.skill)}
+                        onClick={() => toggleStudySkillOnResume(item.skill, item.category)}
                         className={`rounded-full px-2 py-0.5 text-[10px] font-semibold transition ${
                           onPdf
                             ? "bg-emerald-100 text-emerald-800 hover:bg-rose-100 hover:text-rose-700 dark:bg-emerald-950 dark:text-emerald-300"
                             : "border border-slate-300 bg-slate-50 text-slate-600 hover:border-indigo-400 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
                         }`}
                       >
-                        {onPdf ? "✓ On Familiar With" : "+ Add to Familiar"}
+                        {onPdf ? "✓ On Resume" : "+ Add to Resume"}
                       </button>
                     </div>
                     {item.study_focus && (

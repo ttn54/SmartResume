@@ -555,7 +555,7 @@ export default function ResumesStudioPage() {
               <div className="font-bold text-slate-800 dark:text-slate-100">Tailoring Mode</div>
               <div className="text-[11px] text-slate-500">
                 {tailorMode === "stretch"
-                  ? "Keeps core skills 100% verified, lists max 1–2 short-hop adjacent skills under 'Familiar With', and gives you a Study Checklist with opt-in toggles."
+                  ? "Adds max 1–2 short-hop adjacent skills cleanly into your normal skill categories + gives you a Study Checklist with opt-in toggles."
                   : "100% verified ExperienceGraph skills only — zero unverified skills added (recommended when employers offer mentorship)."}
               </div>
             </div>
