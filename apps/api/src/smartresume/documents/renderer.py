@@ -254,7 +254,7 @@ _RESUME_HTML_TEMPLATE = """<!DOCTYPE html>
     {% for proj in resume.projects %}
     <div class="entry">
       <div class="entry-head">
-        <span>{{ proj.name }}{% if proj.url %} <span class="meta">({{ proj.url }})</span>{% endif %}{% if proj.tech_stack and is_tech_domain %} | <span class="meta">{{ proj.tech_stack | join(', ') }}</span>{% endif %}</span>
+        <span>{{ proj.name }}{% if proj.url %} <span class="meta">{% if '(' in proj.name %}— {{ proj.url }}{% else %}({{ proj.url }}){% endif %}</span>{% endif %}{% if proj.tech_stack and is_tech_domain %} | <span class="meta">{{ proj.tech_stack | join(', ') }}</span>{% endif %}</span>
         <span class="date">{{ proj.date }}</span>
       </div>
       <ul>
@@ -727,7 +727,10 @@ def _build_pdf_with_density(
         _section_heading(headings["projects"])
         is_tech_domain = resume.domain_detected in {"swe", "data_ml", "hardware_ce"}
         for proj in resume.projects:
-            title = f"{proj.name} ({proj.url})" if proj.url else proj.name
+            if proj.url:
+                title = f"{proj.name} - {proj.url}" if "(" in proj.name else f"{proj.name} ({proj.url})"
+            else:
+                title = proj.name
             tech = ", ".join(proj.tech_stack[:6]) if is_tech_domain else ""
             _header_row(title, tech, proj.date)
             for b in proj.bullets:

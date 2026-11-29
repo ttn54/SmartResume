@@ -240,7 +240,7 @@ class StudioService:
             certifications=list(parsed.certifications),
         )
 
-        # Refresh UserProfile contact fields from the newly uploaded CV
+        # Clean-replace UserProfile contact fields from the newly uploaded CV so stale city/links from prior CVs NEVER bleed over
         prof_res = await self.session.execute(
             select(UserProfile).where(UserProfile.user_id == user_id)
         )
@@ -249,16 +249,11 @@ class StudioService:
             c = parsed.contact
             if c.full_name:
                 prof.full_name = c.full_name
-            if c.phone:
-                prof.phone = c.phone
-            if c.location:
-                prof.location = c.location
-            if c.github_url:
-                prof.github_url = c.github_url
-            if c.linkedin_url:
-                prof.linkedin_url = c.linkedin_url
-            if c.portfolio_url:
-                prof.portfolio_url = c.portfolio_url
+            prof.phone = c.phone or ""
+            prof.location = c.location or ""
+            prof.github_url = c.github_url or ""
+            prof.linkedin_url = c.linkedin_url or ""
+            prof.portfolio_url = c.portfolio_url or ""
 
         embedding = await self._compute_graph_embedding(replaced)
         res = await self.session.execute(
@@ -319,17 +314,23 @@ class StudioService:
         await self.session.commit()
         return updated
 
-    async def _contact_dict(self, user: User) -> dict[str, str]:
+    async def _contact_dict(self, user: User, graph: ExperienceGraphData | None = None) -> dict[str, str]:
         res = await self.session.execute(select(UserProfile).where(UserProfile.user_id == user.id))
         prof = res.scalar_one_or_none()
+        c = graph.contact if graph and graph.contact else None
         return {
-            "full_name": (prof.full_name if prof and prof.full_name else user.full_name) or "Candidate",
-            "email": user.email,
-            "phone": prof.phone if prof else "",
-            "location": prof.location if prof else "",
-            "github_url": prof.github_url if prof else "",
-            "linkedin_url": prof.linkedin_url if prof else "",
-            "portfolio_url": prof.portfolio_url if prof else "",
+            "full_name": (
+                (c.full_name if c and c.full_name else "")
+                or (prof.full_name if prof and prof.full_name else "")
+                or user.full_name
+                or "Candidate"
+            ),
+            "email": (c.email if c and c.email else "") or user.email,
+            "phone": (c.phone if c and c.phone else "") or (prof.phone if prof else ""),
+            "location": (c.location if c else None) if (c and c.full_name) else (prof.location if prof else ""),
+            "github_url": (c.github_url if c and c.github_url else "") or (prof.github_url if prof else ""),
+            "linkedin_url": (c.linkedin_url if c and c.linkedin_url else "") or (prof.linkedin_url if prof else ""),
+            "portfolio_url": (c.portfolio_url if c and c.portfolio_url else "") or (prof.portfolio_url if prof else ""),
         }
 
     async def create_tailored_kit(
@@ -341,6 +342,7 @@ class StudioService:
         job_description: str,
         template_name: str = "latex_swe",
         match_id: uuid.UUID | None = None,
+        tailor_mode: Literal["grounded", "stretch"] = "grounded",
     ) -> ApplicationKit:
         graph = await self.get_graph(user.id)
         payload, diffs, model_used = await self.tailor.tailor_resume(
@@ -348,8 +350,9 @@ class StudioService:
             role=role,
             company=company,
             job_description=job_description,
+            tailor_mode=tailor_mode,
         )
-        contact = await self._contact_dict(user)
+        contact = await self._contact_dict(user, graph)
         pdf_bytes = render_resume_pdf(contact, payload, template_name=template_name)
         docx_bytes = render_resume_docx(contact, payload)
 

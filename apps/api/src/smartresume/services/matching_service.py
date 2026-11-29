@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import math
+import re
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -141,6 +142,19 @@ def evaluate_match(
                 failed.append(f"Posting is {age_days} days old (limit: {prefs.max_job_age_days}d)")
             else:
                 passed.append(f"Fresh posting ({max(0, age_days)}d ago)")
+
+    # 8. Seniority / minimum years-of-experience sanity check for early-career candidates
+    if len(graph.work_experiences) == 0:
+        jd_blob = f"{job.role} {job.description}".lower()
+        yrs_m = re.search(r"(?:minimum|at least|requires?)\s+(\d+)\+?\s+years?", jd_blob)
+        min_yrs = int(yrs_m.group(1)) if yrs_m else 0
+        senior_title = bool(re.search(r"\b(?:senior|staff|principal|lead|manager|director|iii|iv|v)\b", job.role.lower()))
+        if min_yrs >= 4 or senior_title:
+            failed.append(
+                f"Seniority gap: role targets experienced engineers ({min_yrs}+ yrs)"
+                if min_yrs >= 4
+                else f"Seniority gap: '{job.role}' is a senior/mid-level title"
+            )
 
     # Stage 2 — Hybrid pgvector cosine similarity + verified skill & role overlap scoring
     verified = graph.all_verified_skills_lower()

@@ -70,6 +70,16 @@ _CANONICAL_TECH: list[tuple[str, str, str]] = [
     ("rest", "RESTful APIs", "Backend & Full-Stack"),
     ("grpc", "gRPC", "Backend & Full-Stack"),
     ("tcp", "TCP Sockets", "Backend & Full-Stack"),
+    ("distributed systems", "Distributed Systems", "Backend & Full-Stack"),
+    ("microservices", "Microservices", "Backend & Full-Stack"),
+    ("application resiliency", "Application Resiliency", "Backend & Full-Stack"),
+    ("system design", "System Design", "Backend & Full-Stack"),
+    ("sdlc", "SDLC", "Backend & Full-Stack"),
+    ("software development life cycle", "SDLC", "Backend & Full-Stack"),
+    ("nosql", "NoSQL", "Cloud, Databases & Tools"),
+    ("kafka", "Apache Kafka", "Cloud, Databases & Tools"),
+    ("ai-assisted", "AI-Assisted Development", "AI & Data"),
+    ("ai coding", "AI-Assisted Development", "AI & Data"),
     ("arduino", "Arduino", "Hardware & Embedded"),
     ("fpga", "FPGA", "Hardware & Embedded"),
     ("embedded", "Embedded Systems", "Hardware & Embedded"),
@@ -260,7 +270,9 @@ def _clean_extracted_text(raw: str) -> str:
     text = re.sub(r"\(cid:\d+\)", " ", text)
     # Normalize all Unicode / Symbol / Wingdings bullet glyphs to standard "• "
     text = re.sub(r"[\uf0b7\uf0a7\uf076\uf0d8\u2022\u2023\u25aa\u25cf\u25cb\u25e6\u25a0\u27a2]\s*", "• ", text)
-    # Normalize multiple spaces (but keep double spaces only inside letter-spaced headers? no, clean cleanly)
+    # Fix PDF hyphen-wrap spacing glitches like "6- developer team" -> "6-developer team"
+    text = re.sub(r"(?<=\w)-\s+(?=[a-z])", "-", text)
+    # Normalize multiple spaces
     text = re.sub(r"[ \t]{2,}", " ", text)
     return text.strip()
 
@@ -885,13 +897,27 @@ def _parse_educations(edu_lines: list[str], coursework_lines: list[str]) -> list
                 ]
                 deg = _DATE_RANGE_RE.sub("", other_lines[0]).strip(" ,|–-")[:120] if other_lines else ""
 
-        # Inline coursework inside education lines (match per-line so a following college never leaks in!)
+        # Inline coursework inside education lines (join wrapped continuation lines so "Linear\nAlgebra (A-)" never truncates!)
         entry_cw = list(cw_list) if idx == 0 else []
         if not entry_cw:
-            for gl in grp:
-                cw_m = re.search(r"Relevant Coursework\s*:\s*(.+)$", _BULLET_PREFIX_RE.sub("", gl).strip(), re.I)
+            for g_i, gl in enumerate(grp):
+                cleaned_gl = _BULLET_PREFIX_RE.sub("", gl).strip()
+                cw_m = re.search(r"Relevant Coursework\s*:\s*(.+)$", cleaned_gl, re.I)
                 if cw_m:
-                    entry_cw = [c.strip(" .;") for c in re.split(r"[,;]", cw_m.group(1)) if len(c.strip()) >= 3][:10]
+                    cw_text = cw_m.group(1).strip()
+                    # Append any immediately following non-bullet, non-school, non-date continuation lines
+                    for nxt in grp[g_i + 1 :]:
+                        if _BULLET_PREFIX_RE.match(nxt) or _DATE_RANGE_RE.search(nxt):
+                            break
+                        nxt_clean = nxt.strip()
+                        if any(k in nxt_clean.lower() for k in school_kw) and not any(
+                            nxt_clean.lower().startswith(p) for p in non_school_starts
+                        ):
+                            break
+                        if ":" in nxt_clean and len(nxt_clean.split(":", 1)[0]) <= 24:
+                            break
+                        cw_text = f"{cw_text} {nxt_clean}".strip()
+                    entry_cw = [c.strip(" .;") for c in re.split(r"[,;]", cw_text) if len(c.strip()) >= 3][:10]
                     break
 
         if not deg and " | " in inst:
