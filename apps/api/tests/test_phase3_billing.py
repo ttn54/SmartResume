@@ -133,27 +133,46 @@ async def test_free_quota_enforced_and_pro_unlimited(client: AsyncClient) -> Non
         "company": "Acme",
         "job_description": "Hiring a Python engineer to build scalable APIs and microservices.",
     }
-    # Free tier allows 3 tailors/month
-    for _ in range(3):
+    # Free (Beta) tier allows 10 free tailors/month with 0 credits deducted (user starts with 5 signup credits)
+    for _ in range(10):
         r = await client.post("/api/v1/kits/tailor", json=body)
         assert r.status_code == 201
+    s_after_10 = await client.get("/api/v1/billing/summary")
+    assert s_after_10.json()["credit_balance"] == 5
 
-    # 4th tailor hits HTTP 402 QUOTA_EXCEEDED
-    r4 = await client.post("/api/v1/kits/tailor", json=body)
-    assert r4.status_code == 402
-    assert r4.json()["detail"]["code"] == "QUOTA_EXCEEDED"
-    assert r4.json()["detail"]["feature"] == "tailor"
+    # Next 5 tailors (11th-15th) automatically use 1 credit each from non-expiring wallet — never blocked while credits remain!
+    for _ in range(5):
+        r_over = await client.post("/api/v1/kits/tailor", json=body)
+        assert r_over.status_code == 201
+    s_after_15 = await client.get("/api/v1/billing/summary")
+    assert s_after_15.json()["credit_balance"] == 0
 
-    # Upgrade to Pro (in test mode) -> 4th tailor succeeds immediately
+    # 16th tailor (past 10 free AND 0 credits left) hits HTTP 402 QUOTA_EXCEEDED
+    r16 = await client.post("/api/v1/kits/tailor", json=body)
+    assert r16.status_code == 402
+    assert r16.json()["detail"]["code"] == "QUOTA_EXCEEDED"
+    assert r16.json()["detail"]["feature"] == "tailor"
+    assert r16.json()["detail"]["limit"] == 10
+
+    # Buying a credit pack immediately unlocks more resumes on Free (uses 1 credit -> 99 left)
+    pack = await client.post("/api/v1/billing/packs", json={"pack_code": "pack_100"})
+    assert pack.status_code == 200
+    r16_ok = await client.post("/api/v1/kits/tailor", json=body)
+    assert r16_ok.status_code == 201
+    s_after_pack = await client.get("/api/v1/billing/summary")
+    assert s_after_pack.json()["credit_balance"] == 99
+
+    # Upgrade to Pro (in test mode) -> unlimited tailors with 0 credits deducted
     up = await client.post("/api/v1/billing/plan", json={"plan_code": "pro_monthly"})
     assert up.status_code == 200
-    r5 = await client.post("/api/v1/kits/tailor", json=body)
-    assert r5.status_code == 201
+    bal_before_pro_tailor = (await client.get("/api/v1/billing/summary")).json()["credit_balance"]
+    r17 = await client.post("/api/v1/kits/tailor", json=body)
+    assert r17.status_code == 201
 
-    usage = await client.get("/api/v1/billing/usage")
-    assert usage.status_code == 200
-    assert usage.json()["tailor"]["limit"] is None
-    assert usage.json()["tailor"]["used"] == 4
+    s_pro = await client.get("/api/v1/billing/summary")
+    assert s_pro.json()["credit_balance"] == bal_before_pro_tailor
+    assert s_pro.json()["usage"]["tailor"]["limit"] is None
+    assert s_pro.json()["usage"]["tailor"]["used"] == 17
 
 
 @pytest.mark.asyncio

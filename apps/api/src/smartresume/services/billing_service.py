@@ -41,15 +41,15 @@ class PlanDefinition:
 PRICING_CATALOG: list[PlanDefinition] = [
     PlanDefinition(
         code=PlanCode.FREE.value,
-        name="Free",
+        name="Free (Beta)",
         price_usd=0,
         annual_price_usd=0,
         billing_interval="month",
-        monthly_credits=5,
+        monthly_credits=10,
         highlights=[
-            "3 fact-grounded tailored resumes / month",
-            "2 formal 1-page cover letters / month",
-            "1 AI STAR Mock Interview / month",
+            "10 fact-grounded tailored resumes / month (Beta)",
+            "5 formal 1-page cover letters / month",
+            "2 AI STAR Mock Interviews / month",
             "Unlimited multi-industry job search & ATS scanner",
             "Permanent application tracker & CSV export",
         ],
@@ -57,8 +57,8 @@ PRICING_CATALOG: list[PlanDefinition] = [
     PlanDefinition(
         code=PlanCode.PRO_MONTHLY.value,
         name="Pro",
-        price_usd=19,
-        annual_price_usd=15,
+        price_usd=10,
+        annual_price_usd=8,
         billing_interval="month",
         monthly_credits=50,
         highlights=[
@@ -71,9 +71,9 @@ PRICING_CATALOG: list[PlanDefinition] = [
     ),
     PlanDefinition(
         code=PlanCode.POWER_MONTHLY.value,
-        name="Power",
-        price_usd=49,
-        annual_price_usd=39,
+        name="Ultra",
+        price_usd=25,
+        annual_price_usd=20,
         billing_interval="month",
         monthly_credits=250,
         highlights=[
@@ -87,8 +87,8 @@ PRICING_CATALOG: list[PlanDefinition] = [
 ]
 
 CREDIT_PACKS: dict[str, tuple[int, int]] = {
-    "pack_100": (100, 25),
-    "pack_300": (300, 60),
+    "pack_100": (100, 15),
+    "pack_300": (300, 35),
 }
 
 QuotaFeature = Literal["tailor", "cover_letter", "interview"]
@@ -96,9 +96,9 @@ QuotaFeature = Literal["tailor", "cover_letter", "interview"]
 # None means unlimited
 PLAN_ENTITLEMENTS: dict[str, dict[str, int | None]] = {
     PlanCode.FREE.value: {
-        "tailor": 3,
-        "cover_letter": 2,
-        "interview": 1,
+        "tailor": 10,
+        "cover_letter": 5,
+        "interview": 2,
     },
     PlanCode.PRO_MONTHLY.value: {
         "tailor": None,
@@ -134,7 +134,7 @@ class QuotaExceededError(Exception):
         self.used = used
         self.plan_code = plan_code
         super().__init__(
-            f"Monthly {feature.replace('_', ' ')} limit reached ({used}/{limit} on {plan_code} plan). Upgrade to Pro for unlimited access."
+            f"Monthly {feature.replace('_', ' ')} limit reached ({used}/{limit} on {plan_code} plan) and 0 credits remaining. Upgrade to Pro ($10/mo unlimited) or top up non-expiring credits."
         )
 
     def to_http_detail(self) -> dict[str, object]:
@@ -266,13 +266,37 @@ class BillingService:
             "interview": {"used": interview_count, "limit": entitlements["interview"]},
         }
 
-    async def enforce_quota(self, user_id: uuid.UUID, feature: QuotaFeature) -> None:
+    async def enforce_quota(self, user_id: uuid.UUID, feature: QuotaFeature) -> bool:
+        """Enforce monthly plan allowance; if exceeded on Free, automatically spend 1 non-expiring credit if available.
+
+        Returns True if an overage credit was consumed, False if covered by the plan's included allowance.
+        """
         usage = await self.get_monthly_usage(user_id)
         bucket = usage[feature]
         limit = bucket["limit"]
         used = bucket["used"]
-        if limit is not None and used >= limit:
-            raise QuotaExceededError(feature=feature, limit=limit, used=used, plan_code=usage["plan_code"])
+        if limit is None or used < limit:
+            return False
+
+        # Free monthly allowance exhausted -> seamlessly fall back to non-expiring credits (1 credit per extra action)
+        wallet = await self._lock_wallet(user_id)
+        if wallet.balance >= 1:
+            wallet.balance -= 1
+            label = feature.replace("_", " ")
+            self.session.add(
+                CreditLedgerEntry(
+                    user_id=user_id,
+                    delta=-1,
+                    tx_type=CreditTxType.RESERVE_APPLY.value,
+                    reference_id=f"overage:{feature}:{used + 1}",
+                    idempotency_key=f"overage:{user_id}:{feature}:{uuid.uuid4().hex[:10]}",
+                    note=f"Extra {label} past Free monthly allowance (1 credit)",
+                )
+            )
+            await self.session.commit()
+            return True
+
+        raise QuotaExceededError(feature=feature, limit=limit, used=used, plan_code=usage["plan_code"])
 
     async def grant_credits(
         self,
@@ -469,12 +493,13 @@ class BillingService:
             # Inline price_data fallback so Stripe test mode works even before pre-creating Price IDs
             if mode == "subscription":
                 is_annual = key.endswith("_annual")
-                is_power = key.startswith("power")
-                unit_amount = (3900 * 12 if is_annual else 4900) if is_power else (1500 * 12 if is_annual else 1900)
+                is_ultra = key.startswith("power")
+                unit_amount = (2000 * 12 if is_annual else 2500) if is_ultra else (800 * 12 if is_annual else 1000)
+                plan_label = ("Ultra" if is_ultra else "Pro") + (" Annual" if is_annual else " Monthly")
                 form["line_items[0][price_data][currency]"] = "usd"
                 form["line_items[0][price_data][unit_amount]"] = str(unit_amount)
                 form["line_items[0][price_data][recurring][interval]"] = "year" if is_annual else "month"
-                form["line_items[0][price_data][product_data][name]"] = f"SmartResume {key.replace('_', ' ').title()}"
+                form["line_items[0][price_data][product_data][name]"] = f"SmartResume {plan_label}"
             else:
                 creds, price_usd = CREDIT_PACKS[key]
                 form["line_items[0][price_data][currency]"] = "usd"

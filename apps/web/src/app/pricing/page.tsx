@@ -5,26 +5,26 @@ import { PublicNavbar } from "@/components/Navbar";
 const PLANS = [
   {
     code: "free",
-    name: "Free",
+    name: "Free (Beta)",
     price: "$0",
     period: "/month",
-    subtitle: "Explore live matches & free tools — no credit card required.",
+    subtitle: "Generous Beta tier — explore live matches & tailor resumes free, no credit card required.",
     cta: "Start Free",
     featured: false,
     features: [
+      "10 fact-grounded tailored resumes / month",
+      "5 formal 1-page cover letters / month",
+      "2 AI STAR Mock Interviews / month",
       "Unlimited job search & Match Evidence cards",
-      "ATS Resume Scanner & Cover Letter Studio",
-      "3 fact-grounded tailored resumes / month",
-      "5 signup bonus Auto-Apply credits",
       "Permanent tracker & ZIP/CSV export forever",
     ],
   },
   {
     code: "pro_monthly",
     name: "Pro",
-    price: "$19",
+    price: "$10",
     period: "/month",
-    subtitle: "Everything you need to run a precision job search.",
+    subtitle: "Beta launch pricing — everything you need to run a precision job search.",
     cta: "Choose Pro",
     featured: true,
     features: [
@@ -38,16 +38,16 @@ const PLANS = [
   },
   {
     code: "power_monthly",
-    name: "Power (Swarm)",
-    price: "$49",
+    name: "Ultra",
+    price: "$25",
     period: "/month",
-    subtitle: "Full autonomous swarm speed with candidate-owned safeguards.",
-    cta: "Choose Power",
+    subtitle: "Full autonomous swarm speed with flagship AI routing and candidate-owned safeguards.",
+    cta: "Choose Ultra",
     featured: false,
     features: [
-      "Everything in Pro + Hybrid & Full Auto modes",
+      "Everything in Pro + flagship AI priority routing",
       "250 non-expiring Auto-Apply credits / month",
-      "Priority tailoring queue + Live Interview Coach",
+      "Production Chrome Extension unlimited autofill",
       "Full Remote MCP Server (/mcp) read+write access",
       "One-click self-serve cancel — never lose your history",
     ],
@@ -121,9 +121,9 @@ export default function PricingPage() {
         <div className="mt-10 rounded-3xl border border-slate-200 bg-white p-6 text-center dark:border-slate-800 dark:bg-slate-900">
           <h3 className="text-lg font-bold">Need Extra Non-Expiring Credits?</h3>
           <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
-            Top up anytime inside your workspace: <strong>100 credits for $25</strong> or{" "}
-            <strong>300 credits for $60</strong>. Credits never expire and auto-refund on dead links or Chrome
-            Extension handoffs.
+            Top up anytime inside your workspace: <strong>100 credits for $15</strong> or{" "}
+            <strong>300 credits for $35</strong>. Credits never expire, unlock extra tailored resumes / cover letters /
+            interviews past your Free monthly allowance (1 credit each), and auto-refund on dead links.
           </p>
         </div>
       </main>

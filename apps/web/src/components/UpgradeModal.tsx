@@ -60,13 +60,13 @@ export function UpgradeModal() {
           ))}
         </ul>
 
-        <div className="mt-6 flex items-center gap-2">
+        <div className="mt-6 flex flex-wrap items-center gap-2">
           <Link
             href={detail.upgrade_url || "/app/billing"}
             onClick={() => setDetail(null)}
             className="btn-brand flex-1 inline-flex items-center justify-center gap-1.5 rounded-full py-2.5 text-sm font-semibold text-white"
           >
-            <Sparkles className="h-4 w-4" /> Upgrade to Pro ($19/mo)
+            <Sparkles className="h-4 w-4" /> Pro ($10/mo) or Top Up Credits
           </Link>
           <button
             type="button"

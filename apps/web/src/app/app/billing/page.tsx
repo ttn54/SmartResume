@@ -172,7 +172,7 @@ export default function BillingPage() {
         <div className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
           <div className="text-xs text-slate-500">Active Plan</div>
           <div className="mt-1 text-2xl font-bold uppercase">
-            {(summary?.plan_code || "free").replace("_", " ")}
+            {(summary?.plan_code || "free").replace(/^power/, "ultra").replace("_", " ")}
           </div>
           <div className="mt-1 text-xs text-slate-500">
             Status: <span className="font-semibold text-emerald-600">{summary?.subscription_status || "active"}</span>
@@ -194,7 +194,8 @@ export default function BillingPage() {
           <div className="text-xs text-slate-500">Non-Expiring Credit Balance</div>
           <div className="mt-1 text-3xl font-extrabold text-indigo-600">{summary?.credit_balance ?? 0}</div>
           <p className="mt-1 text-[11px] text-slate-500">
-            Credits never expire and auto-refund on closed or failed submissions.
+            Credits never expire — use them for Auto-Apply or automatically as 1-credit overage past your Free monthly
+            allowance (extra resumes, cover letters, or mock interviews).
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
             <button
@@ -203,7 +204,7 @@ export default function BillingPage() {
               onClick={() => startCreditPack("pack_100")}
               className="btn-brand rounded-full px-3.5 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
             >
-              {busyKey === "pack_100" ? "Redirecting..." : "+100 ($25)"}
+              {busyKey === "pack_100" ? "Redirecting..." : "+100 ($15)"}
             </button>
             <button
               type="button"
@@ -211,7 +212,7 @@ export default function BillingPage() {
               onClick={() => startCreditPack("pack_300")}
               className="rounded-full bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-white disabled:opacity-50 dark:bg-slate-700"
             >
-              {busyKey === "pack_300" ? "Redirecting..." : "+300 ($60)"}
+              {busyKey === "pack_300" ? "Redirecting..." : "+300 ($35)"}
             </button>
           </div>
         </div>
@@ -256,7 +257,7 @@ export default function BillingPage() {
                 </span>
               </div>
               <div className="mt-2 flex items-baseline gap-1">
-                <span className="text-3xl font-extrabold">${annual ? 15 : 19}</span>
+                <span className="text-3xl font-extrabold">${annual ? 8 : 10}</span>
                 <span className="text-xs text-slate-500">/month{annual ? " billed annually" : ""}</span>
               </div>
               <ul className="mt-4 space-y-1.5 text-xs text-slate-600 dark:text-slate-300">
@@ -281,15 +282,15 @@ export default function BillingPage() {
               className="btn-brand mt-5 inline-flex w-full items-center justify-center gap-1.5 rounded-full py-2.5 text-xs font-semibold text-white disabled:opacity-50"
             >
               <Sparkles className="h-3.5 w-3.5" />
-              {stripeReady ? `Upgrade to Pro ($${annual ? 15 : 19}/mo)` : "Stripe Checkout Coming Soon"}
+              {stripeReady ? `Upgrade to Pro ($${annual ? 8 : 10}/mo)` : "Stripe Checkout Coming Soon"}
             </button>
           </div>
 
           <div className="flex flex-col justify-between rounded-2xl border border-slate-200 p-5 dark:border-slate-800">
             <div>
-              <h3 className="text-lg font-bold">Power</h3>
+              <h3 className="text-lg font-bold">Ultra</h3>
               <div className="mt-2 flex items-baseline gap-1">
-                <span className="text-3xl font-extrabold">${annual ? 39 : 49}</span>
+                <span className="text-3xl font-extrabold">${annual ? 20 : 25}</span>
                 <span className="text-xs text-slate-500">/month{annual ? " billed annually" : ""}</span>
               </div>
               <ul className="mt-4 space-y-1.5 text-xs text-slate-600 dark:text-slate-300">
@@ -314,7 +315,7 @@ export default function BillingPage() {
               className="mt-5 inline-flex w-full items-center justify-center gap-1.5 rounded-full bg-slate-900 py-2.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50 dark:bg-slate-700"
             >
               <CreditCard className="h-3.5 w-3.5" />
-              {stripeReady ? `Upgrade to Power ($${annual ? 39 : 49}/mo)` : "Stripe Checkout Coming Soon"}
+              {stripeReady ? `Upgrade to Ultra ($${annual ? 20 : 25}/mo)` : "Stripe Checkout Coming Soon"}
             </button>
           </div>
         </div>
