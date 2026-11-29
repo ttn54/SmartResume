@@ -61,8 +61,9 @@ export default function ResumesStudioPage() {
   const [isError, setIsError] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  const extractJobUrl = async () => {
-    if (!jobUrl.trim()) return;
+  const extractJobUrl = async (overrideUrl?: string) => {
+    const targetUrl = (overrideUrl ?? jobUrl).trim();
+    if (!targetUrl) return;
     setExtractingUrl(true);
     setIsError(false);
     setStatusMsg("");
@@ -72,14 +73,17 @@ export default function ResumesStudioPage() {
         company: string;
         location: string;
         job_description: string;
+        source?: string;
       }>("/api/v1/jobs/extract-url", {
         method: "POST",
-        body: JSON.stringify({ url: jobUrl.trim() }),
+        body: JSON.stringify({ url: targetUrl }),
       });
       setRole(res.title || role);
       setCompany(res.company || company);
       setJd(res.job_description || jd);
-      setStatusMsg(`Imported "${res.title}" at ${res.company} from URL. Click Tailor & Preview Resume!`);
+      setStatusMsg(
+        `Imported "${res.title}" at ${res.company}${res.location ? ` (${res.location})` : ""} from URL. Click Tailor & Preview Resume!`
+      );
     } catch (err) {
       setIsError(true);
       setStatusMsg(err instanceof Error ? err.message : "Could not extract job details from URL");
@@ -113,6 +117,7 @@ export default function ResumesStudioPage() {
       if (importUrl) {
         setJobUrl(importUrl);
         setShowCustomForm(true);
+        void extractJobUrl(importUrl);
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -497,7 +502,7 @@ export default function ResumesStudioPage() {
             />
             <button
               type="button"
-              onClick={extractJobUrl}
+              onClick={() => void extractJobUrl()}
               disabled={extractingUrl || !jobUrl.trim()}
               className="inline-flex items-center gap-1.5 rounded-full bg-slate-900 px-4 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50 dark:bg-indigo-600"
             >
