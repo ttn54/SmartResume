@@ -84,6 +84,7 @@ class RewriteBulletRequest(BaseModel):
     item_index: int = Field(..., ge=0)
     bullet_index: int = Field(..., ge=0)
     instruction: str = Field(default="", max_length=300)
+    bullet_text: str | None = Field(default=None, max_length=1200)
 
 
 class ExtractJobUrlRequest(BaseModel):
@@ -489,6 +490,7 @@ async def rewrite_kit_bullet(
             item_index=body.item_index,
             bullet_index=body.bullet_index,
             instruction=body.instruction,
+            bullet_text=body.bullet_text,
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
@@ -522,13 +524,15 @@ async def download_application_packet(
 
 
 def _serialize_hosted(hosted: HostedResume) -> dict:
+    analytics = hosted.analytics_json or {}
     return {
         "slug": hosted.slug,
         "is_public": hosted.is_public,
         "allow_download": hosted.allow_download,
         "view_count": hosted.view_count,
+        "download_count": int(analytics.get("download_count", 0)),
         "last_viewed_at": hosted.last_viewed_at.isoformat() if hosted.last_viewed_at else None,
-        "analytics": hosted.analytics_json or {},
+        "analytics": analytics,
         "public_path": f"/r/{hosted.slug}",
     }
 
@@ -599,7 +603,9 @@ async def view_hosted_resume(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Resume kit missing.")
 
     await StudioService(session, storage, router_ai).record_hosted_view(
-        hosted, referrer=request.headers.get("referer", "")
+        hosted,
+        referrer=request.headers.get("referer", ""),
+        user_agent=request.headers.get("user-agent", ""),
     )
 
     payload = TailoredResumePayload.model_validate(kit.ai_json["payload"])
@@ -622,7 +628,10 @@ async def view_hosted_resume(
 @router.get("/r/{slug}/pdf")
 async def download_hosted_resume_pdf(
     slug: str,
+    request: Request,
     session: AsyncSession = Depends(get_db_session),
+    storage: StorageBackend = Depends(get_storage),
+    router_ai: ModelRouter = Depends(get_model_router),
 ) -> Response:
     res = await session.execute(
         select(HostedResume).where(HostedResume.slug == slug, HostedResume.is_public.is_(True))
@@ -636,6 +645,11 @@ async def download_hosted_resume_pdf(
     kit = kit_res.scalar_one_or_none()
     if kit is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Resume kit missing.")
+    await StudioService(session, storage, router_ai).record_hosted_download(
+        hosted,
+        referrer=request.headers.get("referer", ""),
+        user_agent=request.headers.get("user-agent", ""),
+    )
     payload = TailoredResumePayload.model_validate(kit.ai_json["payload"])
     pdf_bytes = render_resume_pdf(
         kit.ai_json.get("contact", {}),

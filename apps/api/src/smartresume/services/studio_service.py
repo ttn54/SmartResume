@@ -424,6 +424,16 @@ class StudioService:
         style_options: dict[str, object] | None = None,
     ) -> tuple[ApplicationKit, list[str]]:
         """Inline-edit a tailored resume payload, re-score ATS against the saved JD, and regenerate blobs."""
+        # Strip empty/whitespace-only bullets and blank skill rows cleanly before rendering
+        for exp in payload.experiences:
+            exp.bullets = [b for b in exp.bullets if (b.text or "").strip()]
+        for proj in payload.projects:
+            proj.bullets = [b for b in proj.bullets if (b.text or "").strip()]
+        payload.skills_by_category = {
+            k.strip(): [s.strip() for s in v if s and s.strip()]
+            for k, v in (payload.skills_by_category or {}).items()
+            if k and k.strip() and any(s and s.strip() for s in v)
+        }
         jd = await self.resolve_kit_job_description(kit)
         flat_after = " ".join(
             [payload.tailored_summary]
@@ -472,19 +482,27 @@ class StudioService:
         item_index: int,
         bullet_index: int,
         instruction: str = "",
+        bullet_text: str | None = None,
     ) -> list[str]:
         payload = TailoredResumePayload.model_validate(kit.ai_json["payload"])
         items = payload.experiences if section == "experience" else payload.projects
         if item_index < 0 or item_index >= len(items):
             raise ValueError("Invalid item index.")
         bullets = items[item_index].bullets
-        if bullet_index < 0 or bullet_index >= len(bullets):
-            raise ValueError("Invalid bullet index.")
-        target = bullets[bullet_index]
+        draft_override = (bullet_text or "").strip()
+        if 0 <= bullet_index < len(bullets):
+            target = bullets[bullet_index]
+            active_text = draft_override or target.text
+            orig_text = target.original_text or active_text
+        elif draft_override:
+            active_text = draft_override
+            orig_text = draft_override
+        else:
+            raise ValueError("Invalid bullet index. Type a bullet draft first before rewriting.")
         jd = await self.resolve_kit_job_description(kit)
         return await self.tailor.rewrite_single_bullet(
-            bullet_text=target.text,
-            original_text=target.original_text or target.text,
+            bullet_text=active_text,
+            original_text=orig_text,
             role=kit.ai_json.get("role", "Target Role"),
             company=kit.ai_json.get("company", "Company"),
             job_description=jd,
@@ -492,7 +510,7 @@ class StudioService:
         )
 
     async def build_application_packet_zip(self, user: User, kit: ApplicationKit) -> tuple[bytes, str]:
-        """Bundle Resume PDF, Resume DOCX, Cover Letter PDF, and Screening Answers TXT into a ZIP."""
+        """Bundle Resume PDF, Resume DOCX, Cover Letter PDF & DOCX, and Screening Answers TXT into a ZIP."""
         if not (kit.cover_letter_text or "").strip():
             await self.attach_cover_letter(user=user, kit=kit, tone="professional")
             await self.session.refresh(kit)
@@ -500,6 +518,7 @@ class StudioService:
         pdf_bytes, _, _ = await self.render_kit_artifact(kit, "pdf")
         docx_bytes, _, _ = await self.render_kit_artifact(kit, "docx")
         cl_pdf_bytes, _, _ = self.render_cover_letter_artifact(kit, "pdf")
+        cl_docx_bytes, _, _ = self.render_cover_letter_artifact(kit, "docx")
 
         contact = kit.ai_json.get("contact") or await self._contact_dict(user)
         role = kit.ai_json.get("role", "Role")
@@ -538,6 +557,7 @@ class StudioService:
             zf.writestr(f"{safe_name}_{safe_company}_Resume.pdf", pdf_bytes)
             zf.writestr(f"{safe_name}_{safe_company}_Resume.docx", docx_bytes)
             zf.writestr(f"{safe_name}_{safe_company}_Cover_Letter.pdf", cl_pdf_bytes)
+            zf.writestr(f"{safe_name}_{safe_company}_Cover_Letter.docx", cl_docx_bytes)
             zf.writestr("Screening_Answers.txt", "\n".join(answer_lines).encode("utf-8"))
         return buf.getvalue(), f"{safe_name}_{safe_company}_Application_Packet.zip"
 
@@ -738,7 +758,41 @@ class StudioService:
         )
         return res.scalar_one_or_none()
 
-    async def record_hosted_view(self, hosted: HostedResume, referrer: str = "") -> None:
+    @staticmethod
+    def _classify_referrer(referrer: str) -> str:
+        raw = (referrer or "").strip()
+        if not raw:
+            return "Direct"
+        host = re.sub(r"^https?://", "", raw).split("/")[0].lower()[:80]
+        host = re.sub(r"^www\.", "", host)
+        if not host or "smartresume.dev" in host:
+            return "Direct"
+        if "linkedin" in host or "lnkd.in" in host:
+            return "LinkedIn"
+        if "indeed" in host:
+            return "Indeed"
+        if "mail.google" in host or "gmail" in host:
+            return "Gmail"
+        if "outlook" in host or "live.com" in host:
+            return "Outlook"
+        if "greenhouse" in host:
+            return "Greenhouse"
+        if "lever.co" in host:
+            return "Lever"
+        if "workday" in host:
+            return "Workday"
+        if "github" in host:
+            return "GitHub"
+        return host
+
+    @staticmethod
+    def _classify_device(user_agent: str) -> str:
+        ua = (user_agent or "").lower()
+        if any(tok in ua for tok in ("iphone", "android", "mobile", "ipad", "tablet")):
+            return "Mobile"
+        return "Desktop"
+
+    async def record_hosted_view(self, hosted: HostedResume, referrer: str = "", user_agent: str = "") -> None:
         now = datetime.now(UTC)
         hosted.view_count += 1
         hosted.last_viewed_at = now
@@ -747,11 +801,32 @@ class StudioService:
         daily = dict(analytics.get("daily_views") or {})
         daily[day_key] = int(daily.get(day_key, 0)) + 1
         analytics["daily_views"] = dict(sorted(daily.items())[-14:])
-        if referrer:
-            ref_host = re.sub(r"^https?://", "", referrer).split("/")[0].lower()[:80]
-            if ref_host:
-                refs = dict(analytics.get("referrers") or {})
-                refs[ref_host] = int(refs.get(ref_host, 0)) + 1
-                analytics["referrers"] = refs
+
+        source = self._classify_referrer(referrer)
+        refs = dict(analytics.get("referrers") or {})
+        refs[source] = int(refs.get(source, 0)) + 1
+        analytics["referrers"] = refs
+
+        device = self._classify_device(user_agent)
+        devices = dict(analytics.get("devices") or {})
+        devices[device] = int(devices.get(device, 0)) + 1
+        analytics["devices"] = devices
+
+        recent = list(analytics.get("recent_events") or [])
+        recent.insert(0, {"ts": now.isoformat(), "type": "view", "source": source, "device": device})
+        analytics["recent_events"] = recent[:15]
+
+        hosted.analytics_json = analytics
+        await self.session.commit()
+
+    async def record_hosted_download(self, hosted: HostedResume, referrer: str = "", user_agent: str = "") -> None:
+        now = datetime.now(UTC)
+        analytics = dict(hosted.analytics_json or {})
+        analytics["download_count"] = int(analytics.get("download_count", 0)) + 1
+        source = self._classify_referrer(referrer)
+        device = self._classify_device(user_agent)
+        recent = list(analytics.get("recent_events") or [])
+        recent.insert(0, {"ts": now.isoformat(), "type": "pdf_download", "source": source, "device": device})
+        analytics["recent_events"] = recent[:15]
         hosted.analytics_json = analytics
         await self.session.commit()
