@@ -177,6 +177,11 @@ export default function BillingPage() {
           <div className="mt-1 text-xs text-slate-500">
             Status: <span className="font-semibold text-emerald-600">{summary?.subscription_status || "active"}</span>
           </div>
+          {summary?.cancel_at_period_end && (
+            <div className="mt-2 inline-flex rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+              Cancels at end of current billing period
+            </div>
+          )}
           <div className="mt-4 flex items-center gap-2 text-xs text-emerald-700 dark:text-emerald-400">
             <ShieldCheck className="h-4 w-4 shrink-0" />
             <span>Self-serve cancel · Keep full export forever</span>
@@ -275,15 +280,31 @@ export default function BillingPage() {
                 ))}
               </ul>
             </div>
-            <button
-              type="button"
-              disabled={!stripeReady || busyKey !== null}
-              onClick={() => startSubscription("pro")}
-              className="btn-brand mt-5 inline-flex w-full items-center justify-center gap-1.5 rounded-full py-2.5 text-xs font-semibold text-white disabled:opacity-50"
-            >
-              <Sparkles className="h-3.5 w-3.5" />
-              {stripeReady ? `Upgrade to Pro ($${annual ? 8 : 10}/mo)` : "Stripe Checkout Coming Soon"}
-            </button>
+            {(() => {
+              const targetPro = `pro_${annual ? "annual" : "monthly"}`;
+              const isCurrentPro = summary?.plan_code === targetPro;
+              const isOnUltra = (summary?.plan_code || "").startsWith("power");
+              const isOtherPro = (summary?.plan_code || "").startsWith("pro") && !isCurrentPro;
+              return (
+                <button
+                  type="button"
+                  disabled={!stripeReady || busyKey !== null || isCurrentPro}
+                  onClick={() => startSubscription("pro")}
+                  className="btn-brand mt-5 inline-flex w-full items-center justify-center gap-1.5 rounded-full py-2.5 text-xs font-semibold text-white disabled:opacity-50"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  {!stripeReady
+                    ? "Stripe Checkout Coming Soon"
+                    : isCurrentPro
+                      ? "Current Plan"
+                      : isOnUltra
+                        ? `Downgrade to Pro ($${annual ? 8 : 10}/mo at period end)`
+                        : isOtherPro
+                          ? `Switch to Pro ${annual ? "Annual" : "Monthly"} ($${annual ? 8 : 10}/mo)`
+                          : `Upgrade to Pro ($${annual ? 8 : 10}/mo)`}
+                </button>
+              );
+            })()}
           </div>
 
           <div className="flex flex-col justify-between rounded-2xl border border-slate-200 p-5 dark:border-slate-800">
@@ -308,15 +329,28 @@ export default function BillingPage() {
                 ))}
               </ul>
             </div>
-            <button
-              type="button"
-              disabled={!stripeReady || busyKey !== null}
-              onClick={() => startSubscription("power")}
-              className="mt-5 inline-flex w-full items-center justify-center gap-1.5 rounded-full bg-slate-900 py-2.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50 dark:bg-slate-700"
-            >
-              <CreditCard className="h-3.5 w-3.5" />
-              {stripeReady ? `Upgrade to Ultra ($${annual ? 20 : 25}/mo)` : "Stripe Checkout Coming Soon"}
-            </button>
+            {(() => {
+              const targetUltra = `power_${annual ? "annual" : "monthly"}`;
+              const isCurrentUltra = summary?.plan_code === targetUltra;
+              const isOtherUltra = (summary?.plan_code || "").startsWith("power") && !isCurrentUltra;
+              return (
+                <button
+                  type="button"
+                  disabled={!stripeReady || busyKey !== null || isCurrentUltra}
+                  onClick={() => startSubscription("power")}
+                  className="mt-5 inline-flex w-full items-center justify-center gap-1.5 rounded-full bg-slate-900 py-2.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50 dark:bg-slate-700"
+                >
+                  <CreditCard className="h-3.5 w-3.5" />
+                  {!stripeReady
+                    ? "Stripe Checkout Coming Soon"
+                    : isCurrentUltra
+                      ? "Current Plan"
+                      : isOtherUltra
+                        ? `Switch to Ultra ${annual ? "Annual" : "Monthly"} ($${annual ? 20 : 25}/mo)`
+                        : `Upgrade to Ultra ($${annual ? 20 : 25}/mo)`}
+                </button>
+              );
+            })()}
           </div>
         </div>
       </div>

@@ -665,6 +665,38 @@ class BillingService:
                     sub = res.scalar_one_or_none()
                     if sub is not None:
                         sub.status = "active"
+                        # Sync plan_code from the paid renewal invoice line item so scheduled period-end
+                        # downgrades (e.g. Ultra -> Pro) grant the new tier's credits even if invoice.paid
+                        # arrives before customer.subscription.updated.
+                        price_to_plan = {
+                            pid: code
+                            for pid, code in (
+                                (active_cfg.stripe_price_pro_monthly, PlanCode.PRO_MONTHLY.value),
+                                (active_cfg.stripe_price_pro_annual, PlanCode.PRO_ANNUAL.value),
+                                (active_cfg.stripe_price_power_monthly, PlanCode.POWER_MONTHLY.value),
+                                (active_cfg.stripe_price_power_annual, PlanCode.POWER_ANNUAL.value),
+                            )
+                            if pid
+                        }
+                        lines_data = (obj.get("lines") or {}).get("data") if isinstance(obj.get("lines"), dict) else None
+                        inv_price_id = ""
+                        if isinstance(lines_data, list):
+                            for line_item in lines_data:
+                                if not isinstance(line_item, dict):
+                                    continue
+                                pricing = line_item.get("pricing") if isinstance(line_item.get("pricing"), dict) else {}
+                                price_details = (
+                                    pricing.get("price_details")
+                                    if isinstance(pricing.get("price_details"), dict)
+                                    else {}
+                                )
+                                legacy_price = line_item.get("price") if isinstance(line_item.get("price"), dict) else {}
+                                candidate = str(price_details.get("price") or legacy_price.get("id") or "")
+                                if candidate in price_to_plan:
+                                    inv_price_id = candidate
+                                    break
+                        if inv_price_id:
+                            sub.plan_code = price_to_plan[inv_price_id]
                         renew_credits = 250 if sub.plan_code.startswith("power") else (50 if sub.plan_code.startswith("pro") else 0)
                         if renew_credits > 0:
                             await self.grant_credits(
