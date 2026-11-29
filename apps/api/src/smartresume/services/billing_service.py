@@ -583,7 +583,8 @@ class BillingService:
         await self.session.commit()
         return True
 
-    async def process_stripe_event(self, event: dict) -> dict:
+    async def process_stripe_event(self, event: dict, cfg: Settings | None = None) -> dict:
+        active_cfg = cfg or settings
         event_id = str(event.get("id") or "")
         event_type = str(event.get("type") or "")
         if not event_id or not event_type:
@@ -687,16 +688,17 @@ class BillingService:
             res = await self.session.execute(stmt)
             sub = res.scalar_one_or_none()
             if sub is not None:
+                old_plan = sub.plan_code
                 sub.status = str(obj.get("status") or sub.status)
                 sub.cancel_at_period_end = bool(obj.get("cancel_at_period_end", sub.cancel_at_period_end))
-                # Resolve plan_code from Stripe Price ID first (handles Customer Portal Pro <-> Ultra switches)
+                # Resolve plan_code from Stripe Price ID first (handles Customer Portal & Dashboard Pro <-> Ultra switches)
                 price_to_plan = {
                     pid: code
                     for pid, code in (
-                        (settings.stripe_price_pro_monthly, PlanCode.PRO_MONTHLY.value),
-                        (settings.stripe_price_pro_annual, PlanCode.PRO_ANNUAL.value),
-                        (settings.stripe_price_power_monthly, PlanCode.POWER_MONTHLY.value),
-                        (settings.stripe_price_power_annual, PlanCode.POWER_ANNUAL.value),
+                        (active_cfg.stripe_price_pro_monthly, PlanCode.PRO_MONTHLY.value),
+                        (active_cfg.stripe_price_pro_annual, PlanCode.PRO_ANNUAL.value),
+                        (active_cfg.stripe_price_power_monthly, PlanCode.POWER_MONTHLY.value),
+                        (active_cfg.stripe_price_power_annual, PlanCode.POWER_ANNUAL.value),
                     )
                     if pid
                 }
@@ -711,6 +713,21 @@ class BillingService:
                 elif metadata.get("plan_code"):
                     sub.plan_code = str(metadata["plan_code"])
                 await self.session.commit()
+
+                # Grant the credit difference immediately on tier upgrade (e.g. Pro 50 -> Ultra 250 = +200 credits)
+                old_credits = 250 if old_plan.startswith("power") else (50 if old_plan.startswith("pro") else 0)
+                new_credits = 250 if sub.plan_code.startswith("power") else (50 if sub.plan_code.startswith("pro") else 0)
+                upgrade_delta = new_credits - old_credits
+                if sub.status == "active" and upgrade_delta > 0:
+                    period_ym = _month_start_utc().strftime("%Y-%m")
+                    await self.grant_credits(
+                        user_id=sub.user_id,
+                        amount=upgrade_delta,
+                        tx_type=CreditTxType.GRANT_SUBSCRIPTION,
+                        idempotency_key=f"stripe:upgrade:{sub.user_id}:{sub.plan_code}:{period_ym}",
+                        reference_id=event_id,
+                        note=f"Plan upgrade credit adjustment ({old_plan} -> {sub.plan_code}, +{upgrade_delta} credits)",
+                    )
         elif event_type == "customer.subscription.deleted":
             sub_id = str(obj.get("id") or "")
             cust_id = str(obj.get("customer") or "")

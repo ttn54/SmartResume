@@ -213,3 +213,95 @@ async def test_admin_email_automatically_has_power_plan_and_unlimited_quotas(cli
     assert summary.json()["plan_code"] == "power_monthly"
     assert summary.json()["is_admin"] is True
     assert summary.json()["usage"]["tailor"]["limit"] is None
+
+
+@pytest.mark.asyncio
+async def test_pro_to_ultra_upgrade_webhook_grants_credit_difference_once(
+    client: AsyncClient, test_settings
+) -> None:
+    test_settings.stripe_price_pro_monthly = "price_test_pro_m"
+    test_settings.stripe_price_power_monthly = "price_test_ultra_m"
+
+    reg = await client.post(
+        "/api/v1/auth/register",
+        json={"email": "upgrade@smartresume.dev", "password": "Password123!", "full_name": "Upgrader"},
+    )
+    assert reg.status_code == 201
+    user_id = reg.json()["user"]["id"]
+
+    # 1. Checkout Pro -> +50 credits (total 55 with 5 signup credits)
+    wh_pro = await client.post(
+        "/api/v1/billing/webhook",
+        json={
+            "id": "evt_upgrade_checkout_pro",
+            "type": "checkout.session.completed",
+            "data": {
+                "object": {
+                    "customer": "cus_upg_1",
+                    "subscription": "sub_upg_1",
+                    "metadata": {"user_id": user_id, "plan_code": "pro_monthly"},
+                }
+            },
+        },
+    )
+    assert wh_pro.status_code == 200
+    s1 = await client.get("/api/v1/billing/summary")
+    assert s1.json()["plan_code"] == "pro_monthly"
+    assert s1.json()["credit_balance"] == 55
+
+    # 2. Switch Pro -> Ultra in Stripe Portal / Dashboard -> updates plan AND grants +200 difference (total 255)
+    wh_ultra = await client.post(
+        "/api/v1/billing/webhook",
+        json={
+            "id": "evt_upgrade_to_ultra",
+            "type": "customer.subscription.updated",
+            "data": {
+                "object": {
+                    "id": "sub_upg_1",
+                    "customer": "cus_upg_1",
+                    "status": "active",
+                    "cancel_at_period_end": False,
+                    "items": {"data": [{"price": {"id": "price_test_ultra_m"}}]},
+                }
+            },
+        },
+    )
+    assert wh_ultra.status_code == 200
+    s2 = await client.get("/api/v1/billing/summary")
+    assert s2.json()["plan_code"] == "power_monthly"
+    assert s2.json()["credit_balance"] == 255
+
+    # 3. Downgrade Ultra -> Pro then upgrade again in the same month -> 0 duplicate upgrade credits!
+    await client.post(
+        "/api/v1/billing/webhook",
+        json={
+            "id": "evt_downgrade_to_pro",
+            "type": "customer.subscription.updated",
+            "data": {
+                "object": {
+                    "id": "sub_upg_1",
+                    "customer": "cus_upg_1",
+                    "status": "active",
+                    "items": {"data": [{"price": {"id": "price_test_pro_m"}}]},
+                }
+            },
+        },
+    )
+    await client.post(
+        "/api/v1/billing/webhook",
+        json={
+            "id": "evt_reupgrade_to_ultra",
+            "type": "customer.subscription.updated",
+            "data": {
+                "object": {
+                    "id": "sub_upg_1",
+                    "customer": "cus_upg_1",
+                    "status": "active",
+                    "items": {"data": [{"price": {"id": "price_test_ultra_m"}}]},
+                }
+            },
+        },
+    )
+    s3 = await client.get("/api/v1/billing/summary")
+    assert s3.json()["plan_code"] == "power_monthly"
+    assert s3.json()["credit_balance"] == 255

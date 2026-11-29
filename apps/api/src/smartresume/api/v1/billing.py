@@ -178,6 +178,6 @@ async def stripe_webhook(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Malformed webhook JSON.") from exc
 
     try:
-        return await BillingService(session).process_stripe_event(event)
+        return await BillingService(session).process_stripe_event(event, cfg=cfg)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
