@@ -116,15 +116,40 @@ def detect_domain(role: str, job_description: str) -> str:
     return best_domain
 
 
-def extract_jd_keywords(job_description: str) -> list[str]:
-    """Extract real domain/technical skills from a JD (never random capitalized English words)."""
-    canonical = [name for name, _ in extract_known_skills(job_description)]
-    return canonical[:24]
+_DOMAIN_ALLOWED_CATEGORIES: dict[str, set[str]] = {
+    "swe": {"Languages", "Backend & Full-Stack", "AI & Data", "Cloud, Databases & Tools", "Hardware & Embedded"},
+    "data_ml": {"Languages", "AI & Data", "Backend & Full-Stack", "Cloud, Databases & Tools", "Analytical & Quantitative"},
+    "hardware_ce": {"Languages", "Hardware & Embedded", "Backend & Full-Stack", "Cloud, Databases & Tools", "AI & Data"},
+    "finance": {"Finance & Valuation", "Systems & Tools", "Strategy & Analysis", "Analytical & Quantitative", "Languages", "AI & Data"},
+    "consulting": {"Strategy & Analysis", "Finance & Valuation", "Systems & Tools", "Analytical & Quantitative", "Leadership & Teamwork", "AI & Data"},
+    "research": {"Laboratory & Research", "Clinical & Patient Care", "Systems & Tools", "Analytical & Quantitative", "AI & Data", "Languages"},
+    "healthcare": {"Clinical & Patient Care", "Healthcare Systems", "Laboratory & Research", "Leadership & Teamwork", "Systems & Tools"},
+    "retail_ops": {"Operations & Inventory", "Customer Experience & Sales", "Systems & Tools", "Leadership & Teamwork"},
+    "marketing": {"Marketing & Growth", "Strategy & Analysis", "Systems & Tools", "Customer Experience & Sales", "Analytical & Quantitative"},
+    "sales": {"Customer Experience & Sales", "Marketing & Growth", "Strategy & Analysis", "Systems & Tools", "Leadership & Teamwork"},
+}
 
 
-def scan_resume_ats(resume_text: str, job_description: str) -> ATSScanResult:
+def _skill_allowed_for_domain(cat: str, domain: str) -> bool:
+    allowed = _DOMAIN_ALLOWED_CATEGORIES.get(domain)
+    if not allowed:
+        return True
+    return cat in allowed
+
+
+def extract_jd_keywords(job_description: str, domain: str = "general") -> list[str]:
+    """Extract real domain-relevant skills from a JD (never random English words or cross-domain mission buzzwords like 'Patient Care' on a SWE role)."""
+    pairs = extract_known_skills(job_description)
+    if domain and domain in _DOMAIN_ALLOWED_CATEGORIES:
+        filtered = [name for name, cat in pairs if _skill_allowed_for_domain(cat, domain)]
+        if filtered:
+            return filtered[:24]
+    return [name for name, _ in pairs][:24]
+
+
+def scan_resume_ats(resume_text: str, job_description: str, domain: str = "general") -> ATSScanResult:
     """Deterministic ATS compatibility & keyword gap analyzer (used in app + free SEO tool)."""
-    jd_keywords = extract_jd_keywords(job_description)
+    jd_keywords = extract_jd_keywords(job_description, domain=domain)
     lower_resume = resume_text.lower()
     resume_canonical = {name.lower() for name, _ in extract_known_skills(resume_text)}
     resume_base = {_skill_base_key(n) for n in resume_canonical}
@@ -450,10 +475,16 @@ def _synthesize_clean_summary(
     ):
         return raw_sum
 
-    # Build a crisp, authentic opening (never robotic "targeting X at Y combining ... with verified strengths in ...")
-    top_skills = _dedupe_subsumed_skills(
-        matched_skills[:4] if len(matched_skills) >= 2 else [*matched_skills, *[s.name for s in graph.skills[:5]]]
-    )[:4]
+    # Build a crisp, authentic opening prioritizing JD-matched skills ACTUALLY evidenced in projects/work bullets!
+    evidence_blob = " ".join(
+        [b for p in graph.projects for b in (*p.tech_stack, *p.github_verified_tech, *p.bullets)]
+        + [b for e in graph.work_experiences for b in (*e.skills, *e.bullets)]
+    ).lower()
+    evidenced_matches = [s for s in matched_skills if s.lower() in evidence_blob]
+    other_matches = [s for s in matched_skills if s not in evidenced_matches]
+    evidenced_graph = [s.name for s in graph.skills if s.name.lower() in evidence_blob]
+    skill_candidates = [*evidenced_matches, *other_matches, *evidenced_graph, *[s.name for s in graph.skills[:6]]]
+    top_skills = _dedupe_subsumed_skills(skill_candidates)[:4]
     skills_str = ", ".join(top_skills)
 
     if graph.work_experiences:
@@ -485,6 +516,8 @@ def _synthesize_clean_summary(
 
 def _polish_bullet(text: str) -> str:
     clean = re.sub(r"^[•\-\*]\s*", "", (text or "").strip())
+    # Fix PDF hyphen-wrap spacing glitches even on previously-stored ExperienceGraphs ("6- developer" -> "6-developer")
+    clean = re.sub(r"(?<=\w)-\s+(?=[a-z])", "-", clean)
     clean = re.sub(r"\s+", " ", clean).strip()
     if clean and clean[0].islower():
         clean = clean[0].upper() + clean[1:]
@@ -592,10 +625,10 @@ def validate_and_build_diff(
                     next_queues.append(q)
             cat_queues = next_queues
 
-        # Compute honest missing JD skills BEFORE optional stretch upskill injection
+        # Compute honest domain-relevant missing JD skills BEFORE optional stretch upskill injection
         honest_missing: list[str] = []
         if jd_lower:
-            jd_canonical = [name for name, _ in extract_known_skills(job_description)]
+            jd_canonical = extract_jd_keywords(job_description, domain=domain)
             seen_miss: set[str] = set()
             for kw in jd_canonical:
                 bk = _skill_base_key(kw)
@@ -604,6 +637,9 @@ def validate_and_build_diff(
                     seen_miss.add(bk)
             for m in payload.missing_skills:
                 bk = _skill_base_key(m)
+                raw_cat = _CANONICAL_CAT_BY_SKILL.get(m.strip().lower(), "")
+                if raw_cat and not _skill_allowed_for_domain(raw_cat, domain):
+                    continue
                 if (
                     _is_meaningful_skill(m)
                     and _term_in_jd(m, jd_lower)
@@ -718,7 +754,7 @@ def validate_and_build_diff(
         for b in bullets:
             if any(ph in b.text.lower() for ph in _PLACEHOLDERS):
                 continue
-            b.text = _clean_bolding(b.text)
+            b.text = _clean_bolding(_polish_bullet(b.text))
             if jd_lower:
                 b.added_keywords = [k for k in b.added_keywords if _term_in_jd(k, jd_lower)]
             verified = b.source_node_id in valid_node_ids
@@ -758,8 +794,8 @@ def validate_and_build_diff(
             + [b.text.replace("**", "") for e in payload.experiences for b in e.bullets]
             + [b.text.replace("**", "") for p in payload.projects for b in p.bullets]
         )
-        scan_before = scan_resume_ats(flat_before, job_description)
-        scan_after = scan_resume_ats(flat_after, job_description)
+        scan_before = scan_resume_ats(flat_before, job_description, domain=domain)
+        scan_after = scan_resume_ats(flat_after, job_description, domain=domain)
         payload.ats_score_before = scan_before.score
         payload.ats_score_after = scan_after.score
 
@@ -775,7 +811,7 @@ def _deterministic_tailor(
 ) -> TailoredResumePayload:
     """High-integrity deterministic tailoring when running offline / without API key."""
     domain = detect_domain(role, job_description)
-    jd_keywords = extract_jd_keywords(job_description)
+    jd_keywords = extract_jd_keywords(job_description, domain=domain)
     jd_lower_set = {k.lower() for k in jd_keywords}
     role_tokens = {
         w for w in re.findall(r"[a-z]{3,}", (role or "").lower())

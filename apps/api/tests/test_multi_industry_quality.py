@@ -303,3 +303,67 @@ async def test_jpmorgan_regression_coursework_dedup_cover_letter_and_stretch_stu
     assert len(cl.body.split()) >= 120
     assert "Dear Hiring Manager," in cl.body
     assert "Sincerely," in cl.body
+
+
+@pytest.mark.asyncio
+async def test_wellstar_healthtech_swe_blocks_patient_care_and_express_false_positives(
+    test_settings,
+) -> None:
+    from smartresume.ai.router import ModelRouter
+    from smartresume.ai.tailor import TailorEngine, extract_jd_keywords
+
+    wellstar_jd = (
+        "At WELLSTAR, we are reshaping Canadian healthcare to address administrative burdens that pull physicians away from patient care. "
+        "We are hiring a Junior Software Developer to build features in C#/.NET and SQL Server, plus Python, TypeScript, Angular, AWS or Azure, "
+        "and AI-assisted development tools such as Claude Code and GitHub Copilot. Express your interest here."
+    )
+    assert detect_domain("Junior Software Developer", wellstar_jd) == "swe"
+    kws = extract_jd_keywords(wellstar_jd, domain="swe")
+    assert "Patient Care" not in kws
+    assert "Express" not in kws
+    assert "Express.js" not in kws
+    assert "C#" in kws
+    assert ".NET" in kws
+    assert "SQL Server" in kws
+
+    raw_cv = (
+        "Zen Nguyen\n"
+        "(672) 673-2613 | ttn54@sfu.ca | https://github.com/ttn54\n"
+        "EDUCATION\n"
+        "Bachelor of Science, Computing Science May 2025 - Present\n"
+        "Simon Fraser University CGPA: 3.79 / 4.33\n"
+        "• Relevant Coursework: Discrete Math (A+), Computer Systems (A), Numerical Analysis (A+), Linear\n"
+        "Algebra (A-).\n"
+        "TECHNICAL SKILLS\n"
+        "Languages: Python, TypeScript, Java, SQL, HTML/CSS\n"
+        "Backend & Systems: FastAPI, Node.js, Express, RESTful APIs\n"
+        "Infrastructure & DB: AWS (EC2), Docker, PostgreSQL, Git\n"
+        "TECHNICAL PROJECTS\n"
+        "SFU Course Tracker (sfucourseplanner.me) Nov 2025 - Jan 2026\n"
+        "Personal Project Python, Docker, AWS, FastAPI\n"
+        "• Migrated full-stack Python and PostgreSQL platform from Azure to AWS (EC2) using Docker.\n"
+        "Casino Run (2D Arcade Engine) Feb 2026 - Apr 2026\n"
+        "Collaborative Project Java, Maven, JUnit\n"
+        "• Synchronized a 6- developer team with Maven and JUnit automated testing.\n"
+    )
+    graph = parse_cv_text_deterministic(raw_cv)
+    engine = TailorEngine(ModelRouter(test_settings))
+
+    # Grounded mode: zero Angular, zero Patient Care, Express NOT highlighted in summary
+    grounded, _, _ = await engine.tailor_resume(
+        graph=graph, role="Junior Software Developer", company="WELLSTAR", job_description=wellstar_jd, tailor_mode="grounded"
+    )
+    g_skills = {s for sks in grounded.skills_by_category.values() for s in sks}
+    assert "Patient Care" not in g_skills
+    assert "Angular" not in g_skills
+    assert "Patient Care" not in grounded.missing_skills
+    assert "Express" not in grounded.tailored_summary
+
+    # Stretch mode: STILL NEVER leaks 'Patient Care' into a Software Developer's Technical Skills!
+    stretched, _, _ = await engine.tailor_resume(
+        graph=graph, role="Junior Software Developer", company="WELLSTAR", job_description=wellstar_jd, tailor_mode="stretch"
+    )
+    s_skills = {s for sks in stretched.skills_by_category.values() for s in sks}
+    assert "Patient Care" not in s_skills
+    assert all(it.skill != "Patient Care" for it in stretched.study_checklist)
+    assert any("6-developer" in b.text for p in stretched.projects for b in p.bullets)

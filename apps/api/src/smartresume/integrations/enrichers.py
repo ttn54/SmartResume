@@ -57,7 +57,11 @@ _CANONICAL_TECH: list[tuple[str, str, str]] = [
     ("django", "Django", "Backend & Full-Stack"),
     ("flask", "Flask", "Backend & Full-Stack"),
     ("node.js", "Node.js", "Backend & Full-Stack"),
-    ("express", "Express", "Backend & Full-Stack"),
+    ("express.js", "Express.js", "Backend & Full-Stack"),
+    ("expressjs", "Express.js", "Backend & Full-Stack"),
+    (".net", ".NET", "Backend & Full-Stack"),
+    ("asp.net", "ASP.NET", "Backend & Full-Stack"),
+    ("entity framework", "Entity Framework", "Backend & Full-Stack"),
     ("react", "React", "Backend & Full-Stack"),
     ("next.js", "Next.js", "Backend & Full-Stack"),
     ("vue", "Vue.js", "Backend & Full-Stack"),
@@ -67,7 +71,8 @@ _CANONICAL_TECH: list[tuple[str, str, str]] = [
     ("tailwind", "Tailwind CSS", "Backend & Full-Stack"),
     ("spring boot", "Spring Boot", "Backend & Full-Stack"),
     ("graphql", "GraphQL", "Backend & Full-Stack"),
-    ("rest", "RESTful APIs", "Backend & Full-Stack"),
+    ("restful", "RESTful APIs", "Backend & Full-Stack"),
+    ("rest api", "RESTful APIs", "Backend & Full-Stack"),
     ("grpc", "gRPC", "Backend & Full-Stack"),
     ("tcp", "TCP Sockets", "Backend & Full-Stack"),
     ("distributed systems", "Distributed Systems", "Backend & Full-Stack"),
@@ -77,9 +82,12 @@ _CANONICAL_TECH: list[tuple[str, str, str]] = [
     ("sdlc", "SDLC", "Backend & Full-Stack"),
     ("software development life cycle", "SDLC", "Backend & Full-Stack"),
     ("nosql", "NoSQL", "Cloud, Databases & Tools"),
+    ("sql server", "SQL Server", "Cloud, Databases & Tools"),
     ("kafka", "Apache Kafka", "Cloud, Databases & Tools"),
     ("ai-assisted", "AI-Assisted Development", "AI & Data"),
     ("ai coding", "AI-Assisted Development", "AI & Data"),
+    ("claude code", "Claude Code", "AI & Data"),
+    ("github copilot", "GitHub Copilot", "AI & Data"),
     ("arduino", "Arduino", "Hardware & Embedded"),
     ("fpga", "FPGA", "Hardware & Embedded"),
     ("embedded", "Embedded Systems", "Hardware & Embedded"),
@@ -312,12 +320,12 @@ def _extract_pdf_page_column_aware(page: pdfplumber.page.Page) -> str:
 
 
 def extract_known_skills(text: str) -> list[tuple[str, str]]:
-    """Return unique (canonical_name, category) tuples verified in *text*."""
+    """Return unique (canonical_name, category) tuples verified in *text* (supports C#, C++, .NET, CI/CD)."""
     lower = text.lower()
     seen: set[str] = set()
     found: list[tuple[str, str]] = []
     for needle, display, cat in _CANONICAL_TECH:
-        pattern = r"\b" + re.escape(needle) + r"\b" if " " not in needle else re.escape(needle)
+        pattern = rf"(?<![a-z0-9_]){re.escape(needle)}(?![a-z0-9_])" if " " not in needle else re.escape(needle)
         if re.search(pattern, lower) and display.lower() not in seen:
             seen.add(display.lower())
             found.append((display, cat))
