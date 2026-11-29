@@ -51,7 +51,8 @@ _DOMAIN_SIGNALS: dict[str, tuple[str, ...]] = {
         "client engagement", "transformation", "strategy analyst",
     ),
     "research": (
-        "research assistant", "clinical research", "laboratory", "biotech", "biology", "molecular",
+        "research assistant", "research coordinator", "clinical research coordinator", "clinical research",
+        "laboratory", "biotech", "biology", "molecular", "associate scientist", "scientist",
         "assay", "pcr", "elisa", "flow cytometry", "histology", "neuroscience", "immunology",
         "wet lab", "bench research", "biomedical", "life sciences",
     ),
@@ -122,11 +123,24 @@ _DOMAIN_ALLOWED_CATEGORIES: dict[str, set[str]] = {
     "hardware_ce": {"Languages", "Hardware & Embedded", "Backend & Full-Stack", "Cloud, Databases & Tools", "AI & Data"},
     "finance": {"Finance & Valuation", "Systems & Tools", "Strategy & Analysis", "Analytical & Quantitative", "Languages", "AI & Data"},
     "consulting": {"Strategy & Analysis", "Finance & Valuation", "Systems & Tools", "Analytical & Quantitative", "Leadership & Teamwork", "AI & Data"},
+    "product": {"Strategy & Analysis", "AI & Data", "Systems & Tools", "Analytical & Quantitative", "Leadership & Teamwork", "Languages"},
     "research": {"Laboratory & Research", "Clinical & Patient Care", "Systems & Tools", "Analytical & Quantitative", "AI & Data", "Languages"},
     "healthcare": {"Clinical & Patient Care", "Healthcare Systems", "Laboratory & Research", "Leadership & Teamwork", "Systems & Tools"},
     "retail_ops": {"Operations & Inventory", "Customer Experience & Sales", "Systems & Tools", "Leadership & Teamwork"},
     "marketing": {"Marketing & Growth", "Strategy & Analysis", "Systems & Tools", "Customer Experience & Sales", "Analytical & Quantitative"},
     "sales": {"Customer Experience & Sales", "Marketing & Growth", "Strategy & Analysis", "Systems & Tools", "Leadership & Teamwork"},
+}
+
+# Skills that should NEVER appear as standalone technical skills in a Skills bar (prove via bullets instead!)
+_NOISY_OR_META_SKILLS = {
+    "jobspy", "sdlc", "distributed systems", "application resiliency", "system design", "agile",
+}
+
+# Commodity tools that should NEVER be spotlighted as headline strengths in a Summary
+_COMMODITY_SUMMARY_SKILLS = {
+    "git", "github", "html/css", "html", "css", "linux", "linux (wsl)",
+    "microsoft office", "microsoft office suite", "microsoft word", "microsoft powerpoint",
+    "agile", "sdlc", "jobspy", "peoplesoft",
 }
 
 
@@ -409,16 +423,18 @@ def _clean_skill_display(name: str) -> str:
 
 
 def _dedupe_subsumed_skills(items: list[str]) -> list[str]:
-    """Remove redundant standalone items already contained inside a richer compound skill (e.g. FAISS inside 'Vector Databases (FAISS/ChromaDB)', GitHub inside 'GitHub Actions')."""
+    """Remove redundant standalone items already contained inside a richer skill (e.g. FAISS inside 'Vector Databases (FAISS/ChromaDB)', GitHub inside 'GitHub Actions', or near-duplicate pairs like 'Cash Handling & POS' + 'Cash Handling & Reconciliation')."""
     cleaned = [_clean_skill_display(x) for x in items if x and x.strip()]
     lowers = [x.lower() for x in cleaned]
     out: list[str] = []
     seen_low: set[str] = set()
+    seen_prefixes: set[str] = set()
+    seen_suffixes: set[str] = set()
     for idx, item in enumerate(cleaned):
         low = lowers[idx]
         if low in seen_low:
             continue
-        # Check if another strictly longer item contains this token as a whole word
+        # 1. Whole-word subsumption inside a longer item
         subsumed = False
         for j, other in enumerate(lowers):
             if j == idx or len(other) <= len(low):
@@ -426,9 +442,18 @@ def _dedupe_subsumed_skills(items: list[str]) -> list[str]:
             if re.search(rf"(?<![a-z0-9]){re.escape(low)}(?![a-z0-9])", other):
                 subsumed = True
                 break
-        if not subsumed:
-            seen_low.add(low)
-            out.append(item)
+        if subsumed:
+            continue
+        # 2. Compound "&" redundancy (e.g. "Cash Handling & Reconciliation" vs "Cash Handling & POS",
+        #    or "NICU & Neonatal Care" vs "Infant & Neonatal Care")
+        if " & " in low:
+            left_part, right_part = [p.strip() for p in low.split(" & ", 1)]
+            if (len(left_part) >= 6 and left_part in seen_prefixes) or (len(right_part) >= 8 and right_part in seen_suffixes):
+                continue
+            seen_prefixes.add(left_part)
+            seen_suffixes.add(right_part)
+        seen_low.add(low)
+        out.append(item)
     return out
 
 
@@ -519,15 +544,22 @@ def _synthesize_clean_summary(
     ):
         return raw_sum
 
-    # Build a crisp, authentic opening prioritizing JD-matched skills ACTUALLY evidenced in projects/work bullets!
+    # Build a crisp, authentic opening prioritizing substantive JD-matched skills ACTUALLY evidenced in projects/work bullets
+    # (NEVER spotlight commodity tools like Git, HTML/CSS, Microsoft Office, or JobSpy as headline strengths!)
     evidence_blob = " ".join(
         [b for p in graph.projects for b in (*p.tech_stack, *p.github_verified_tech, *p.bullets)]
         + [b for e in graph.work_experiences for b in (*e.skills, *e.bullets)]
     ).lower()
-    evidenced_matches = [s for s in matched_skills if s.lower() in evidence_blob]
-    other_matches = [s for s in matched_skills if s not in evidenced_matches]
-    evidenced_graph = [s.name for s in graph.skills if s.name.lower() in evidence_blob]
-    skill_candidates = [*evidenced_matches, *other_matches, *evidenced_graph, *[s.name for s in graph.skills[:6]]]
+
+    def _is_headline_worthy(sk: str) -> bool:
+        low = sk.strip().lower()
+        return low not in _COMMODITY_SUMMARY_SKILLS and low not in _NOISY_OR_META_SKILLS
+
+    evidenced_matches = [s for s in matched_skills if _is_headline_worthy(s) and s.lower() in evidence_blob]
+    other_matches = [s for s in matched_skills if _is_headline_worthy(s) and s not in evidenced_matches]
+    evidenced_graph = [s.name for s in graph.skills if _is_headline_worthy(s.name) and s.name.lower() in evidence_blob]
+    fallback_graph = [s.name for s in graph.skills[:8] if _is_headline_worthy(s.name)]
+    skill_candidates = [*evidenced_matches, *other_matches, *evidenced_graph, *fallback_graph]
     top_skills = _dedupe_subsumed_skills(skill_candidates)[:4]
     skills_str = ", ".join(top_skills)
 
@@ -562,6 +594,10 @@ def _polish_bullet(text: str) -> str:
     clean = re.sub(r"^[•\-\*]\s*", "", (text or "").strip())
     # Fix PDF hyphen-wrap spacing glitches even on previously-stored ExperienceGraphs ("6- developer" -> "6-developer")
     clean = re.sub(r"(?<=\w)-\s+(?=[a-z])", "-", clean)
+    # Soften recruiter red-flag or overly passive phrases while staying 100% truthful to the underlying work
+    clean = re.sub(r"\bwith anti-bot evasion via\b", "via rate-limited", clean, flags=re.I)
+    clean = re.sub(r"\banti-bot evasion\b", "rate-limited automation", clean, flags=re.I)
+    clean = re.sub(r"^Responsible for physically assisting with\b", "Executed hands-on", clean, flags=re.I)
     clean = re.sub(r"\s+", " ", clean).strip()
     if clean and clean[0].islower():
         clean = clean[0].upper() + clean[1:]
@@ -627,13 +663,84 @@ def validate_and_build_diff(
             graph, role="Target Role", company="", domain=domain, matched_skills=matched
         )
 
-    # 1. Clean, deduplicate (including subsumed variants like FAISS inside 'Vector Databases (FAISS/ChromaDB)'), & consolidate
+    # 1. Clean, deduplicate, and PRUNE unbacked dead-weight / noisy skills so the resume is razor-sharp (<= 18 defensible skills)!
     if verified_skills:
         cleaned_cats: dict[str, list[str]] = {}
         seen_base: dict[str, tuple[str, int]] = {}  # base_key -> (cat, idx)
 
-        def _add_skill(cat: str, skill_name: str) -> None:
+        # Build evidence blob strictly from the entries actually included in THIS tailored resume (plus coursework)
+        resume_evidence = " ".join(
+            [b.text.lower() for e in payload.experiences for b in e.bullets]
+            + [e.title.lower() + " " + e.company.lower() for e in payload.experiences]
+            + [b.text.lower() for p in payload.projects for b in p.bullets]
+            + [t.lower() for p in payload.projects for t in p.tech_stack]
+            + [c.lower() for ed in payload.educations for c in ed.coursework]
+            + [ed.degree.lower() for ed in payload.educations]
+        )
+
+        def _is_spoken_lang(sk: str) -> bool:
+            low_s = sk.lower()
+            return any(lg in low_s for lg in ("mandarin", "french", "spanish", "cantonese", "vietnamese", "korean", "japanese", "german", "arabic", "hindi"))
+
+        def _is_evidenced_on_resume(sk: str) -> bool:
+            low_s = sk.strip().lower()
+            base_s = _skill_base_key(sk)
+            if low_s in resume_evidence or base_s in resume_evidence:
+                return True
+            toks = [t for t in re.findall(r"[a-z0-9+#]{3,}", low_s) if t not in {"and", "with", "for", "data", "tools", "systems", "management", "analysis", "suite"}]
+            return any(re.search(rf"(?<![a-z0-9_]){re.escape(t)}(?![a-z0-9_])", resume_evidence) for t in toks)
+
+        jd_canonical_set = {k.lower() for k in extract_jd_keywords(job_description, domain=domain)} if jd_lower else set()
+        jd_canonical_base = {_skill_base_key(k) for k in jd_canonical_set}
+
+        def _matches_jd_skill(sk: str) -> bool:
+            if not jd_lower:
+                return False
+            low_s = sk.strip().lower()
+            base_s = _skill_base_key(sk)
+            return (
+                low_s in jd_canonical_set
+                or base_s in jd_canonical_base
+                or _term_in_jd(sk, jd_lower)
+                or _term_in_jd(base_s, jd_lower)
+            )
+
+        jd_has_food = bool(re.search(r"\b(food|barista|cafe|coffee|restaurant|kitchen|beverage|hospitality|sanitation|hygiene)\b", jd_lower))
+        jd_has_ai = bool(re.search(r"\b(ai|llm|llms|rag|langchain|vector database|vector search|vector store|embeddings|machine learning|deep learning|nlp|generative|agent|agentic|openai|anthropic|claude|copilot)\b", jd_lower))
+        _FOOD_ONLY_SKILLS = {"barista & beverage preparation", "food safety & sanitation", "sanitation & hygiene", "food safety & hygiene", "waste & inventory control"}
+
+        def _is_skill_relevant_or_defensible(sk: str, hint_cat: str = "") -> bool:
+            low_s = sk.strip().lower()
+            if low_s in _NOISY_OR_META_SKILLS:
+                return False
+            if _is_spoken_lang(sk):
+                return True
+            raw_cat = _CANONICAL_CAT_BY_SKILL.get(low_s, "")
+            # Strict domain gate: NEVER let off-domain skills (e.g. Social Media Marketing on Hardware CE or Finance,
+            # Cash Handling on Content Marketing, Sales & Upselling on Consulting) pollute a targeted resume!
+            if raw_cat and not _skill_allowed_for_domain(raw_cat, domain):
+                return False
+            # Sub-domain hygiene: drop food-service-only skills on non-food retail (e.g. Barista on DICK'S Sporting Goods)
+            if domain == "retail_ops" and not jd_has_food and low_s in _FOOD_ONLY_SKILLS:
+                return False
+            # Sub-domain hygiene: on non-AI SWE roles (e.g. Gameplay / Pure Backend), don't distract with RAG/LangChain
+            norm_check = _canonical_category_for(sk, raw_cat or hint_cat, domain=domain)
+            if domain == "swe" and not jd_has_ai and (raw_cat == "AI & Data" or norm_check == "AI & Data"):
+                return False
+            if _matches_jd_skill(sk):
+                return True
+            if _is_evidenced_on_resume(sk):
+                if raw_cat and domain not in _TECH_DOMAINS and raw_cat in {"Languages", "Backend & Full-Stack", "Hardware & Embedded"} and low_s not in {"sql", "vba", "python"}:
+                    return False
+                return True
+            return False
+
+        def _add_skill(cat: str, skill_name: str, *, force: bool = False) -> None:
             disp = _clean_skill_display(skill_name)
+            if disp.lower() in _NOISY_OR_META_SKILLS:
+                return
+            if not force and not _is_skill_relevant_or_defensible(disp, hint_cat=cat):
+                return
             norm_cat = _canonical_category_for(disp, cat, domain=domain)
             base = _skill_base_key(disp)
             if base in seen_base:
@@ -645,29 +752,42 @@ def validate_and_build_diff(
             seen_base[base] = (norm_cat, len(cleaned_cats[norm_cat]))
             cleaned_cats[norm_cat].append(disp)
 
+        # First pass: keep JD-matching + resume-evidenced skills from payload & graph (capped at 18 sharp skills!)
         for cat, sks in payload.skills_by_category.items():
             for s in sks:
+                if len(seen_base) >= 18:
+                    break
                 if s.lower() in verified_skills or _skill_base_key(s) in verified_base_keys:
                     _add_skill(cat, s)
 
         prioritized_graph_skills = sorted(
             graph.skills,
-            key=lambda sk: (not _term_in_jd(sk.name, jd_lower), sk.source != "resume"),
+            key=lambda sk: (
+                not _matches_jd_skill(sk.name),
+                not _is_evidenced_on_resume(sk.name),
+                sk.source != "resume",
+            ),
         )
-        by_norm_cat: dict[str, list[tuple[str, str]]] = {}
         for sk in prioritized_graph_skills:
-            nc = _canonical_category_for(sk.name, sk.category, domain=domain)
-            by_norm_cat.setdefault(nc, []).append((sk.category, sk.name))
-        cat_queues = list(by_norm_cat.values())
-        while cat_queues and len(seen_base) < 28:
-            next_queues = []
-            for q in cat_queues:
-                if q and len(seen_base) < 28:
-                    raw_c, s_name = q.pop(0)
-                    _add_skill(raw_c, s_name)
-                if q:
-                    next_queues.append(q)
-            cat_queues = next_queues
+            if len(seen_base) >= 18:
+                break
+            _add_skill(sk.category, sk.name)
+
+        # Safety net: if aggressive pruning left < 6 skills (e.g. a resume with sparse bullet keywords like Consulting/Research),
+        # backfill domain-appropriate verified resume skills up to 8 so the Skills section is never empty/thin.
+        if len(seen_base) < 6:
+            for sk in prioritized_graph_skills:
+                if len(seen_base) >= 8:
+                    break
+                raw_cat = _CANONICAL_CAT_BY_SKILL.get(sk.name.lower(), "")
+                if raw_cat and not _skill_allowed_for_domain(raw_cat, domain):
+                    continue
+                _add_skill(sk.category, sk.name, force=True)
+            if len(seen_base) < 4:
+                for sk in prioritized_graph_skills:
+                    if len(seen_base) >= 6:
+                        break
+                    _add_skill(sk.category, sk.name, force=True)
 
         # Compute honest domain-relevant missing JD skills BEFORE optional stretch upskill injection
         honest_missing: list[str] = []
@@ -720,9 +840,9 @@ def validate_and_build_diff(
             for miss_sk in ordered_gaps[:6]:
                 norm_cat = _canonical_category_for(miss_sk, "Technical Skills", domain=domain)
                 short_hop = _is_short_hop_adjacent(miss_sk, verified_skills, verified_base_keys)
-                include_on_pdf = short_hop and len(included_stretch) < 2
+                include_on_pdf = short_hop and len(included_stretch) < 2 and miss_sk.lower() not in _NOISY_OR_META_SKILLS
                 if include_on_pdf:
-                    _add_skill(norm_cat, miss_sk)
+                    _add_skill(norm_cat, miss_sk, force=True)
                     included_stretch.append(miss_sk)
                 prev_it = existing_study.get(miss_sk.lower())
                 study_items.append(
@@ -899,14 +1019,25 @@ def _deterministic_tailor(
 
     missing = [kw for kw in jd_keywords if kw.lower() not in verified_skills][:10]
 
-    # Score & rank work experiences by JD keyword + title overlap (preserving recency tie-break)
+    # Extract conceptual JD words (for semantic ranking of projects, experiences, and individual bullets!)
+    jd_concept_words = {
+        w for w in re.findall(r"[a-z]{4,}", (job_description or "").lower())
+        if w not in _NON_SKILL_STOPWORDS and w not in {
+            "with", "that", "this", "from", "have", "will", "your", "their", "they", "more",
+            "into", "also", "such", "other", "about", "through", "across", "within", "using",
+            "build", "help", "make", "been", "were", "what", "when", "where", "which",
+        }
+    }
+
+    # Score & rank work experiences by JD skill + conceptual + title overlap (preserving recency tie-break)
     exp_scored: list[tuple[int, int, TailoredExperienceOut]] = []
     bold_budget_total = 10
     for idx, exp in enumerate(graph.work_experiences):
         blob = f"{exp.title} {exp.company} {' '.join(exp.bullets)}".lower()
-        kw_hits = sum(2 for k in jd_lower_set if k in blob)
-        title_hits = sum(3 for t in role_tokens if t in exp.title.lower())
-        relevance = kw_hits + title_hits
+        kw_hits = sum(4 for k in jd_lower_set if k in blob)
+        concept_hits = sum(1 for w in jd_concept_words if w in blob)
+        title_hits = sum(5 for t in role_tokens if t in exp.title.lower())
+        relevance = kw_hits + min(12, concept_hits) + title_hits
         exp_scored.append((relevance, -idx, TailoredExperienceOut(
             source_node_id=exp.node_id,
             title=exp.title,
@@ -924,11 +1055,11 @@ def _deterministic_tailor(
     tailored_exps: list[TailoredExperienceOut] = []
     for _score, _neg_idx, out_exp in exp_scored[:max_exps]:
         src_exp = exp_by_id[out_exp.source_node_id]
-        # Rank bullets within each role by JD keyword overlap + metric presence
         ranked_bullets = sorted(
             src_exp.bullets,
             key=lambda b: (
-                sum(2 for k in jd_lower_set if k in b.lower())
+                sum(3 for k in jd_lower_set if k in b.lower())
+                + sum(1 for w in jd_concept_words if w in b.lower())
                 + (1 if re.search(r"\d", b) else 0)
             ),
             reverse=True,
@@ -951,15 +1082,26 @@ def _deterministic_tailor(
         out_exp.bullets = bullets
         tailored_exps.append(out_exp)
 
-    # Score & rank projects / leadership / volunteer entries by verified keyword overlap
+    # Score & rank projects / leadership / volunteer entries by verified JD skills + deep conceptual overlap
     scored_projects: list[TailoredProjectOut] = []
     max_proj_bullets = 4 if not tailored_exps else (2 if len(tailored_exps) >= 3 else 3)
     for proj in graph.projects:
-        all_tech = list(dict.fromkeys([*proj.github_verified_tech, *proj.tech_stack]))
+        all_tech = _dedupe_subsumed_skills(list(dict.fromkeys([*proj.github_verified_tech, *proj.tech_stack])))
         proj_blob = f"{proj.name} {' '.join(all_tech)} {' '.join(proj.bullets)}".lower()
         overlap = [k for k in jd_keywords if k.lower() in proj_blob]
+        concept_hits = sum(1 for w in jd_concept_words if w in proj_blob)
+        # Rank bullets inside each project so the most JD-aligned bullet leads #1!
+        ranked_p_bullets = sorted(
+            proj.bullets,
+            key=lambda b: (
+                sum(3 for k in jd_lower_set if k in b.lower())
+                + sum(1 for w in jd_concept_words if w in b.lower())
+                + (1 if re.search(r"\d", b) else 0)
+            ),
+            reverse=True,
+        )[:max_proj_bullets]
         bullets = []
-        for b in proj.bullets[:max_proj_bullets]:
+        for b in ranked_p_bullets:
             polished = _polish_bullet(b)
             b_budget = 2 if bold_budget_total > 0 else 0
             bolded, added_kws = _bold_verified_terms(polished, jd_keywords, budget=b_budget)
@@ -981,7 +1123,7 @@ def _deterministic_tailor(
                 url=proj.url,
                 tech_stack=all_tech[:6],
                 github_verified=bool(proj.github_verified_tech),
-                relevance_score=len(overlap) + (1 if proj.bullets else 0),
+                relevance_score=(len(overlap) * 4) + min(15, concept_hits) + (1 if proj.bullets else 0),
                 bullets=bullets,
             )
         )
@@ -1099,9 +1241,12 @@ class TailorEngine:
             "  Tailored: 'Executed high-volume **inventory** replenishment between stockroom and sales floor during 12-hour shifts, safely lifting **75+ lbs** to keep shelves customer-ready.'\n"
         )
         skills_rule = (
-            "- Organize skills into AT MOST 4 clean categories: `Languages`, `Backend & Full-Stack`, `AI & Data`, `Cloud, Databases & Tools` (never create a 'General' bucket and NEVER duplicate subsumed variants like 'FAISS' alongside 'Vector Databases (FAISS/ChromaDB)' or 'GitHub' alongside 'GitHub Actions'). Put JD-matching skills FIRST inside each category."
+            "- PRUNE DEAD-WEIGHT SKILLS: Include ONLY 10–16 sharp, interview-defensible skills that either match the JD OR are directly backed by the candidate's projects/experience bullets. CUT unbacked unrelated skills (e.g. drop HTML/CSS, Express, MongoDB, Pandas, JobSpy, TCP Sockets, gRPC when irrelevant to this JD and unbacked by bullets!).\n"
+            "- NEVER list process/meta buzzwords like 'SDLC', 'Distributed Systems', 'System Design', 'Agile', or 'JobSpy' as technical skills (prove them through bullets instead!).\n"
+            "- Organize into AT MOST 4 clean categories: `Languages`, `Backend & Full-Stack`, `AI & Data`, `Cloud, Databases & Tools` (never duplicate subsumed variants like 'FAISS' alongside 'Vector Databases (FAISS/ChromaDB)'). Put JD-matching skills FIRST."
             if is_tech
-            else "- Organize skills into 3–4 clean, domain-appropriate categories (e.g. `Financial Modeling & FP&A`, `Laboratory & Research Techniques`, `Clinical & Patient Care`, `Operations & Inventory`, `Customer Experience & Sales`, `Systems & Tools`, `Languages` — NEVER use IT categories like 'Backend & Full-Stack' for non-IT roles!). Put JD-matching skills FIRST inside each category."
+            else "- PRUNE DEAD-WEIGHT SKILLS: Include ONLY 8–16 sharp, domain-relevant skills backed by the candidate's real experience/projects (never dump unrelated programming languages like Haskell/Hadoop onto a Marketing resume or HTML/CSS onto a Finance resume!).\n"
+            "- Organize into 3–4 clean, domain-appropriate categories (e.g. `Financial Modeling & FP&A`, `Laboratory & Research Techniques`, `Clinical & Patient Care`, `Operations & Inventory`, `Customer Experience & Sales`, `Systems & Tools`, `Languages` — NEVER use IT categories like 'Backend & Full-Stack' for non-IT roles!). Put JD-matching skills FIRST."
         )
         mode_rule = (
             "RULE 0 — STRETCH / ADJACENT UPSKILL MODE (USER OPT-IN):\n"
@@ -1121,7 +1266,8 @@ class TailorEngine:
             + mode_rule
             + "RULE 1 — GENUINE TAILORING & HUMAN VOICE:\n"
             f"- Set `domain_detected` to `{domain}` and `tailor_mode` to `{tailor_mode}`.\n"
-            "- `tailored_summary`: Write 1–2 concise, natural human sentences highlighting the candidate's real background and strengths relevant to this role. NEVER sound robotic ('targeting X at Y, combining ... with verified strengths in ...') and NEVER copy-paste JD marketing text.\n"
+            "- `tailored_summary`: Write 1–2 concise, natural human sentences highlighting the candidate's real background and substantive strengths relevant to this role. NEVER spotlight commodity tools like 'Git', 'HTML/CSS', or 'Microsoft Office' as headline strengths, NEVER sound robotic ('targeting X at Y, combining...'), and NEVER copy-paste JD marketing text.\n"
+            "- RANKING & FOCUS RULE: Order projects, work roles, and bullets inside each entry by conceptual relevance to THIS specific JD (e.g., for developer-tooling/code-intelligence roles, rank AST parser / AI validation projects above a 2D game; lead with validation/architecture/CI-CD bullets, and reframe edgy phrases like 'anti-bot evasion' into professional engineering language like 'rate-limited data ingestion'). Give 3–4 rich bullets to directly relevant roles and compress unrelated part-time roles (e.g. retail associate when applying to Marketing or Engineering) to 1–2 concise transferable bullets.\n"
             + depth_rule
             + "- ACTIVELY REWRITE bullets (NOT verbatim copies!) so each bullet fixes grammar, leads with a strong action verb, and connects the candidate's real work to this JD's priorities while keeping every true number/metric:\n"
             + rewrite_example

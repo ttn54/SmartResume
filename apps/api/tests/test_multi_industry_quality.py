@@ -264,7 +264,7 @@ async def test_jpmorgan_regression_coursework_dedup_cover_letter_and_stretch_stu
     assert not ev.hard_filter_passed
     assert any("seniority gap" in r.lower() for r in ev.failed_reasons)
 
-    # 4. Grounded mode: zero subsumed duplicates, gRPC casing preserved, zero double parens, empty study_checklist
+    # 4. Grounded mode: zero subsumed duplicates, unbacked dead-weight skills (like gRPC/Pandas) pruned, zero double parens
     engine = TailorEngine(ModelRouter(test_settings))
     grounded, _, _ = await engine.tailor_resume(
         graph=graph, role="Software Engineer III - Java, Database, AWS", company="JPMorganChase", job_description=jpmc_jd, tailor_mode="grounded"
@@ -273,7 +273,15 @@ async def test_jpmorgan_regression_coursework_dedup_cover_letter_and_stretch_stu
     assert "FAISS" not in all_skills  # subsumed by Vector Databases (FAISS/ChromaDB)
     assert "ChromaDB" not in all_skills
     assert "GRPC" not in all_skills
-    assert "gRPC" in all_skills
+    assert "gRPC" not in all_skills  # pruned because unbacked by bullets & not in JPMorgan JD!
+    assert "Pandas" not in all_skills  # pruned dead-weight!
+    # Verify gRPC canonical casing when JD actually asks for gRPC:
+    grpc_res, _, _ = await engine.tailor_resume(
+        graph=graph, role="Backend Engineer", company="Stripe", job_description="Python, Java, gRPC, Docker, AWS.", tailor_mode="grounded"
+    )
+    grpc_skills = [s for sks in grpc_res.skills_by_category.values() for s in sks]
+    assert "gRPC" in grpc_skills
+    assert "GRPC" not in grpc_skills
     assert grounded.study_checklist == []
     assert "targeting Software Engineer III" not in grounded.tailored_summary
     html = render_resume_html({"full_name": "Zen Nguyen", "email": "ttn54@sfu.ca"}, grounded)
@@ -374,3 +382,72 @@ async def test_wellstar_healthtech_swe_blocks_patient_care_and_express_false_pos
     assert len([it for it in stretched.study_checklist if it.included_on_resume]) <= 2
     assert any(it.skill == "C#" and not it.included_on_resume for it in stretched.study_checklist)
     assert any("6-developer" in b.text for p in stretched.projects for b in p.bullets)
+
+
+@pytest.mark.asyncio
+async def test_ciena_devtools_and_ea_gameplay_conceptual_ranking_and_skill_pruning(
+    test_settings,
+) -> None:
+    from smartresume.ai.router import ModelRouter
+    from smartresume.ai.tailor import TailorEngine
+
+    raw_cv = (
+        "Zen Nguyen\n"
+        "(672) 673-2613 | ttn54@sfu.ca | https://github.com/ttn54\n"
+        "EDUCATION\n"
+        "Bachelor of Science, Computing Science May 2025 - Present\n"
+        "Simon Fraser University CGPA: 3.79 / 4.33\n"
+        "TECHNICAL SKILLS\n"
+        "Languages: Python, Java, C++, TypeScript, JavaScript, SQL, HTML/CSS\n"
+        "AI & Data: RAG Architecture, Vector Databases (FAISS/ChromaDB), LangChain, OpenAI API, Pandas\n"
+        "Backend & Systems: FastAPI, Node.js, Express, RESTful APIs, gRPC, TCP Sockets\n"
+        "Infrastructure & DB: AWS (EC2), Docker, PostgreSQL, MongoDB, Git, Linux (WSL), JobSpy\n"
+        "TECHNICAL PROJECTS\n"
+        "TitanSwarm (Autonomous AI Co-Pilot) (smartresume.dev) Jan 2026 - Present\n"
+        "Personal Project Python, LangChain, FAISS\n"
+        "• Architected an autonomous AI Co-Pilot in Python with anti-bot evasion via concurrent JobSpy scrapers.\n"
+        "• Built a zero-hallucination RAG engine using LangChain, OpenAI APIs, and FAISS for agent evaluation and validation.\n"
+        "• Containerized with Docker Compose and automated CI/CD via GitHub Actions on Linux.\n"
+        "Casino Run (2D Arcade Engine) Feb 2026 - Apr 2026\n"
+        "Collaborative Project Java, Swing, Maven, JUnit\n"
+        "• Architected a 2D arcade game engine in Java with 60-FPS rendering, BFS pathfinding, and hitscan vector math.\n"
+        "• Synchronized a 6-developer team using Apache Maven and validated logic with JUnit.\n"
+        "SFU Course Tracker (sfucourseplanner.me) Nov 2025 - Jan 2026\n"
+        "Personal Project Python, Docker, AWS, FastAPI\n"
+        "• Designed a custom tokenizer and Abstract Syntax Tree (AST) parser to evaluate nested prerequisite logic.\n"
+        "• Migrated full-stack platform from Azure to AWS (EC2) with Docker and automated Python pipelines.\n"
+    )
+    graph = parse_cv_text_deterministic(raw_cv)
+    engine = TailorEngine(ModelRouter(test_settings))
+
+    # 1. Ciena AI / Engineering Intelligence: AST parser project must rank above 2D Java game; zero dead-weight/noisy skills; anti-bot reframed!
+    ciena_jd = (
+        "Engineering Intelligence team building agentic SDLC workflows, LLMs, RAG, vector search, Python, REST APIs, "
+        "Docker, CI/CD, Linux, developer tooling, AST/code intelligence, and automated testing."
+    )
+    ciena_res, _, _ = await engine.tailor_resume(
+        graph=graph, role="Software Developer – Engineering Intelligence", company="Ciena", job_description=ciena_jd
+    )
+    names = [p.name for p in ciena_res.projects]
+    assert names.index(next(n for n in names if "SFU Course Tracker" in n)) < names.index(next(n for n in names if "Casino Run" in n))
+    ciena_skills = {s for sks in ciena_res.skills_by_category.values() for s in sks}
+    assert len(ciena_skills) <= 18
+    for dead in ("JobSpy", "SDLC", "TCP Sockets", "gRPC", "HTML/CSS", "MongoDB", "Pandas"):
+        assert dead not in ciena_skills
+    assert "git" not in ciena_res.tailored_summary.lower()
+    all_ciena_bullets = " ".join(b.text.lower() for p in ciena_res.projects for b in p.bullets)
+    assert "anti-bot evasion" not in all_ciena_bullets
+
+    # 2. EA Gameplay SWE: Casino Run ranks #1 AND non-AI gameplay JD drops AI/RAG skills from Skills bar!
+    ea_jd = (
+        "Develop 2D/3D game engines, 60-FPS rendering loops, BFS pathfinding, collision detection vector math, "
+        "MVC architecture, Java or C++, JUnit testing, and Maven build automation."
+    )
+    ea_res, _, _ = await engine.tailor_resume(
+        graph=graph, role="Junior Gameplay Software Engineer", company="Electronic Arts", job_description=ea_jd
+    )
+    assert ea_res.projects[0].name.startswith("Casino Run")
+    ea_skills = {s for sks in ea_res.skills_by_category.values() for s in sks}
+    assert "RAG Architecture" not in ea_skills
+    assert "LangChain" not in ea_skills
+    assert "Java" in ea_skills and "JUnit" in ea_skills

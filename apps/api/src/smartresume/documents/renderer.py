@@ -22,6 +22,12 @@ def _mdbold_html(text: str) -> Markup:
     return Markup(_MD_BOLD_RE.sub(r"<strong>\1</strong>", escaped))
 
 
+def _format_project_title(name: str, url: str) -> str:
+    if not url:
+        return name
+    return f"{name} - {url}" if "(" in name else f"{name} ({url})"
+
+
 def _format_gpa(gpa: str) -> str:
     clean = (gpa or "").strip()
     if not clean:
@@ -396,9 +402,8 @@ def render_resume_txt(contact: dict[str, str], resume: TailoredResumePayload) ->
     if resume.projects:
         lines.append(headings["projects"].upper())
         for proj in resume.projects:
-            url = f" ({proj.url})" if proj.url else ""
-            tech = f" [{', '.join(proj.tech_stack)}]" if proj.tech_stack else ""
-            lines.append(f"{proj.name}{url}{tech} ({proj.date})")
+            tech = f" [{', '.join(proj.tech_stack)}]" if (proj.tech_stack and resume.domain_detected in {"swe", "data_ml", "hardware_ce"}) else ""
+            lines.append(f"{_format_project_title(proj.name, proj.url)}{tech} ({proj.date})")
             for b in proj.bullets:
                 lines.append(f"  - {_strip_md(b.text)}")
             lines.append("")
@@ -462,9 +467,8 @@ def render_resume_docx(contact: dict[str, str], resume: TailoredResumePayload) -
         doc.add_heading(headings["projects"], level=1)
         for proj in resume.projects:
             p = doc.add_paragraph()
-            url = f" ({proj.url})" if proj.url else ""
-            tech = f" | {', '.join(proj.tech_stack)}" if proj.tech_stack else ""
-            r = p.add_run(f"{proj.name}{url}{tech}  ({proj.date})")
+            tech = f" | {', '.join(proj.tech_stack)}" if (proj.tech_stack and resume.domain_detected in {"swe", "data_ml", "hardware_ce"}) else ""
+            r = p.add_run(f"{_format_project_title(proj.name, proj.url)}{tech}  ({proj.date})")
             r.bold = True
             for b in proj.bullets:
                 doc.add_paragraph(_strip_md(b.text), style="List Bullet")
