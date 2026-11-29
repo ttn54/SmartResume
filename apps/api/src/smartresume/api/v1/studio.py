@@ -52,6 +52,7 @@ class TailorKitRequest(BaseModel):
     job_description: str = Field(..., min_length=20)
     template_name: Literal["latex_swe", "harvard", "modern", "classic"] = "latex_swe"
     match_id: uuid.UUID | None = None
+    tailor_mode: Literal["grounded", "stretch"] = "grounded"
 
 
 class CoverLetterRequest(BaseModel):
@@ -223,6 +224,7 @@ async def tailor_kit(
         job_description=payload.job_description,
         template_name=payload.template_name,
         match_id=payload.match_id,
+        tailor_mode=payload.tailor_mode,
     )
     return _serialize_kit(kit)
 

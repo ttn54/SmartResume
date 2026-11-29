@@ -206,3 +206,100 @@ async def test_image_resume_helpers_and_graceful_no_key_error(client: AsyncClien
     )
     assert resp.status_code == 400
     assert "vision" in resp.json()["detail"].lower() or "api key" in resp.json()["detail"].lower()
+
+
+@pytest.mark.asyncio
+async def test_jpmorgan_regression_coursework_dedup_cover_letter_and_stretch_study_list(
+    test_settings,
+) -> None:
+    from smartresume.ai.router import ModelRouter
+    from smartresume.ai.tailor import TailorEngine
+    from smartresume.db.models import GlobalJob
+    from smartresume.services.matching_service import evaluate_match
+
+    raw_cv = (
+        "Zen Nguyen\n"
+        "(672) 673-2613 | ttn54@sfu.ca | https://github.com/ttn54 | https://linkedin.com/in/zennguyen1305\n"
+        "EDUCATION\n"
+        "Bachelor of Science, Computing Science May 2025 - Present\n"
+        "Simon Fraser University CGPA: 3.79 / 4.33\n"
+        "• Relevant Coursework: Discrete Math (A+), Computer Systems (A), Numerical Analysis (A+), Linear\n"
+        "Algebra (A-).\n"
+        "• Langara College | Associate of Science, Computer Science Jan 2024 - Apr 2025\n"
+        "TECHNICAL SKILLS\n"
+        "Languages: Python, Java, C++, TypeScript, JavaScript, SQL, HTML/CSS\n"
+        "AI & Data: RAG Architecture, Vector Databases (FAISS/ChromaDB), LangChain, OpenAI API, Pandas\n"
+        "Backend & Systems: FastAPI, Node.js, Express, RESTful APIs, gRPC, TCP Sockets\n"
+        "Infrastructure & DB: AWS (EC2), Docker, PostgreSQL, MongoDB, Git, Linux (WSL)\n"
+        "TECHNICAL PROJECTS\n"
+        "TitanSwarm (Autonomous AI Co-Pilot) (smartresume.dev) Jan 2026 - Present\n"
+        "Personal Project Python, LangChain, FAISS\n"
+        "• Built a RAG engine with LangChain and FAISS, deployed via Docker and GitHub Actions CI/CD.\n"
+        "Casino Run (2D Arcade Engine) Feb 2026 - Apr 2026\n"
+        "Collaborative Project Java, Swing, Maven, JUnit\n"
+        "• Synchronized a 6- developer team using Apache Maven and validated logic with JUnit.\n"
+    )
+    jpmc_jd = (
+        "Software Engineer III at JPMorganChase Payments Technology. Minimum 5 years of Software development hands on experience. "
+        "Advanced knowledge in Java on Spring Boot, distributed systems, application resiliency, CI/CD, SDLC, relational and NoSQL databases, AWS, and AI-assisted development."
+    )
+
+    graph = parse_cv_text_deterministic(raw_cv)
+    # 1. Wrapped coursework must NOT truncate at "Linear"
+    assert any("Linear Algebra (A-)" in c for c in graph.educations[0].coursework)
+    # 2. Hyphen-wrap space fixed ("6- developer" -> "6-developer")
+    assert any("6-developer" in b for p in graph.projects for b in p.bullets)
+
+    # 3. Seniority hard-filter flags 5+ yrs SWE III for a student with 0 work roles
+    job = GlobalJob(
+        url_hash="jpmc-test-1",
+        company="JPMorganChase",
+        role="Software Engineer III - Java, Database, AWS",
+        description=jpmc_jd,
+        apply_url="https://jpmc.example.com/1",
+        location="Singapore",
+        is_active=True,
+    )
+    ev = evaluate_match(job, None, graph)
+    assert not ev.hard_filter_passed
+    assert any("seniority gap" in r.lower() for r in ev.failed_reasons)
+
+    # 4. Grounded mode: zero subsumed duplicates, gRPC casing preserved, zero double parens, empty study_checklist
+    engine = TailorEngine(ModelRouter(test_settings))
+    grounded, _, _ = await engine.tailor_resume(
+        graph=graph, role="Software Engineer III - Java, Database, AWS", company="JPMorganChase", job_description=jpmc_jd, tailor_mode="grounded"
+    )
+    all_skills = [s for sks in grounded.skills_by_category.values() for s in sks]
+    assert "FAISS" not in all_skills  # subsumed by Vector Databases (FAISS/ChromaDB)
+    assert "ChromaDB" not in all_skills
+    assert "GRPC" not in all_skills
+    assert "gRPC" in all_skills
+    assert grounded.study_checklist == []
+    assert "targeting Software Engineer III" not in grounded.tailored_summary
+    html = render_resume_html({"full_name": "Zen Nguyen", "email": "ttn54@sfu.ca"}, grounded)
+    assert "(Autonomous AI Co-Pilot) (smartresume.dev)" not in html
+
+    # 5. Stretch mode: adds top missing JD skills (e.g. Spring Boot) AND populates study_checklist!
+    stretched, _, _ = await engine.tailor_resume(
+        graph=graph, role="Software Engineer III - Java, Database, AWS", company="JPMorganChase", job_description=jpmc_jd, tailor_mode="stretch"
+    )
+    assert len(stretched.study_checklist) >= 1
+    study_names = {it.skill for it in stretched.study_checklist}
+    assert "Spring Boot" in study_names
+    stretched_skills = {s for sks in stretched.skills_by_category.values() for s in sks}
+    assert "Spring Boot" in stretched_skills
+    assert all(it.study_focus for it in stretched.study_checklist)
+
+    # 6. Cover letter is NEVER a 1-sentence stub (even offline / on fallback)
+    cl = await engine.generate_cover_letter(
+        graph=graph,
+        candidate_name="Zen Nguyen",
+        role="Software Engineer III - Java, Database, AWS",
+        company="JPMorganChase",
+        job_description=jpmc_jd,
+        tailored_resume=stretched,
+        job_location="Singapore",
+    )
+    assert len(cl.body.split()) >= 120
+    assert "Dear Hiring Manager," in cl.body
+    assert "Sincerely," in cl.body

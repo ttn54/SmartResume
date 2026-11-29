@@ -207,14 +207,28 @@ class TailoredProjectOut(BaseModel):
         return _coerce_nulls(data, ("source_node_id", "name", "date", "url"), ("tech_stack", "bullets"))
 
 
+class StudySkillItem(BaseModel):
+    skill: str
+    category: str = "Technical Skills"
+    why_needed: str = ""
+    study_focus: str = ""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _clean_nulls(cls, data: object) -> object:
+        return _coerce_nulls(data, ("skill", "category", "why_needed", "study_focus"))
+
+
 class TailoredResumePayload(BaseModel):
     domain_detected: str = "general"
+    tailor_mode: Literal["grounded", "stretch"] = "grounded"
     tailored_summary: str = ""
     skills_by_category: dict[str, list[str]] = Field(default_factory=dict)
     experiences: list[TailoredExperienceOut] = Field(default_factory=list)
     projects: list[TailoredProjectOut] = Field(default_factory=list)
     educations: list[EducationNode] = Field(default_factory=list)
     missing_skills: list[str] = Field(default_factory=list)
+    study_checklist: list[StudySkillItem] = Field(default_factory=list)
     ats_score_before: int = 0
     ats_score_after: int = 0
 
@@ -224,7 +238,7 @@ class TailoredResumePayload(BaseModel):
         return _coerce_nulls(
             data,
             ("domain_detected", "tailored_summary"),
-            ("experiences", "projects", "educations", "missing_skills"),
+            ("experiences", "projects", "educations", "missing_skills", "study_checklist"),
         )
 
 

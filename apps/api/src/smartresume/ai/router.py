@@ -147,14 +147,55 @@ class ModelRouter:
             )
             return parsed, meta
 
-        return await self._call_gemini_structured(
-            system_prompt=system_prompt,
-            user_prompt=user_prompt,
-            response_model=response_model,
-            model=self.select_model(tier),
-            temperature=temperature,
-            started=started,
-        )
+        try:
+            return await self._call_gemini_structured(
+                system_prompt=system_prompt,
+                user_prompt=user_prompt,
+                response_model=response_model,
+                model=self.select_model(tier),
+                temperature=temperature,
+                started=started,
+            )
+        except Exception as gem_exc:
+            # Cross-provider fallback: if Gemini quota is exhausted and OpenAI/OpenRouter is configured, use it seamlessly!
+            if self.cfg.openai_api_key:
+                logger.warning("gemini_failed_falling_back_to_openai", error=str(gem_exc))
+                oa_model = "gpt-4.1-nano" if tier == "fast" else "gpt-4o-mini"
+                if self.cfg.openai_base_url:
+                    return await self._call_openai_compat_json(
+                        client=self._get_openai(),
+                        provider="openai-compat",
+                        system_prompt=system_prompt,
+                        user_prompt=user_prompt,
+                        response_model=response_model,
+                        model=oa_model,
+                        temperature=temperature,
+                        started=started,
+                    )
+                return await self._call_openai_structured(
+                    system_prompt=system_prompt,
+                    user_prompt=user_prompt,
+                    response_model=response_model,
+                    model=oa_model,
+                    temperature=temperature,
+                    started=started,
+                )
+            if self.cfg.openrouter_api_key:
+                logger.warning("gemini_failed_falling_back_to_openrouter", error=str(gem_exc))
+                chosen = self.select_model(tier)
+                if "/" not in chosen:
+                    chosen = f"google/{chosen}"
+                return await self._call_openai_compat_json(
+                    client=self._get_openrouter(),
+                    provider="openrouter",
+                    system_prompt=system_prompt,
+                    user_prompt=user_prompt,
+                    response_model=response_model,
+                    model=chosen,
+                    temperature=temperature,
+                    started=started,
+                )
+            raise
 
     async def _call_gemini_structured(
         self,
