@@ -156,6 +156,32 @@ def evaluate_match(
                 else f"Seniority gap: '{job.role}' is a senior/mid-level title"
             )
 
+    # 9. Country / US-only work-authorization check for Canada-based candidates (even before Preferences are customized)
+    cand_geo_blob = " ".join(
+        [
+            graph.contact.location if graph.contact else "",
+            graph.contact.email if graph.contact else "",
+            *[f"{e.institution} {e.location}" for e in graph.educations],
+        ]
+    ).lower()
+    is_canada_candidate = bool(
+        re.search(
+            r"\b(canada|vancouver|burnaby|toronto|waterloo|montreal|calgary|ottawa|regina|bc|on|qc|ab|sk|simon fraser|sfu|ubc|langara|mcgill)\b|\.ca\b",
+            cand_geo_blob,
+        )
+    )
+    if is_canada_candidate:
+        job_geo_blob = f"{job.location} {job.description}".lower()
+        us_only = bool(
+            re.search(
+                r"\b(united states only|us only|u\.s\. only|remote\s*[\(\-–]\s*u\.?s\.?a?\)?|authorized to work in the united states|u\.s\. work authorization|must reside in the u\.?s\.?|u\.s\. citizens? or permanent residents?|not offering sponsorship|will not sponsor|unable to sponsor)\b",
+                job_geo_blob,
+            )
+        )
+        mentions_canada = bool(re.search(r"\b(canada|canadian|vancouver|toronto|montreal|bc|ontario)\b", job_geo_blob))
+        if us_only and not mentions_canada:
+            failed.append("Location / Work-auth risk: posting appears US-only or no sponsorship (verify Canada eligibility)")
+
     # Stage 2 — Hybrid pgvector cosine similarity + verified skill & role overlap scoring
     verified = graph.all_verified_skills_lower()
     req_skills = job.required_skills or [s for s, _ in extract_known_skills(job.description)]

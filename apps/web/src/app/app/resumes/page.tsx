@@ -326,6 +326,18 @@ export default function ResumesStudioPage() {
                   ? `${g.skills.length} skills · ${g.projects.length} projects · ${g.work_experiences.length} work roles · ${g.educations.length} education`
                   : "Upload a PDF, DOCX, or TXT resume once."}
               </div>
+              {g && graphMeta?.has_cv && !g.contact?.location && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditGraph(true);
+                    setShowGraph(false);
+                  }}
+                  className="mt-1 inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800 hover:bg-amber-200 dark:bg-amber-950/60 dark:text-amber-300"
+                >
+                  ⚠ Missing city/location in resume header — click to add (e.g. Vancouver, BC)
+                </button>
+              )}
             </div>
           </div>
 

@@ -240,20 +240,30 @@ class StudioService:
             certifications=list(parsed.certifications),
         )
 
-        # Clean-replace UserProfile contact fields from the newly uploaded CV so stale city/links from prior CVs NEVER bleed over
+        # Refresh UserProfile contact fields from the newly uploaded CV:
+        # If replacing with a DIFFERENT person's CV, reset stale fields so an old city (e.g. Regina, SK) never bleeds over;
+        # if re-uploading the SAME candidate's CV and the PDF has no city line, keep their saved profile location!
         prof_res = await self.session.execute(
             select(UserProfile).where(UserProfile.user_id == user_id)
         )
         prof = prof_res.scalar_one_or_none()
         if prof is not None and parsed.contact:
             c = parsed.contact
+            same_person = bool(
+                c.full_name
+                and prof.full_name
+                and c.full_name.strip().lower() == prof.full_name.strip().lower()
+            )
             if c.full_name:
                 prof.full_name = c.full_name
-            prof.phone = c.phone or ""
-            prof.location = c.location or ""
-            prof.github_url = c.github_url or ""
-            prof.linkedin_url = c.linkedin_url or ""
-            prof.portfolio_url = c.portfolio_url or ""
+            prof.phone = c.phone or (prof.phone if same_person else "")
+            prof.location = c.location or (prof.location if same_person else "")
+            prof.github_url = c.github_url or (prof.github_url if same_person else "")
+            prof.linkedin_url = c.linkedin_url or (prof.linkedin_url if same_person else "")
+            prof.portfolio_url = c.portfolio_url or (prof.portfolio_url if same_person else "")
+            # Also reflect preserved location back onto the stored graph contact so UI & previews stay in sync
+            if not replaced.contact.location and prof.location:
+                replaced.contact.location = prof.location
 
         embedding = await self._compute_graph_embedding(replaced)
         res = await self.session.execute(
@@ -327,7 +337,7 @@ class StudioService:
             ),
             "email": (c.email if c and c.email else "") or user.email,
             "phone": (c.phone if c and c.phone else "") or (prof.phone if prof else ""),
-            "location": (c.location if c else None) if (c and c.full_name) else (prof.location if prof else ""),
+            "location": (c.location if c and c.location else "") or (prof.location if prof else ""),
             "github_url": (c.github_url if c and c.github_url else "") or (prof.github_url if prof else ""),
             "linkedin_url": (c.linkedin_url if c and c.linkedin_url else "") or (prof.linkedin_url if prof else ""),
             "portfolio_url": (c.portfolio_url if c and c.portfolio_url else "") or (prof.portfolio_url if prof else ""),

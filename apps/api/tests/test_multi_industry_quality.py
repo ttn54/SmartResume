@@ -451,3 +451,42 @@ async def test_ciena_devtools_and_ea_gameplay_conceptual_ranking_and_skill_pruni
     assert "RAG Architecture" not in ea_skills
     assert "LangChain" not in ea_skills
     assert "Java" in ea_skills and "JUnit" in ea_skills
+
+
+def test_canada_candidate_flags_us_only_no_sponsorship_posting() -> None:
+    from smartresume.db.models import GlobalJob
+    from smartresume.services.matching_service import evaluate_match
+
+    raw_cv = (
+        "Zen Nguyen\n"
+        "ttn54@sfu.ca | (672) 673-2613 | Vancouver, BC\n"
+        "EDUCATION\n"
+        "Simon Fraser University — Bachelor of Science, Computing Science\n"
+        "SKILLS\n"
+        "Python, Java, SQL, Docker\n"
+    )
+    graph = parse_cv_text_deterministic(raw_cv)
+    us_only_job = GlobalJob(
+        url_hash="us-ins-1",
+        company="US Insurance Corp",
+        role="Junior Software Engineer",
+        description="Remote (US). Must be authorized to work in the United States. We are unable to sponsor visas.",
+        apply_url="https://example.com/us-job",
+        location="Remote (US)",
+        is_active=True,
+    )
+    ev = evaluate_match(us_only_job, None, graph)
+    assert not ev.hard_filter_passed
+    assert any("us-only" in r.lower() or "canada" in r.lower() for r in ev.failed_reasons)
+
+    ca_job = GlobalJob(
+        url_hash="ca-job-1",
+        company="WELLSTAR",
+        role="Junior Software Developer",
+        description="Fully remote anywhere in Canada. Python, TypeScript, SQL.",
+        apply_url="https://example.com/ca-job",
+        location="Remote, Canada",
+        is_active=True,
+    )
+    ev_ca = evaluate_match(ca_job, None, graph)
+    assert ev_ca.hard_filter_passed
