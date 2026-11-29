@@ -80,6 +80,23 @@ function relativeTime(iso: string | null): string {
   return months === 1 ? "1 month ago" : `${months} months ago`;
 }
 
+const JOBS_STATE_KEY = "sr_jobs_search_state_v1";
+
+interface PersistedJobsState {
+  query: string;
+  location: string;
+  workMode: string;
+  skill: string;
+  company: string;
+  seniority: string;
+  sort: "relevant" | "newest" | "salary";
+  hideFailed: boolean;
+  bookmarkedOnly: boolean;
+  tailorMode: "grounded" | "stretch";
+  jobs: MatchedJob[];
+  selectedMatchId?: string | null;
+}
+
 export default function JobsPage() {
   const [jobs, setJobs] = useState<MatchedJob[]>([]);
   const [query, setQuery] = useState("");
@@ -91,6 +108,7 @@ export default function JobsPage() {
   const [sort, setSort] = useState<"relevant" | "newest" | "salary">("relevant");
   const [hideFailed, setHideFailed] = useState(false);
   const [bookmarkedOnly, setBookmarkedOnly] = useState(false);
+  const [hydrated, setHydrated] = useState(false);
   const [savedSearches, setSavedSearches] = useState<
     Array<{ id: string; name: string; query: string; location: string; industry: string }>
   >([]);
@@ -114,22 +132,31 @@ export default function JobsPage() {
   const [kitsByJobId, setKitsByJobId] = useState<Record<string, KitSummary>>({});
   const [toast, setToast] = useState("");
 
-  const buildParams = () => {
+  const buildParams = (overrides?: Partial<PersistedJobsState>) => {
+    const q = (overrides?.query ?? query).trim();
+    const loc = (overrides?.location ?? location).trim();
+    const wm = overrides?.workMode ?? workMode;
+    const sk = overrides?.skill ?? skill;
+    const comp = overrides?.company ?? company;
+    const sen = overrides?.seniority ?? seniority;
+    const srt = overrides?.sort ?? sort;
+    const hf = overrides?.hideFailed ?? hideFailed;
+    const bm = overrides?.bookmarkedOnly ?? bookmarkedOnly;
     const params = new URLSearchParams();
-    if (query.trim()) params.set("q", query.trim());
-    if (location.trim()) params.set("location", location.trim());
-    if (workMode) params.set("work_mode", workMode);
-    if (skill) params.set("skill", skill);
-    if (company) params.set("company", company);
-    if (seniority) params.set("seniority", seniority);
-    params.set("sort", sort);
-    params.set("hide_failed", String(hideFailed));
-    if (bookmarkedOnly) params.set("bookmarked_only", "true");
+    if (q) params.set("q", q);
+    if (loc) params.set("location", loc);
+    if (wm) params.set("work_mode", wm);
+    if (sk) params.set("skill", sk);
+    if (comp) params.set("company", comp);
+    if (sen) params.set("seniority", sen);
+    params.set("sort", srt);
+    params.set("hide_failed", String(hf));
+    if (bm) params.set("bookmarked_only", "true");
     return params.toString();
   };
 
-  const loadJobs = async () => {
-    const data = await apiFetch<MatchedJob[]>(`/api/v1/jobs?${buildParams()}`);
+  const loadJobs = async (overrides?: Partial<PersistedJobsState>) => {
+    const data = await apiFetch<MatchedJob[]>(`/api/v1/jobs?${buildParams(overrides)}`);
     setJobs(data);
   };
 
@@ -166,8 +193,42 @@ export default function JobsPage() {
     setSavedSearches((prev) => prev.filter((s) => s.id !== id));
   };
 
-  // Preload previously created kits so already-tailored jobs show "View Resume" immediately
+  // Restore previous search query, filters & results across tab switches immediately (zero lost search!)
   useEffect(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const raw = window.sessionStorage.getItem(JOBS_STATE_KEY);
+        if (raw) {
+          const saved = JSON.parse(raw) as Partial<PersistedJobsState>;
+          if (typeof saved.query === "string") setQuery(saved.query);
+          if (typeof saved.location === "string") setLocation(saved.location);
+          if (typeof saved.workMode === "string") setWorkMode(saved.workMode);
+          if (typeof saved.skill === "string") setSkill(saved.skill);
+          if (typeof saved.company === "string") setCompany(saved.company);
+          if (typeof saved.seniority === "string") setSeniority(saved.seniority);
+          if (saved.sort === "relevant" || saved.sort === "newest" || saved.sort === "salary") {
+            setSort(saved.sort);
+          }
+          if (typeof saved.hideFailed === "boolean") setHideFailed(saved.hideFailed);
+          if (typeof saved.bookmarkedOnly === "boolean") setBookmarkedOnly(saved.bookmarkedOnly);
+          if (saved.tailorMode === "grounded" || saved.tailorMode === "stretch") {
+            setTailorMode(saved.tailorMode);
+          }
+          if (Array.isArray(saved.jobs) && saved.jobs.length > 0) {
+            setJobs(saved.jobs);
+            // On desktop (xl+), also restore the open right-side job pane; keep mobile list clean
+            if (saved.selectedMatchId && window.matchMedia("(min-width: 1280px)").matches) {
+              const found = saved.jobs.find((j) => j.match_id === saved.selectedMatchId);
+              if (found) setSelectedJob(found);
+            }
+          }
+        }
+      } catch {
+        // Ignore corrupted storage
+      }
+    }
+    setHydrated(true);
+
     apiFetch<KitSummary[]>("/api/v1/kits")
       .then((kitList) => {
         const byMatch: Record<string, KitSummary> = {};
@@ -182,10 +243,35 @@ export default function JobsPage() {
     loadSavedSearches().catch(() => undefined);
   }, []);
 
+  // Persist current search inputs, filters & results so switching tabs never loses them
   useEffect(() => {
+    if (!hydrated || typeof window === "undefined") return;
+    try {
+      const state: PersistedJobsState = {
+        query,
+        location,
+        workMode,
+        skill,
+        company,
+        seniority,
+        sort,
+        hideFailed,
+        bookmarkedOnly,
+        tailorMode,
+        jobs: jobs.slice(0, 60),
+        selectedMatchId: selectedJob?.match_id || null,
+      };
+      window.sessionStorage.setItem(JOBS_STATE_KEY, JSON.stringify(state));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [hydrated, query, location, workMode, skill, company, seniority, sort, hideFailed, bookmarkedOnly, tailorMode, jobs, selectedJob]);
+
+  useEffect(() => {
+    if (!hydrated) return;
     loadJobs().catch(() => undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workMode, skill, company, seniority, sort, hideFailed, bookmarkedOnly]);
+  }, [hydrated, workMode, skill, company, seniority, sort, hideFailed, bookmarkedOnly]);
 
   // On mobile (< xl), lock background body scroll while the full-screen job/resume sheet is open & allow Esc to close
   useEffect(() => {
@@ -311,7 +397,7 @@ export default function JobsPage() {
     [jobs]
   );
 
-  const hasFilters = Boolean(workMode || skill || company || seniority || hideFailed);
+  const hasFilters = Boolean(query.trim() || location.trim() || workMode || skill || company || seniority || hideFailed || bookmarkedOnly);
   const activeKit = selectedJob ? kitsByJobId[selectedJob.match_id] || kitsByJobId[selectedJob.job_id] : null;
 
   return (
@@ -508,11 +594,24 @@ export default function JobsPage() {
             <button
               type="button"
               onClick={() => {
+                setQuery("");
+                setLocation("");
                 setWorkMode("");
                 setSkill("");
                 setCompany("");
                 setSeniority("");
                 setHideFailed(false);
+                setBookmarkedOnly(false);
+                loadJobs({
+                  query: "",
+                  location: "",
+                  workMode: "",
+                  skill: "",
+                  company: "",
+                  seniority: "",
+                  hideFailed: false,
+                  bookmarkedOnly: false,
+                }).catch(() => undefined);
               }}
               className="text-xs font-medium text-slate-500 hover:text-indigo-600"
             >
