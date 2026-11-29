@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Check, Copy, Loader2, Mail, Mic, MicOff, Plus, Sparkles } from "lucide-react";
+import { Award, Check, Copy, Loader2, Mail, Mic, MicOff, Plus, Sparkles, Trash2 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 
 interface Turn {
@@ -16,11 +16,23 @@ interface Turn {
   };
 }
 
+interface SessionSummary {
+  verdict: string;
+  average_score: number;
+  answered: number;
+  total_questions: number;
+  star_averages: Record<string, number>;
+}
+
 interface InterviewSession {
   id: string;
   target_role: string;
   company: string;
   average_score: number;
+  answered_count?: number;
+  total_questions?: number;
+  is_completed?: boolean;
+  summary?: SessionSummary | null;
   turns: Turn[];
   created_at?: string;
 }
@@ -37,10 +49,12 @@ export default function InterviewCoachPage() {
   const [selectedKitId, setSelectedKitId] = useState("");
   const [role, setRole] = useState("Software Engineer");
   const [company, setCompany] = useState("Target Company");
+  const [customJd, setCustomJd] = useState("");
   const [session, setSession] = useState<InterviewSession | null>(null);
   const [showNewForm, setShowNewForm] = useState(false);
   const [answer, setAnswer] = useState("");
   const [busy, setBusy] = useState(false);
+  const [errorMsg, setErrorMsg] = useState("");
   const [thankYou, setThankYou] = useState<{ subject: string; body: string } | null>(null);
   const [copiedTy, setCopiedTy] = useState(false);
   const [listening, setListening] = useState(false);
@@ -71,37 +85,53 @@ export default function InterviewCoachPage() {
   };
 
   const start = async () => {
+    if (role.trim().length < 2 || !company.trim()) {
+      setErrorMsg("Enter a target role and company before starting a mock interview.");
+      return;
+    }
     setBusy(true);
+    setErrorMsg("");
     setThankYou(null);
     try {
       const s = await apiFetch<InterviewSession>("/api/v1/interviews/start", {
         method: "POST",
         body: JSON.stringify({
-          role,
-          company,
+          role: role.trim(),
+          company: company.trim(),
           mode: "mock",
           kit_id: selectedKitId || undefined,
+          job_description: customJd.trim() || undefined,
         }),
       });
       setSession(s);
       setSessions((prev) => [s, ...prev]);
       setShowNewForm(false);
+      setCustomJd("");
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Could not start mock interview.");
     } finally {
       setBusy(false);
     }
   };
 
   const submitAnswer = async () => {
-    if (!session || !answer.trim()) return;
+    if (!session) return;
+    if (answer.trim().length < 5) {
+      setErrorMsg("Please write at least a brief sentence (5+ characters) before submitting.");
+      return;
+    }
     setBusy(true);
+    setErrorMsg("");
     try {
       const res = await apiFetch<{ session: InterviewSession }>(`/api/v1/interviews/${session.id}/answer`, {
         method: "POST",
-        body: JSON.stringify({ answer_text: answer }),
+        body: JSON.stringify({ answer_text: answer.trim() }),
       });
       setSession(res.session);
       setSessions((prev) => prev.map((x) => (x.id === res.session.id ? res.session : x)));
       setAnswer("");
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Could not grade answer.");
     } finally {
       setBusy(false);
     }
@@ -110,14 +140,37 @@ export default function InterviewCoachPage() {
   const generateThankYou = async () => {
     if (!session) return;
     setBusy(true);
+    setErrorMsg("");
     try {
       const res = await apiFetch<{ subject: string; body: string }>(
         `/api/v1/interviews/${session.id}/thank-you`,
         { method: "POST", body: JSON.stringify({ interviewer_name: "Hiring Team" }) }
       );
       setThankYou(res);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Could not generate thank-you email.");
     } finally {
       setBusy(false);
+    }
+  };
+
+  const deleteSession = async (e: React.MouseEvent, target: InterviewSession) => {
+    e.stopPropagation();
+    if (!window.confirm(`Delete mock interview for ${target.target_role} at ${target.company}?`)) return;
+    setErrorMsg("");
+    try {
+      await apiFetch(`/api/v1/interviews/${target.id}`, { method: "DELETE" });
+      setSessions((prev) => {
+        const remaining = prev.filter((x) => x.id !== target.id);
+        if (session?.id === target.id) {
+          setSession(remaining[0] || null);
+          setThankYou(null);
+          if (remaining.length === 0) setShowNewForm(true);
+        }
+        return remaining;
+      });
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Could not delete session.");
     }
   };
 
@@ -134,6 +187,7 @@ export default function InterviewCoachPage() {
         interimResults: boolean;
         lang: string;
         onresult: (ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
+        onerror: () => void;
         onend: () => void;
         start: () => void;
         stop: () => void;
@@ -143,13 +197,18 @@ export default function InterviewCoachPage() {
         interimResults: boolean;
         lang: string;
         onresult: (ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
+        onerror: () => void;
         onend: () => void;
         start: () => void;
         stop: () => void;
       };
     };
     const SpeechRec = w.SpeechRecognition || w.webkitSpeechRecognition;
-    if (!SpeechRec) return;
+    if (!SpeechRec) {
+      setErrorMsg("Voice input is not supported in this browser (try Chrome or Edge), or type your response below.");
+      return;
+    }
+    setErrorMsg("");
     const rec = new SpeechRec();
     rec.continuous = true;
     rec.interimResults = false;
@@ -158,11 +217,18 @@ export default function InterviewCoachPage() {
       const last = ev.results[ev.results.length - 1]?.[0]?.transcript || "";
       if (last) setAnswer((prev) => (prev ? `${prev} ${last}` : last));
     };
+    rec.onerror = () => {
+      setListening(false);
+      setErrorMsg("Microphone permission denied or unavailable. You can type your STAR answer below.");
+    };
     rec.onend = () => setListening(false);
     recognitionRef.current = rec;
     rec.start();
     setListening(true);
   };
+
+  const answeredCount = session ? (session.answered_count ?? Math.floor(session.turns.length / 3)) : 0;
+  const totalQuestions = session?.total_questions ?? 4;
 
   return (
     <div className="mx-auto max-w-6xl space-y-5">
@@ -170,7 +236,7 @@ export default function InterviewCoachPage() {
         <div>
           <h1 className="text-2xl font-bold">Grounded AI Interview Coach (STAR Rubric)</h1>
           <p className="text-sm text-slate-500">
-            Practice role-specific interviews linked to your tailored kits, speak answers via Voice Input, and generate post-interview thank-you emails.
+            Practice role-specific interviews across any industry, speak answers via Voice Input, get STAR grading, and generate post-interview thank-you emails.
           </p>
         </div>
         <button
@@ -178,6 +244,7 @@ export default function InterviewCoachPage() {
           onClick={() => {
             setShowNewForm((v) => !v);
             setThankYou(null);
+            setErrorMsg("");
           }}
           className="btn-brand inline-flex items-center gap-1.5 rounded-full px-5 py-2 text-xs font-semibold text-white"
         >
@@ -185,6 +252,12 @@ export default function InterviewCoachPage() {
           New Mock Interview
         </button>
       </div>
+
+      {errorMsg && (
+        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-medium text-rose-700 dark:border-rose-900 dark:bg-rose-950/50 dark:text-rose-300">
+          {errorMsg}
+        </div>
+      )}
 
       {showNewForm && (
         <div className="space-y-3 rounded-2xl border border-indigo-200 bg-white p-5 dark:border-indigo-900 dark:bg-slate-900">
@@ -210,7 +283,7 @@ export default function InterviewCoachPage() {
             <input
               value={role}
               onChange={(e) => setRole(e.target.value)}
-              placeholder="Target Role"
+              placeholder="Target Role (e.g. Software Engineer, Registered Nurse, Analyst)"
               className="rounded-xl border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700"
             />
             <input
@@ -220,11 +293,20 @@ export default function InterviewCoachPage() {
               className="rounded-xl border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700"
             />
           </div>
+          {!selectedKitId && (
+            <textarea
+              rows={2}
+              value={customJd}
+              onChange={(e) => setCustomJd(e.target.value)}
+              placeholder="Optional: paste a job description to tailor questions even more closely..."
+              className="w-full rounded-xl border border-slate-300 bg-transparent p-3 text-xs dark:border-slate-700"
+            />
+          )}
           <button
             type="button"
             onClick={start}
             disabled={busy}
-            className="btn-brand inline-flex items-center gap-1.5 rounded-full px-6 py-2 text-sm font-semibold text-white"
+            className="btn-brand inline-flex items-center gap-1.5 rounded-full px-6 py-2 text-sm font-semibold text-white disabled:opacity-50"
           >
             {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
             {busy ? "Generating Questions..." : "Start Mock Interview →"}
@@ -239,30 +321,56 @@ export default function InterviewCoachPage() {
             <div className="text-xs font-bold uppercase tracking-wider text-slate-500">
               Saved Sessions ({sessions.length})
             </div>
-            {sessions.map((s) => (
-              <button
-                key={s.id}
-                type="button"
-                onClick={() => {
-                  setSession(s);
-                  setThankYou(null);
-                }}
-                className={`w-full rounded-2xl border p-3.5 text-left transition ${
-                  session?.id === s.id
-                    ? "border-indigo-600 bg-indigo-50/50 dark:border-indigo-500 dark:bg-indigo-950/30"
-                    : "border-slate-200 bg-white hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900"
-                }`}
-              >
-                <div className="truncate text-sm font-bold">{s.target_role}</div>
-                <div className="truncate text-xs text-slate-500">{s.company}</div>
-                <div className="mt-1.5 flex items-center justify-between text-[11px]">
-                  <span className="rounded-full bg-emerald-100 px-2 py-0.5 font-semibold text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
-                    Avg STAR: {s.average_score}/100
-                  </span>
-                  <span className="text-slate-400">{Math.floor(s.turns.length / 3)} answered</span>
+            {sessions.map((s) => {
+              const sAns = s.answered_count ?? Math.floor(s.turns.length / 3);
+              const sTotal = s.total_questions ?? 4;
+              return (
+                <div
+                  key={s.id}
+                  onClick={() => {
+                    setSession(s);
+                    setThankYou(null);
+                    setErrorMsg("");
+                  }}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      setSession(s);
+                      setThankYou(null);
+                    }
+                  }}
+                  className={`w-full cursor-pointer rounded-2xl border p-3.5 text-left transition ${
+                    session?.id === s.id
+                      ? "border-indigo-600 bg-indigo-50/50 dark:border-indigo-500 dark:bg-indigo-950/30"
+                      : "border-slate-200 bg-white hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900"
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="truncate text-sm font-bold">{s.target_role}</div>
+                      <div className="truncate text-xs text-slate-500">{s.company}</div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={(e) => deleteSession(e, s)}
+                      title="Delete session"
+                      className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/50"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                  <div className="mt-1.5 flex items-center justify-between text-[11px]">
+                    <span className="rounded-full bg-emerald-100 px-2 py-0.5 font-semibold text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
+                      Avg STAR: {s.average_score}/100
+                    </span>
+                    <span className="text-slate-400">
+                      {s.is_completed ? "✓ Completed" : `${sAns}/${sTotal} answered`}
+                    </span>
+                  </div>
                 </div>
-              </button>
-            ))}
+              );
+            })}
           </div>
         )}
 
@@ -272,20 +380,59 @@ export default function InterviewCoachPage() {
             <>
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
                 <div>
-                  <div className="text-sm font-bold">
-                    {session.target_role} @ {session.company}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm font-bold">
+                      {session.target_role} @ {session.company}
+                    </span>
+                    <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
+                      {session.is_completed
+                        ? `Completed (${answeredCount}/${totalQuestions})`
+                        : `Question ${Math.min(answeredCount + 1, totalQuestions)} of ${totalQuestions}`}
+                    </span>
                   </div>
-                  <div className="text-xs text-slate-500">Avg STAR Score: {session.average_score}/100</div>
+                  <div className="mt-0.5 text-xs text-slate-500">Avg STAR Score: {session.average_score}/100</div>
                 </div>
                 <button
                   type="button"
                   onClick={generateThankYou}
                   disabled={busy}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-indigo-300 bg-indigo-50 px-3.5 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950/50 dark:text-indigo-300"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-indigo-300 bg-indigo-50 px-3.5 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50 dark:border-indigo-800 dark:bg-indigo-950/50 dark:text-indigo-300"
                 >
                   <Mail className="h-3.5 w-3.5" /> Thank-You Email
                 </button>
               </div>
+
+              {/* Final Readiness Scorecard when all questions answered */}
+              {session.is_completed && session.summary && (
+                <div className="rounded-2xl border border-emerald-300 bg-emerald-50/70 p-4 dark:border-emerald-800 dark:bg-emerald-950/30">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Award className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
+                      <div>
+                        <div className="text-sm font-bold text-emerald-900 dark:text-emerald-200">
+                          Interview Scorecard: {session.summary.verdict}
+                        </div>
+                        <div className="text-xs text-emerald-700 dark:text-emerald-300">
+                          Overall Readiness: <strong>{session.summary.average_score}/100</strong> across{" "}
+                          {session.summary.answered} graded answers
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                  {Object.keys(session.summary.star_averages || {}).length > 0 && (
+                    <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                      {Object.entries(session.summary.star_averages).map(([k, v]) => (
+                        <div key={k} className="rounded-xl bg-white/90 p-2.5 text-center dark:bg-slate-900/80">
+                          <div className="text-[10px] font-bold uppercase text-slate-500">{k}</div>
+                          <div className="mt-0.5 text-lg font-extrabold text-indigo-600 dark:text-indigo-400">
+                            {v}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
 
               {thankYou && (
                 <div className="space-y-2 rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4 text-xs dark:border-emerald-900 dark:bg-emerald-950/30">
@@ -373,26 +520,36 @@ export default function InterviewCoachPage() {
                   rows={4}
                   value={answer}
                   onChange={(e) => setAnswer(e.target.value)}
-                  placeholder="Write or speak your STAR response (Situation, Task, Action, quantified Result)..."
+                  onKeyDown={(e) => {
+                    if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !busy && answer.trim().length >= 5) {
+                      void submitAnswer();
+                    }
+                  }}
+                  placeholder="Write or speak your STAR response (Situation, Task, Action, quantified Result)... Press Ctrl+Enter to submit."
                   className="w-full rounded-xl border border-slate-300 bg-transparent p-3 text-sm dark:border-slate-700"
                 />
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={toggleVoice}
-                    className={`inline-flex items-center gap-1.5 rounded-full border px-4 py-2 text-xs font-semibold ${
-                      listening
-                        ? "border-rose-500 bg-rose-50 text-rose-600"
-                        : "border-slate-300 text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200"
-                    }`}
-                  >
-                    {listening ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
-                    {listening ? "Stop Mic" : "Voice Input"}
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={toggleVoice}
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-4 py-2 text-xs font-semibold ${
+                        listening
+                          ? "border-rose-500 bg-rose-50 text-rose-600"
+                          : "border-slate-300 text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200"
+                      }`}
+                    >
+                      {listening ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
+                      {listening ? "Stop Mic" : "Voice Input"}
+                    </button>
+                    {answer.trim().length > 0 && answer.trim().length < 5 && (
+                      <span className="text-[11px] text-amber-600">Type at least 5 characters</span>
+                    )}
+                  </div>
                   <button
                     type="button"
                     onClick={submitAnswer}
-                    disabled={busy || !answer.trim()}
+                    disabled={busy || answer.trim().length < 5}
                     className="btn-brand rounded-full px-6 py-2 text-sm font-semibold text-white disabled:opacity-50"
                   >
                     {busy ? "Grading..." : "Submit Answer & Grade"}

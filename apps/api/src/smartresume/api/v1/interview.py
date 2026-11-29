@@ -24,6 +24,7 @@ class StartInterviewRequest(BaseModel):
     mode: str = "mock"
     match_id: uuid.UUID | None = None
     kit_id: uuid.UUID | None = None
+    job_description: str = Field(default="", max_length=12000)
 
 
 class ThankYouRequest(BaseModel):
@@ -61,7 +62,23 @@ async def start_interview(
         mode=payload.mode,
         match_id=payload.match_id,
         kit_id=payload.kit_id,
+        job_description=payload.job_description,
     )
+
+
+@router.delete("/{session_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_interview(
+    session_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    router_ai: ModelRouter = Depends(get_model_router),
+) -> None:
+    try:
+        await InterviewService(session, router_ai).delete_session(
+            user_id=current_user.id, session_id=session_id
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
 
 
 @router.post("/{session_id}/thank-you")
