@@ -97,6 +97,7 @@ class Settings(BaseSettings):
     inbound_email_webhook_secret: str = ""
     stripe_secret_key: str = ""
     stripe_webhook_secret: str = ""
+    stripe_automatic_tax: bool = False
     stripe_price_pro_monthly: str = ""
     stripe_price_pro_annual: str = ""
     stripe_price_power_monthly: str = ""

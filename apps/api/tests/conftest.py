@@ -29,6 +29,8 @@ def test_settings(tmp_path: Path) -> Settings:
         gemini_api_key="",
         openai_api_key="",
         openrouter_api_key="",
+        stripe_secret_key="",
+        stripe_webhook_secret="",
     )
 
 

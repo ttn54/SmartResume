@@ -93,6 +93,26 @@ async def test_stripe_webhook_signature_idempotency_and_prod_billing_lock(
         assert summary.json()["plan_code"] == "pro_monthly"
         assert summary.json()["credit_balance"] == 55  # 5 signup + 50 Pro once
 
+        # Monthly renewal invoice.paid grants +50 Pro credits (and is idempotent on replay)
+        renew_event = {
+            "id": "evt_inv_renew_1",
+            "type": "invoice.paid",
+            "data": {
+                "object": {
+                    "customer": "cus_123",
+                    "subscription": "sub_123",
+                    "billing_reason": "subscription_cycle",
+                }
+            },
+        }
+        renew_raw = json.dumps(renew_event).encode("utf-8")
+        rn1 = await client.post("/api/v1/billing/webhook", content=renew_raw, headers={"stripe-signature": _sign_stripe(renew_raw, wh_secret)})
+        assert rn1.status_code == 200
+        assert rn1.json()["status"] == "processed"
+        rn2 = await client.post("/api/v1/billing/webhook", content=renew_raw, headers={"stripe-signature": _sign_stripe(renew_raw, wh_secret)})
+        assert rn2.json()["status"] == "duplicate_ignored"
+        assert (await client.get("/api/v1/billing/summary")).json()["credit_balance"] == 105
+
         # Subscription cancellation downgrades cleanly back to free
         del_event = {
             "id": "evt_sub_cancel_1",

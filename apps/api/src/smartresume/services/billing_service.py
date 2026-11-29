@@ -469,18 +469,52 @@ class BillingService:
             raise ValueError(f"Invalid billing item: {key}")
 
         base = cfg.app_base_url.rstrip("/")
+        # Reuse existing Stripe customer_id when present (prevents duplicate Customer records in Stripe)
+        sub_res = await self.session.execute(select(Subscription).where(Subscription.user_id == user.id))
+        existing_sub = sub_res.scalar_one_or_none()
+
+        # If user already has an active Stripe subscription and requests another subscription checkout,
+        # route them to Stripe Customer Portal for clean prorated upgrade/downgrade (no double billing!).
+        if (
+            mode == "subscription"
+            and existing_sub is not None
+            and existing_sub.stripe_customer_id
+            and existing_sub.stripe_subscription_id
+            and existing_sub.status in {"active", "trialing"}
+        ):
+            portal = await self.create_stripe_portal(user_id=user.id, cfg=cfg)
+            return {"checkout_url": portal["portal_url"], "session_id": "portal_redirect"}
+
         form: dict[str, str] = {
             "mode": mode,
-            "success_url": f"{base}/app/billing?checkout=success",
+            "success_url": f"{base}/app/billing?checkout=success&session_id={{CHECKOUT_SESSION_ID}}",
             "cancel_url": f"{base}/app/billing?checkout=cancelled",
             "allow_promotion_codes": "true",
             "client_reference_id": str(user.id),
-            "customer_email": user.email,
             "metadata[user_id]": str(user.id),
             "line_items[0][quantity]": "1",
         }
+        if existing_sub and existing_sub.stripe_customer_id:
+            form["customer"] = existing_sub.stripe_customer_id
+            form["customer_update[address]"] = "auto"
+        else:
+            form["customer_email"] = user.email
+            if mode == "payment":
+                form["customer_creation"] = "always"
+
+        if cfg.stripe_automatic_tax:
+            form["automatic_tax[enabled]"] = "true"
+
+        if mode == "payment":
+            # Generate formal Stripe PDF invoices for one-time credit packs too
+            form["invoice_creation[enabled]"] = "true"
+
         if plan_code:
             form["metadata[plan_code]"] = plan_code
+            if mode == "subscription":
+                # Propagate metadata onto the Subscription object itself so renewal/update webhooks always know user_id & plan_code
+                form["subscription_data[metadata][user_id]"] = str(user.id)
+                form["subscription_data[metadata][plan_code]"] = plan_code
         if pack_code:
             creds, _price = CREDIT_PACKS[pack_code]
             form["metadata[pack_code]"] = pack_code
@@ -583,6 +617,22 @@ class BillingService:
                     status="active",
                 )
             elif parsed_uid and credits_val > 0:
+                # Save stripe_customer_id even on one-time credit pack purchases so Billing Portal & future checkouts reuse it
+                cust_id = str(obj.get("customer") or "") or None
+                if cust_id:
+                    s_res = await self.session.execute(select(Subscription).where(Subscription.user_id == parsed_uid))
+                    s_row = s_res.scalar_one_or_none()
+                    if s_row is None:
+                        self.session.add(
+                            Subscription(
+                                user_id=parsed_uid,
+                                plan_code=PlanCode.FREE.value,
+                                status="active",
+                                stripe_customer_id=cust_id,
+                            )
+                        )
+                    elif not s_row.stripe_customer_id:
+                        s_row.stripe_customer_id = cust_id
                 await self.grant_credits(
                     user_id=parsed_uid,
                     amount=credits_val,
@@ -591,6 +641,39 @@ class BillingService:
                     reference_id=event_id,
                     note="Stripe checkout credit pack",
                 )
+        elif event_type == "invoice.paid":
+            # Grant monthly renewal credits on subscription_cycle invoices (never double-grant initial checkout)
+            billing_reason = str(obj.get("billing_reason") or "")
+            if billing_reason == "subscription_cycle":
+                cust_id = str(obj.get("customer") or "")
+                parent_sub = (
+                    (obj.get("parent") or {}).get("subscription_details") or {}
+                    if isinstance(obj.get("parent"), dict)
+                    else {}
+                )
+                sub_id = str(obj.get("subscription") or parent_sub.get("subscription") or "")
+                stmt = select(Subscription)
+                if sub_id:
+                    stmt = stmt.where(Subscription.stripe_subscription_id == sub_id)
+                elif cust_id:
+                    stmt = stmt.where(Subscription.stripe_customer_id == cust_id)
+                else:
+                    stmt = None
+                if stmt is not None:
+                    res = await self.session.execute(stmt)
+                    sub = res.scalar_one_or_none()
+                    if sub is not None:
+                        sub.status = "active"
+                        renew_credits = 250 if sub.plan_code.startswith("power") else (50 if sub.plan_code.startswith("pro") else 0)
+                        if renew_credits > 0:
+                            await self.grant_credits(
+                                user_id=sub.user_id,
+                                amount=renew_credits,
+                                tx_type=CreditTxType.GRANT_SUBSCRIPTION,
+                                idempotency_key=f"stripe:invoice:{event_id}",
+                                reference_id=event_id,
+                                note=f"Monthly renewal credits ({sub.plan_code})",
+                            )
         elif event_type == "customer.subscription.updated":
             sub_id = str(obj.get("id") or "")
             cust_id = str(obj.get("customer") or "")
@@ -606,7 +689,26 @@ class BillingService:
             if sub is not None:
                 sub.status = str(obj.get("status") or sub.status)
                 sub.cancel_at_period_end = bool(obj.get("cancel_at_period_end", sub.cancel_at_period_end))
-                if metadata.get("plan_code"):
+                # Resolve plan_code from Stripe Price ID first (handles Customer Portal Pro <-> Ultra switches)
+                price_to_plan = {
+                    pid: code
+                    for pid, code in (
+                        (settings.stripe_price_pro_monthly, PlanCode.PRO_MONTHLY.value),
+                        (settings.stripe_price_pro_annual, PlanCode.PRO_ANNUAL.value),
+                        (settings.stripe_price_power_monthly, PlanCode.POWER_MONTHLY.value),
+                        (settings.stripe_price_power_annual, PlanCode.POWER_ANNUAL.value),
+                    )
+                    if pid
+                }
+                items_data = (obj.get("items") or {}).get("data") if isinstance(obj.get("items"), dict) else None
+                item_price_id = ""
+                if isinstance(items_data, list) and items_data and isinstance(items_data[0], dict):
+                    price_obj = items_data[0].get("price")
+                    if isinstance(price_obj, dict):
+                        item_price_id = str(price_obj.get("id") or "")
+                if item_price_id and item_price_id in price_to_plan:
+                    sub.plan_code = price_to_plan[item_price_id]
+                elif metadata.get("plan_code"):
                     sub.plan_code = str(metadata["plan_code"])
                 await self.session.commit()
         elif event_type == "customer.subscription.deleted":
