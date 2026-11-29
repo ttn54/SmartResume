@@ -279,15 +279,18 @@ async def test_jpmorgan_regression_coursework_dedup_cover_letter_and_stretch_stu
     html = render_resume_html({"full_name": "Zen Nguyen", "email": "ttn54@sfu.ca"}, grounded)
     assert "(Autonomous AI Co-Pilot) (smartresume.dev)" not in html
 
-    # 5. Stretch mode: adds top missing JD skills (e.g. Spring Boot) AND populates study_checklist!
+    # 5. Stretch mode: caps auto-added skills at <= 2 short-hop adjacent skills in separate 'Familiar With' row!
     stretched, _, _ = await engine.tailor_resume(
         graph=graph, role="Software Engineer III - Java, Database, AWS", company="JPMorganChase", job_description=jpmc_jd, tailor_mode="stretch"
     )
     assert len(stretched.study_checklist) >= 1
-    study_names = {it.skill for it in stretched.study_checklist}
-    assert "Spring Boot" in study_names
-    stretched_skills = {s for sks in stretched.skills_by_category.values() for s in sks}
-    assert "Spring Boot" in stretched_skills
+    included = [it for it in stretched.study_checklist if it.included_on_resume]
+    assert 1 <= len(included) <= 2
+    assert "Familiar With" in stretched.skills_by_category
+    assert len(stretched.skills_by_category["Familiar With"]) <= 2
+    assert "Spring Boot" in {it.skill for it in stretched.study_checklist}
+    # Core Languages/Backend rows must NOT be polluted with unverified stretch frameworks
+    assert "Spring Boot" not in stretched.skills_by_category.get("Backend & Full-Stack", [])
     assert all(it.study_focus for it in stretched.study_checklist)
 
     # 6. Cover letter is NEVER a 1-sentence stub (even offline / on fallback)
@@ -359,11 +362,17 @@ async def test_wellstar_healthtech_swe_blocks_patient_care_and_express_false_pos
     assert "Patient Care" not in grounded.missing_skills
     assert "Express" not in grounded.tailored_summary
 
-    # Stretch mode: STILL NEVER leaks 'Patient Care' into a Software Developer's Technical Skills!
+    # Stretch mode: NEVER leaks 'Patient Care' AND NEVER stuffs an unrelated 5-framework C#/.NET ecosystem into core skills!
     stretched, _, _ = await engine.tailor_resume(
         graph=graph, role="Junior Software Developer", company="WELLSTAR", job_description=wellstar_jd, tailor_mode="stretch"
     )
     s_skills = {s for sks in stretched.skills_by_category.values() for s in sks}
     assert "Patient Care" not in s_skills
     assert all(it.skill != "Patient Care" for it in stretched.study_checklist)
+    # C# and .NET are NOT short-hops from Python/FastAPI, so they stay Study Only (OFF the PDF)!
+    assert "C#" not in s_skills
+    assert ".NET" not in s_skills
+    assert "Angular" not in s_skills
+    assert len(stretched.skills_by_category.get("Familiar With", [])) <= 2
+    assert any(it.skill == "C#" and not it.included_on_resume for it in stretched.study_checklist)
     assert any("6-developer" in b.text for p in stretched.projects for b in p.bullets)

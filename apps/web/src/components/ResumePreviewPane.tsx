@@ -128,6 +128,7 @@ export interface KitSummary {
       category: string;
       why_needed: string;
       study_focus: string;
+      included_on_resume?: boolean;
     }>;
   };
   diff?: Array<{
@@ -429,6 +430,44 @@ export function ResumePreviewPane({
     }
   };
 
+  const toggleStudySkillOnResume = async (skillName: string) => {
+    const currentCats = { ...(editPayload.skills_by_category || {}) };
+    const currentFamiliar = [...(currentCats["Familiar With"] || [])];
+    const exists = currentFamiliar.some((s) => s.toLowerCase() === skillName.toLowerCase());
+    const nextFamiliar = exists
+      ? currentFamiliar.filter((s) => s.toLowerCase() !== skillName.toLowerCase())
+      : [...currentFamiliar, skillName];
+    if (nextFamiliar.length > 0) {
+      currentCats["Familiar With"] = nextFamiliar;
+    } else {
+      delete currentCats["Familiar With"];
+    }
+    const nextChecklist = (editPayload.study_checklist || []).map((it) =>
+      it.skill.toLowerCase() === skillName.toLowerCase() ? { ...it, included_on_resume: !exists } : it
+    );
+    const nextPayload: KitSummary["payload"] = {
+      ...editPayload,
+      skills_by_category: currentCats,
+      study_checklist: nextChecklist,
+    };
+    setEditPayload(nextPayload);
+    setSavingPayload(true);
+    try {
+      const updated = await apiFetch<KitSummary>(`/api/v1/kits/${kit.id}/payload`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          payload: nextPayload,
+          style_options: { show_summary: showSummary, accent_color: accentColor },
+        }),
+      });
+      setEditPayload(updated.payload);
+      onKitUpdated?.(updated);
+      setPreviewRev((r) => r + 1);
+    } finally {
+      setSavingPayload(false);
+    }
+  };
+
   const requestBulletRewrite = async (
     section: "experience" | "project",
     itemIndex: number,
@@ -634,13 +673,14 @@ export function ResumePreviewPane({
         </div>
       </div>
 
-      {/* Study Before Interview Checklist (shown when Stretch Mode added adjacent JD skills) */}
+      {/* Study Before Interview Checklist (Honest Familiar With + Study-Only Gaps) */}
       {editPayload?.study_checklist && editPayload.study_checklist.length > 0 && (
         <div className="rounded-2xl border border-amber-300 bg-amber-50/80 p-3.5 text-xs dark:border-amber-800/80 dark:bg-amber-950/30">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 font-bold text-amber-900 dark:text-amber-200">
               <BookOpen className="h-4 w-4 text-amber-600 dark:text-amber-400" />
-              Study Before Interview ({editPayload.study_checklist.length} Stretch Skills Added to Resume)
+              Study Before Interview ({editPayload.study_checklist.filter((i) => i.included_on_resume).length} on &ldquo;Familiar With&rdquo; ·{" "}
+              {editPayload.study_checklist.filter((i) => !i.included_on_resume).length} Study Only)
             </div>
             <button
               type="button"
@@ -652,24 +692,36 @@ export function ResumePreviewPane({
           </div>
           {showStudyChecklist && (
             <div className="mt-2.5 grid gap-2 sm:grid-cols-2">
-              {editPayload.study_checklist.map((item) => (
-                <div
-                  key={item.skill}
-                  className="rounded-xl border border-amber-200/80 bg-white p-2.5 dark:border-amber-900/60 dark:bg-slate-900"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-bold text-slate-900 dark:text-slate-100">{item.skill}</span>
-                    <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:bg-amber-950 dark:text-amber-300">
-                      {item.category}
-                    </span>
+              {editPayload.study_checklist.map((item) => {
+                const onPdf = Boolean(item.included_on_resume);
+                return (
+                  <div
+                    key={item.skill}
+                    className="rounded-xl border border-amber-200/80 bg-white p-2.5 dark:border-amber-900/60 dark:bg-slate-900"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-slate-900 dark:text-slate-100">{item.skill}</span>
+                      <button
+                        type="button"
+                        disabled={savingPayload}
+                        onClick={() => toggleStudySkillOnResume(item.skill)}
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-semibold transition ${
+                          onPdf
+                            ? "bg-emerald-100 text-emerald-800 hover:bg-rose-100 hover:text-rose-700 dark:bg-emerald-950 dark:text-emerald-300"
+                            : "border border-slate-300 bg-slate-50 text-slate-600 hover:border-indigo-400 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                        }`}
+                      >
+                        {onPdf ? "✓ On Familiar With" : "+ Add to Familiar"}
+                      </button>
+                    </div>
+                    {item.study_focus && (
+                      <p className="mt-1 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
+                        {item.study_focus}
+                      </p>
+                    )}
                   </div>
-                  {item.study_focus && (
-                    <p className="mt-1 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
-                      {item.study_focus}
-                    </p>
-                  )}
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>

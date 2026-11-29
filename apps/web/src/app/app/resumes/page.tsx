@@ -555,8 +555,8 @@ export default function ResumesStudioPage() {
               <div className="font-bold text-slate-800 dark:text-slate-100">Tailoring Mode</div>
               <div className="text-[11px] text-slate-500">
                 {tailorMode === "stretch"
-                  ? "Adds top missing JD skills + generates a Study Before Interview checklist (never fakes employers or degrees)."
-                  : "100% verified ExperienceGraph skills only — zero unverified skills added."}
+                  ? "Keeps core skills 100% verified, lists max 1–2 short-hop adjacent skills under 'Familiar With', and gives you a Study Checklist with opt-in toggles."
+                  : "100% verified ExperienceGraph skills only — zero unverified skills added (recommended when employers offer mentorship)."}
               </div>
             </div>
             <div className="flex items-center gap-1 rounded-full bg-white p-1 shadow-2xs dark:bg-slate-900">

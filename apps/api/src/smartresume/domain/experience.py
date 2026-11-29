@@ -212,6 +212,7 @@ class StudySkillItem(BaseModel):
     category: str = "Technical Skills"
     why_needed: str = ""
     study_focus: str = ""
+    included_on_resume: bool = False
 
     @model_validator(mode="before")
     @classmethod

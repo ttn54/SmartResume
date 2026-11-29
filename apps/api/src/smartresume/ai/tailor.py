@@ -450,6 +450,50 @@ _STUDY_HINTS: dict[str, str] = {
 }
 
 
+# Short-hop adjacency map: a missing JD skill is ONLY considered a realistic "short hop"
+# if the candidate ALREADY has at least one verified prerequisite skill on the right.
+# Never jump from Python/FastAPI into an unrelated C#/.NET/ASP.NET/Entity Framework ecosystem!
+_ADJACENT_SKILL_PREREQS: dict[str, set[str]] = {
+    "sql server": {"sql", "postgresql", "mysql", "sqlite"},
+    "postgresql": {"sql", "mysql", "sql server", "sqlite"},
+    "mysql": {"sql", "postgresql", "sql server"},
+    "nosql": {"mongodb", "redis", "postgresql", "sql"},
+    "redis": {"postgresql", "mongodb", "docker", "fastapi", "node.js"},
+    "spring boot": {"java", "maven", "junit"},
+    "django": {"python", "fastapi", "flask"},
+    "flask": {"python", "fastapi", "django"},
+    "fastapi": {"python", "django", "flask"},
+    "next.js": {"react", "typescript", "javascript"},
+    "react": {"typescript", "javascript", "next.js", "vue.js"},
+    "kubernetes": {"docker", "aws", "azure", "gcp"},
+    "azure": {"aws", "gcp", "docker"},
+    "gcp": {"aws", "azure", "docker"},
+    "ci/cd": {"github actions", "git", "docker"},
+    "distributed systems": {"grpc", "restful apis", "docker", "aws", "fastapi", "node.js"},
+    "microservices": {"docker", "restful apis", "grpc", "fastapi", "node.js", "spring boot"},
+    "application resiliency": {"docker", "ci/cd", "aws", "restful apis", "junit", "pytest"},
+    "system design": {"postgresql", "docker", "aws", "restful apis", "fastapi", "java"},
+    "sdlc": {"git", "github actions", "ci/cd", "junit", "pytest", "agile"},
+    "ai-assisted development": {"openai api", "anthropic api", "langchain", "rag architecture", "python"},
+    "claude code": {"anthropic api", "openai api", "git", "python", "typescript"},
+    "github copilot": {"github actions", "git", "openai api", "python", "typescript"},
+    "budgeting & forecasting": {"financial modeling", "dcf valuation", "microsoft excel", "accounting"},
+    "variance analysis": {"financial modeling", "microsoft excel", "accounting", "fp&a"},
+    "fp&a": {"financial modeling", "dcf valuation", "financial valuation", "microsoft excel"},
+    "flow cytometry": {"pcr", "elisa", "gel electrophoresis", "clinical research"},
+    "patient & family education": {"patient care", "pediatric care", "nicu & neonatal care", "bedside patient support"},
+    "care coordination": {"patient care", "clinical nursing practice", "pediatric care"},
+    "order fulfillment": {"inventory management", "replenishment & stocking", "merchandising & presentation"},
+}
+
+
+def _is_short_hop_adjacent(skill_name: str, verified_lower: set[str], verified_base: set[str]) -> bool:
+    prereqs = _ADJACENT_SKILL_PREREQS.get(skill_name.strip().lower())
+    if not prereqs:
+        return False
+    return bool((prereqs & verified_lower) or (prereqs & verified_base))
+
+
 def _study_focus_for(skill: str) -> str:
     hint = _STUDY_HINTS.get(skill.strip().lower())
     if hint:
@@ -659,24 +703,47 @@ def validate_and_build_diff(
                 and _skill_base_key(m) not in verified_base_keys
             ]
 
-        # Opt-in Stretch Mode: inject up to 5 top JD technical skills AND record every single one in study_checklist!
+        # Opt-in Stretch Mode:
+        # 1. Core skill categories stay 100% VERIFIED — never stuff unverified frameworks into Languages / Backend!
+        # 2. Auto-add AT MOST 2 genuinely short-hop adjacent skills (e.g. PostgreSQL -> SQL Server) into a separate,
+        #    honest "Familiar With" row so recruiters see transparency, never JD copy-paste stuffing.
+        # 3. Put ALL top missing JD skills (up to 6) into `study_checklist` with `included_on_resume` flag so the user
+        #    can review what to study AND explicitly toggle any skill onto/off "Familiar With" in the UI.
         study_items: list[StudySkillItem] = []
+        familiar_added: list[str] = []
         if tailor_mode == "stretch" and honest_missing:
             existing_study = {it.skill.lower(): it for it in payload.study_checklist}
-            for miss_sk in honest_missing[:5]:
+            # Prioritize short-hop adjacent skills first
+            ordered_gaps = sorted(
+                honest_missing,
+                key=lambda sk: not _is_short_hop_adjacent(sk, verified_skills, verified_base_keys),
+            )
+            for miss_sk in ordered_gaps[:6]:
                 norm_cat = _canonical_category_for(miss_sk, "Technical Skills", domain=domain)
-                _add_skill(norm_cat, miss_sk)
+                short_hop = _is_short_hop_adjacent(miss_sk, verified_skills, verified_base_keys)
+                include_in_familiar = short_hop and len(familiar_added) < 2
+                if include_in_familiar:
+                    familiar_added.append(miss_sk)
                 prev_it = existing_study.get(miss_sk.lower())
                 study_items.append(
                     StudySkillItem(
                         skill=miss_sk,
                         category=norm_cat,
-                        why_needed=(prev_it.why_needed if prev_it and prev_it.why_needed else f"Explicitly requested in the target job description for this {domain} role."),
+                        why_needed=(
+                            prev_it.why_needed
+                            if prev_it and prev_it.why_needed
+                            else (
+                                "Short-hop adjacent skill to your verified stack — listed honestly under 'Familiar With'."
+                                if include_in_familiar
+                                else "Requested in the JD — kept OFF your PDF by default until you study or confirm it."
+                            )
+                        ),
                         study_focus=(prev_it.study_focus if prev_it and prev_it.study_focus else _study_focus_for(miss_sk)),
+                        included_on_resume=include_in_familiar,
                     )
                 )
             payload.study_checklist = study_items
-            added_low = {it.skill.lower() for it in study_items}
+            added_low = {s.lower() for s in familiar_added}
             payload.missing_skills = [m for m in honest_missing if m.lower() not in added_low]
         else:
             payload.study_checklist = []
@@ -690,6 +757,10 @@ def validate_and_build_diff(
             cleaned_cats[cat] = _dedupe_subsumed_skills(cleaned_cats[cat])[:8]
             if not cleaned_cats[cat]:
                 del cleaned_cats[cat]
+
+        # Append the honest, clearly separated "Familiar With" row at the bottom when 1-2 short-hop skills were included
+        if familiar_added:
+            cleaned_cats["Familiar With"] = _dedupe_subsumed_skills(familiar_added)
 
         payload.skills_by_category = cleaned_cats
 
@@ -1037,10 +1108,10 @@ class TailorEngine:
             else "- Organize skills into 3–4 clean, domain-appropriate categories (e.g. `Financial Modeling & FP&A`, `Laboratory & Research Techniques`, `Clinical & Patient Care`, `Operations & Inventory`, `Customer Experience & Sales`, `Systems & Tools`, `Languages` — NEVER use IT categories like 'Backend & Full-Stack' for non-IT roles!). Put JD-matching skills FIRST inside each category."
         )
         mode_rule = (
-            "RULE 0 — STRETCH / UPSKILL PREP MODE (USER OPT-IN):\n"
-            "- NEVER invent fake employers, fake degrees, fake dates, or fake years of employment (those fail background checks!).\n"
-            "- DO aggressively reframe the candidate's REAL projects, coursework, and work bullets using the JD's exact architecture & industry terminology.\n"
-            "- You MAY add up to 5 high-impact adjacent technical skills required by the JD into `skills_by_category` AND you MUST record EVERY added skill inside `study_checklist` with a concise `why_needed` and hands-on `study_focus` so the candidate can study and defend each skill before interviews.\n"
+            "RULE 0 — STRETCH / ADJACENT UPSKILL MODE (USER OPT-IN):\n"
+            "- NEVER invent fake employers, fake degrees, fake dates, fake years of employment, OR stuff an entire unrelated corporate framework stack into the candidate's core skills.\n"
+            "- Keep the candidate's core skills and project bullets 100% truthful while framing their REAL projects using the JD's engineering/domain vocabulary.\n"
+            "- Do NOT claim unverified frameworks in `tailored_summary` or project bullets. Put missing JD skills into `study_checklist` with concrete `study_focus` drills; the validator will add AT MOST 1–2 genuinely adjacent short-hop skills under a separate honest 'Familiar With' line.\n"
             "- Proofread and polish grammar/spelling cleanly.\n\n"
             if tailor_mode == "stretch"
             else "RULE 0 — ZERO HALLUCINATIONS (ABSOLUTE):\n"
