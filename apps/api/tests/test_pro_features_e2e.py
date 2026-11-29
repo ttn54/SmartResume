@@ -1,0 +1,406 @@
+"""Comprehensive end-to-end verification for all 5 SmartResume Pro features."""
+
+from __future__ import annotations
+
+import io
+import zipfile
+
+import pdfplumber
+import pytest
+from docx import Document
+from httpx import AsyncClient
+
+from smartresume.integrations.job_scraper import (
+    UnsafeURLError,
+    _extract_linkedin_job_id,
+    _parse_linkedin_guest_html,
+    parse_job_html,
+    validate_public_http_url,
+)
+
+
+async def _register_pro_user(client: AsyncClient, email: str) -> str:
+    reg = await client.post(
+        "/api/v1/auth/register",
+        json={"email": email, "password": "Password123!", "full_name": "Alex Rivera"},
+    )
+    assert reg.status_code == 201
+    user_id = reg.json()["user"]["id"]
+
+    # Activate Pro plan (+50 monthly credits on top of 5 signup credits = 55)
+    up = await client.post("/api/v1/billing/plan", json={"plan_code": "pro_monthly"})
+    assert up.status_code == 200
+
+    # Populate verified ExperienceGraph
+    g = await client.put(
+        "/api/v1/experience-graph",
+        json={
+            "summary": "Backend engineer with 3 years building Python FastAPI microservices and PostgreSQL pipelines.",
+            "skills": [
+                {"name": "Python", "category": "Languages", "source": "resume"},
+                {"name": "FastAPI", "category": "Backend", "source": "resume"},
+                {"name": "PostgreSQL", "category": "Databases", "source": "resume"},
+                {"name": "Docker", "category": "Cloud & Tools", "source": "resume"},
+            ],
+            "work_experiences": [
+                {
+                    "id": "exp-1",
+                    "title": "Software Engineer",
+                    "company": "Northstar Labs",
+                    "location": "Vancouver, BC",
+                    "start_date": "Jan 2024",
+                    "end_date": "Present",
+                    "bullets": [
+                        "Built FastAPI REST microservices serving 250k daily requests with 99.95% uptime.",
+                        "Optimized PostgreSQL indexes and query plans, cutting p95 latency by 48%.",
+                    ],
+                }
+            ],
+            "projects": [
+                {
+                    "id": "proj-1",
+                    "name": "CloudPulse Monitor",
+                    "date": "2025",
+                    "tech_stack": ["Python", "Docker", "PostgreSQL"],
+                    "bullets": ["Engineered real-time telemetry ingestion pipeline processing 5k events/sec."],
+                }
+            ],
+            "educations": [
+                {
+                    "institution": "Simon Fraser University",
+                    "degree": "B.Sc. Computing Science",
+                    "start_date": "2020",
+                    "end_date": "2024",
+                    "gpa": "3.85/4.33",
+                }
+            ],
+        },
+    )
+    assert g.status_code == 200
+    return user_id
+
+
+@pytest.mark.asyncio
+async def test_pro_1_inline_editor_ats_rescore_and_unsaved_bullet_rewrite(client: AsyncClient) -> None:
+    await _register_pro_user(client, "pro-editor@smartresume.dev")
+
+    jd = (
+        "Hiring a Backend Software Engineer skilled in Python, FastAPI, PostgreSQL, Docker, and Redis "
+        "to design low-latency REST APIs and distributed services."
+    )
+    res = await client.post(
+        "/api/v1/kits/tailor",
+        json={"role": "Backend Software Engineer", "company": "Acme Cloud", "job_description": jd},
+    )
+    assert res.status_code == 201
+    kit = res.json()
+    kit_id = kit["id"]
+
+    # Inline edit: add Redis to skills, add a new bullet + blank bullet (should be stripped), update summary
+    payload = kit["payload"]
+    payload["tailored_summary"] = "Backend engineer specializing in Python, FastAPI, PostgreSQL, Docker, and Redis APIs."
+    payload["skills_by_category"]["Databases"] = ["PostgreSQL", "Redis"]
+    payload["experiences"][0]["bullets"].append(
+        {"source_node_id": "exp-1", "original_text": "", "text": "   ", "added_keywords": []}
+    )
+    payload["experiences"][0]["bullets"].append(
+        {
+            "source_node_id": "exp-1",
+            "original_text": "",
+            "text": "Deployed Redis caching layer that reduced database read load by 35%.",
+            "added_keywords": ["Redis"],
+        }
+    )
+
+    patch = await client.patch(
+        f"/api/v1/kits/{kit_id}/payload",
+        json={"payload": payload, "style_options": {"show_summary": True, "accent_color": "#4F46E5"}},
+    )
+    assert patch.status_code == 200
+    updated = patch.json()
+    # Blank bullet stripped cleanly; Redis now reflected in matched skills & updated PDF/DOCX
+    bullets_after = [b["text"] for b in updated["payload"]["experiences"][0]["bullets"]]
+    assert all(b.strip() for b in bullets_after)
+    assert any("Redis" in b for b in bullets_after)
+    assert updated["payload"]["ats_score_after"] > 0
+
+    # AI Bullet Rewrite works even for an unsaved new bullet draft (index beyond saved list)
+    rw = await client.post(
+        f"/api/v1/kits/{kit_id}/rewrite-bullet",
+        json={
+            "section": "experience",
+            "item_index": 0,
+            "bullet_index": 99,
+            "instruction": "Make more concise with metrics",
+            "bullet_text": "Built automated CI pipeline reducing deploy time from 30 minutes to 4 minutes.",
+        },
+    )
+    assert rw.status_code == 200
+    assert len(rw.json()["variants"]) >= 1
+
+    # Switch templates cleanly + verify 1-page PDF & valid DOCX downloads
+    for tpl in ("harvard", "modern", "classic", "latex_swe"):
+        t_res = await client.patch(f"/api/v1/kits/{kit_id}/template", json={"template_name": tpl})
+        assert t_res.status_code == 200
+
+    pdf_r = await client.get(f"/api/v1/kits/{kit_id}/download?format=pdf")
+    assert pdf_r.status_code == 200
+    with pdfplumber.open(io.BytesIO(pdf_r.content)) as doc:
+        assert len(doc.pages) == 1
+
+    docx_r = await client.get(f"/api/v1/kits/{kit_id}/download?format=docx")
+    assert docx_r.status_code == 200
+    d = Document(io.BytesIO(docx_r.content))
+    assert len(d.paragraphs) > 3
+
+
+@pytest.mark.asyncio
+async def test_pro_2_cover_letters_and_3_application_packet_zip(client: AsyncClient) -> None:
+    await _register_pro_user(client, "pro-packet@smartresume.dev")
+
+    # Add a saved screening answer so Packet .zip includes it
+    ans_res = await client.post(
+        "/api/v1/answers",
+        json={
+            "question_text": "Are you authorized to work in Canada?",
+            "answer_text": "Yes, authorized to work in Canada with no sponsorship needed.",
+            "category": "work_auth",
+        },
+    )
+    assert ans_res.status_code == 201
+
+    res = await client.post(
+        "/api/v1/kits/tailor",
+        json={
+            "role": "Platform Engineer",
+            "company": "Helios Systems",
+            "job_description": "Seeking a Platform Engineer experienced in Python, FastAPI, Docker, and PostgreSQL.",
+        },
+    )
+    assert res.status_code == 201
+    kit_id = res.json()["id"]
+
+    # Download Packet .zip even before manually generating cover letter -> auto-generates & bundles all 5 files!
+    zip_r = await client.get(f"/api/v1/kits/{kit_id}/packet.zip")
+    assert zip_r.status_code == 200
+    assert zip_r.headers["content-type"] == "application/zip"
+
+    with zipfile.ZipFile(io.BytesIO(zip_r.content)) as zf:
+        names = zf.namelist()
+        assert any(n.endswith("_Resume.pdf") for n in names)
+        assert any(n.endswith("_Resume.docx") for n in names)
+        assert any(n.endswith("_Cover_Letter.pdf") for n in names)
+        assert any(n.endswith("_Cover_Letter.docx") for n in names)
+        assert "Screening_Answers.txt" in names
+
+        # Verify both PDFs inside the packet are strict 1-page PDFs
+        res_pdf_name = next(n for n in names if n.endswith("_Resume.pdf"))
+        cl_pdf_name = next(n for n in names if n.endswith("_Cover_Letter.pdf"))
+        with pdfplumber.open(io.BytesIO(zf.read(res_pdf_name))) as rdoc:
+            assert len(rdoc.pages) == 1
+        with pdfplumber.open(io.BytesIO(zf.read(cl_pdf_name))) as cdoc:
+            assert len(cdoc.pages) == 1
+
+        # Verify Cover Letter DOCX inside packet is a valid Word document
+        cl_docx_name = next(n for n in names if n.endswith("_Cover_Letter.docx"))
+        cl_doc = Document(io.BytesIO(zf.read(cl_docx_name)))
+        assert any("Helios Systems" in p.text or "Platform Engineer" in p.text for p in cl_doc.paragraphs)
+
+        answers_txt = zf.read("Screening_Answers.txt").decode("utf-8")
+        assert "authorized to work in Canada" in answers_txt
+
+    # Edit cover letter and confirm PDF & DOCX update cleanly
+    new_body = (
+        "November 29, 2026\n\n"
+        "Hiring Manager\nHelios Systems\n\n"
+        "Re: Application for Platform Engineer\n\n"
+        "Dear Hiring Manager,\n\n"
+        "I am excited to apply for the Platform Engineer role at Helios Systems with verified Python and FastAPI experience.\n\n"
+        "Sincerely,\nAlex Rivera"
+    )
+    ep = await client.patch(f"/api/v1/kits/{kit_id}/cover-letter", json={"body": new_body})
+    assert ep.status_code == 200
+    cl_pdf = await client.get(f"/api/v1/kits/{kit_id}/cover-letter/download?format=pdf")
+    assert cl_pdf.status_code == 200
+    with pdfplumber.open(io.BytesIO(cl_pdf.content)) as cdoc:
+        assert len(cdoc.pages) == 1
+        assert "Helios Systems" in (cdoc.pages[0].extract_text() or "")
+
+
+def test_pro_3_job_url_scraper_ssrf_and_parsers(monkeypatch: pytest.MonkeyPatch) -> None:
+    # SSRF protection blocks private/loopback/non-HTTP URLs
+    for bad in ("http://127.0.0.1/admin", "http://localhost:8000/secret", "file:///etc/passwd", "http://169.254.169.254/latest"):
+        with pytest.raises(UnsafeURLError):
+            validate_public_http_url(bad)
+
+    # Public domain names MUST pass validation (regression test for IP-literal bug!)
+    monkeypatch.setattr(
+        "smartresume.integrations.job_scraper.socket.getaddrinfo",
+        lambda host, port, type=0: [(2, 1, 6, "", ("93.184.216.34", 443))],
+    )
+    assert validate_public_http_url("https://boards.greenhouse.io/stripe/jobs/12345") == (
+        "https://boards.greenhouse.io/stripe/jobs/12345"
+    )
+
+    # LinkedIn job ID extraction across all common LinkedIn URL formats
+    assert _extract_linkedin_job_id("https://www.linkedin.com/jobs/view/software-engineer-4123456789/") == "4123456789"
+    assert _extract_linkedin_job_id("https://www.linkedin.com/jobs/search/?currentJobId=4198765432") == "4198765432"
+
+    # LinkedIn guest API HTML parser
+    li_html = """
+    <h2 class="top-card-layout__title">Backend Software Engineer</h2>
+    <a class="topcard__org-name-link">Stripe</a>
+    <span class="topcard__flavor topcard__flavor--bullet">Toronto, ON</span>
+    <div class="show-more-less-html__markup">
+      <p>Build reliable payment APIs using Python, Ruby, and distributed databases at global scale.</p>
+    </div>
+    """
+    parsed_li = _parse_linkedin_guest_html(li_html, "https://www.linkedin.com/jobs/view/4123456789/")
+    assert parsed_li is not None
+    assert parsed_li.title == "Backend Software Engineer"
+    assert parsed_li.company == "Stripe"
+    assert parsed_li.location == "Toronto, ON"
+    assert "payment APIs" in parsed_li.job_description
+
+    # JSON-LD JobPosting extraction
+    jsonld_html = """
+    <html><head><script type="application/ld+json">
+    {"@context":"https://schema.org","@type":"JobPosting","title":"Data Engineer",
+     "hiringOrganization":{"@type":"Organization","name":"Shopify"},
+     "jobLocationType":"TELECOMMUTE",
+     "description":"<p>Design scalable data pipelines in Python and SQL for merchant analytics across Canada.</p>"}
+    </script></head><body></body></html>
+    """
+    parsed_ld = parse_job_html(jsonld_html, "https://careers.shopify.com/jobs/123")
+    assert parsed_ld.title == "Data Engineer"
+    assert parsed_ld.company == "Shopify"
+    assert parsed_ld.location == "Remote"
+    assert parsed_ld.source == "json_ld"
+
+    # Bot wall detection gives clean actionable guidance instead of dumping Cloudflare text
+    cf_html = "<html><head><title>Just a moment...</title></head><body>Enable JavaScript and cookies to continue.</body></html>"
+    with pytest.raises(ValueError, match="blocks automated page reads"):
+        parse_job_html(cf_html, "https://example.com/jobs/999")
+
+
+@pytest.mark.asyncio
+async def test_pro_4_hosted_resume_links_and_recruiter_analytics(client: AsyncClient) -> None:
+    await _register_pro_user(client, "pro-hosted@smartresume.dev")
+
+    res = await client.post(
+        "/api/v1/kits/tailor",
+        json={
+            "role": "Senior Python Developer",
+            "company": "Cascadia Tech",
+            "job_description": "Looking for a Senior Python Developer with FastAPI, PostgreSQL, and Docker.",
+        },
+    )
+    assert res.status_code == 201
+    kit_id = res.json()["id"]
+
+    # Publish with custom slug
+    pub = await client.patch(
+        f"/api/v1/kits/{kit_id}/hosted",
+        json={"is_public": True, "slug": "alex-cascadia-2026", "allow_download": True},
+    )
+    assert pub.status_code == 200
+    assert pub.json()["slug"] == "alex-cascadia-2026"
+    assert pub.json()["download_count"] == 0
+
+    # Simulate recruiter opening hosted link from LinkedIn on mobile, then downloading PDF on desktop
+    v1 = await client.get(
+        "/api/v1/r/alex-cascadia-2026",
+        headers={"Referer": "https://www.linkedin.com/in/hiring-manager", "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0)"},
+    )
+    assert v1.status_code == 200
+    assert v1.json()["view_count"] == 1
+    assert "Alex Rivera" in v1.json()["html"]
+
+    dl = await client.get(
+        "/api/v1/r/alex-cascadia-2026/pdf",
+        headers={"Referer": "https://mail.google.com/", "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X)"},
+    )
+    assert dl.status_code == 200
+    with pdfplumber.open(io.BytesIO(dl.content)) as pdoc:
+        assert len(pdoc.pages) == 1
+
+    # Verify full recruiter analytics payload returned to candidate
+    meta = await client.get(f"/api/v1/kits/{kit_id}/hosted")
+    assert meta.status_code == 200
+    h = meta.json()["hosted"]
+    assert h["view_count"] == 1
+    assert h["download_count"] == 1
+    assert h["analytics"]["referrers"]["LinkedIn"] == 1
+    assert h["analytics"]["devices"]["Mobile"] == 1
+    assert len(h["analytics"]["recent_events"]) == 2
+    assert h["analytics"]["recent_events"][0]["type"] == "pdf_download"
+    assert h["analytics"]["recent_events"][0]["source"] == "Gmail"
+
+    # Disable PDF download -> returns 404
+    await client.patch(f"/api/v1/kits/{kit_id}/hosted", json={"is_public": True, "allow_download": False})
+    dl_blocked = await client.get("/api/v1/r/alex-cascadia-2026/pdf")
+    assert dl_blocked.status_code == 404
+
+    # Make private -> returns 404 on view
+    await client.patch(f"/api/v1/kits/{kit_id}/hosted", json={"is_public": False})
+    v_blocked = await client.get("/api/v1/r/alex-cascadia-2026")
+    assert v_blocked.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_pro_5_unlimited_mock_interviews_scorecard_and_credits(client: AsyncClient) -> None:
+    await _register_pro_user(client, "pro-interview@smartresume.dev")
+
+    bal_before = (await client.get("/api/v1/billing/summary")).json()["credit_balance"]
+    assert bal_before == 55  # 5 signup + 50 Pro monthly
+
+    # Start 3 mock interviews (past Free's 2/month limit) -> unlimited on Pro with 0 credits spent!
+    session_ids: list[str] = []
+    for idx in range(3):
+        st = await client.post(
+            "/api/v1/interviews/start",
+            json={
+                "role": "Registered Nurse (NICU)" if idx == 0 else f"Operations Manager {idx}",
+                "company": "BC Children's Hospital" if idx == 0 else "Metro Health",
+                "job_description": "Deliver compassionate patient care and coordinate multidisciplinary clinical rounds.",
+            },
+        )
+        assert st.status_code == 201
+        session_ids.append(st.json()["id"])
+        # Multi-industry sanity check: non-SWE roles should not get "scalable system" questions
+        first_q = st.json()["turns"][0]["content"]
+        assert "scalable system" not in first_q.lower()
+
+    bal_after = (await client.get("/api/v1/billing/summary")).json()["credit_balance"]
+    assert bal_after == 55
+
+    # Complete all 4 STAR answers on session 0 -> triggers is_completed + Scorecard summary
+    sid = session_ids[0]
+    for q_idx in range(4):
+        ans = await client.post(
+            f"/api/v1/interviews/{sid}/answer",
+            json={
+                "answer_text": (
+                    f"During shift {q_idx + 1} at the unit, I led the handoff triage workflow, "
+                    "coordinated with three clinicians to resolve an escalation, and reduced response time by 30%."
+                )
+            },
+        )
+        assert ans.status_code == 200
+    final_sess = ans.json()["session"]
+    assert final_sess["is_completed"] is True
+    assert final_sess["answered_count"] == 4
+    assert final_sess["summary"]["verdict"] in {"Strong Hire", "Hire Ready", "Close — Polish Metrics", "Needs STAR Practice"}
+    assert set(final_sess["summary"]["star_averages"].keys()) == {"situation", "task", "action", "result"}
+
+    # Generate Thank-You email
+    ty = await client.post(f"/api/v1/interviews/{sid}/thank-you", json={"interviewer_name": "Dr. Patel"})
+    assert ty.status_code == 200
+    assert "BC Children's Hospital" in ty.json()["subject"]
+    assert "Dr. Patel" in ty.json()["body"]
+
+    # Delete a session cleanly
+    d_res = await client.delete(f"/api/v1/interviews/{session_ids[1]}")
+    assert d_res.status_code == 204
+    listed = await client.get("/api/v1/interviews")
+    assert len(listed.json()) == 2

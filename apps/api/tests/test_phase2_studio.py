@@ -113,15 +113,16 @@ async def test_phase2_inline_edit_rewrite_packet_zip_and_hosted_analytics(client
     assert patched.json()["style_options"]["accent_color"] == "#047857"
     assert patched.json()["payload"]["ats_score_after"] >= 0
 
-    # 1-Click Application Packet ZIP contains all 4 non-empty files
+    # 1-Click Application Packet ZIP contains all 5 non-empty files (Resume + Cover Letter PDF/DOCX + Screening Answers)
     pkt = await client.get(f"/api/v1/kits/{kit_id}/packet.zip")
     assert pkt.status_code == 200
     with zipfile.ZipFile(io.BytesIO(pkt.content)) as zf:
         names = zf.namelist()
-        assert len(names) == 4
+        assert len(names) == 5
         assert any(n.endswith("_Resume.pdf") for n in names)
         assert any(n.endswith("_Resume.docx") for n in names)
         assert any(n.endswith("_Cover_Letter.pdf") for n in names)
+        assert any(n.endswith("_Cover_Letter.docx") for n in names)
         assert "Screening_Answers.txt" in names
         for n in names:
             assert len(zf.read(n)) > 50
