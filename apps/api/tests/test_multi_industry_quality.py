@@ -490,3 +490,34 @@ def test_canada_candidate_flags_us_only_no_sponsorship_posting() -> None:
     )
     ev_ca = evaluate_match(ca_job, None, graph)
     assert ev_ca.hard_filter_passed
+
+
+def test_contact_header_order_and_clickable_clean_links() -> None:
+    from smartresume.domain.experience import TailoredResumePayload
+
+    contact = {
+        "full_name": "Zen Nguyen",
+        "location": "Vancouver, BC",
+        "phone": "(672) 673-2613",
+        "email": "ttn54@sfu.ca",
+        "linkedin_url": "https://linkedin.com/in/zennguyen1305",
+        "github_url": "https://github.com/ttn54",
+    }
+    payload = TailoredResumePayload(tailored_summary="Computing Science student.")
+    txt = render_resume_txt(contact, payload).decode("utf-8")
+    assert (
+        "Vancouver, BC | (672) 673-2613 | ttn54@sfu.ca | linkedin.com/in/zennguyen1305 | github.com/ttn54"
+        in txt
+    )
+    html = render_resume_html(contact, payload)
+    assert '<a href="https://linkedin.com/in/zennguyen1305"' in html
+    assert ">linkedin.com/in/zennguyen1305</a>" in html
+    assert '<a href="https://github.com/ttn54"' in html
+    assert ">github.com/ttn54</a>" in html
+    pdf_bytes = render_resume_pdf(contact, payload, template_name="latex_swe")
+    with pdfplumber.open(io.BytesIO(pdf_bytes)) as pdf:
+        first_line_blob = pdf.pages[0].extract_text() or ""
+        assert "Vancouver, BC" in first_line_blob
+        assert "linkedin.com/in/zennguyen1305" in first_line_blob
+        assert "https://linkedin.com" not in first_line_blob
+        assert "github.com/ttn54" in first_line_blob

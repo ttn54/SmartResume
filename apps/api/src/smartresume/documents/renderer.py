@@ -22,6 +22,35 @@ def _mdbold_html(text: str) -> Markup:
     return Markup(_MD_BOLD_RE.sub(r"<strong>\1</strong>", escaped))
 
 
+def _clean_url_display(url: str) -> tuple[str, str]:
+    """Return (clean_label_without_scheme, full_https_href) for contact links."""
+    raw = (url or "").strip()
+    if not raw:
+        return "", ""
+    href = raw if re.match(r"^https?://", raw, re.I) else f"https://{raw}"
+    label = re.sub(r"^https?://(?:www\.)?", "", href, flags=re.I).rstrip("/")
+    return label, href
+
+
+def _contact_items(contact: dict[str, str]) -> list[tuple[str, str | None]]:
+    """Build contact bar items in exact order: Location | Phone | Email | LinkedIn | GitHub | Portfolio."""
+    items: list[tuple[str, str | None]] = []
+    loc = (contact.get("location") or "").strip()
+    phone = (contact.get("phone") or "").strip()
+    email = (contact.get("email") or "").strip()
+    if loc:
+        items.append((loc, None))
+    if phone:
+        items.append((phone, None))
+    if email:
+        items.append((email, f"mailto:{email}"))
+    for key in ("linkedin_url", "github_url", "portfolio_url"):
+        label, href = _clean_url_display(contact.get(key, ""))
+        if label:
+            items.append((label, href))
+    return items
+
+
 def _format_project_title(name: str, url: str) -> str:
     if not url:
         return name
@@ -177,6 +206,8 @@ _RESUME_HTML_TEMPLATE = """<!DOCTYPE html>
   }
   h1 { font-size: {{ style.h1_size }}; color: {{ style.accent }}; letter-spacing: -0.02em; }
   .contact { font-size: 9pt; color: #475569; margin-top: 3px; }
+  .contact a { color: inherit; text-decoration: none; border-bottom: 1px solid #cbd5e1; }
+  .contact a:hover { color: {{ style.accent }}; border-bottom-color: {{ style.accent }}; }
   section { margin-top: 11px; }
   h2 {
     font-size: 10.2pt;
@@ -205,7 +236,12 @@ _RESUME_HTML_TEMPLATE = """<!DOCTYPE html>
 <body>
   <header>
     <h1>{{ contact.full_name or 'Candidate Name' }}</h1>
-    <div class="contact">{{ contact_line }}</div>
+    <div class="contact">
+      {%- for label, href in contact_items -%}
+        {%- if not loop.first %} | {% endif -%}
+        {%- if href -%}<a href="{{ href }}" target="_blank" rel="noreferrer">{{ label }}</a>{%- else -%}{{ label }}{%- endif -%}
+      {%- endfor -%}
+    </div>
   </header>
 
   {% if resume.tailored_summary %}
@@ -333,20 +369,12 @@ def render_resume_html(
     if opts.get("show_summary") is False:
         effective_resume = resume.model_copy(update={"tailored_summary": ""})
 
-    parts = [
-        contact.get("email", ""),
-        contact.get("phone", ""),
-        contact.get("location", ""),
-        contact.get("github_url", ""),
-        contact.get("linkedin_url", ""),
-        contact.get("portfolio_url", ""),
-    ]
-    contact_line = " | ".join(p for p in parts if p)
+    contact_items = _contact_items(contact)
     headings = _section_titles(effective_resume.domain_detected)
     tpl = _jinja.from_string(_RESUME_HTML_TEMPLATE)
     return tpl.render(
         contact=contact,
-        contact_line=contact_line,
+        contact_items=contact_items,
         resume=effective_resume,
         style=style,
         headings=headings,
@@ -360,11 +388,7 @@ def _strip_md(text: str) -> str:
 
 def render_resume_txt(contact: dict[str, str], resume: TailoredResumePayload) -> bytes:
     lines: list[str] = [contact.get("full_name", "Candidate Name").upper()]
-    contact_parts = [
-        contact.get(k, "")
-        for k in ("email", "phone", "location", "github_url", "linkedin_url", "portfolio_url")
-    ]
-    lines.append(" | ".join(p for p in contact_parts if p))
+    lines.append(" | ".join(label for label, _ in _contact_items(contact)))
     lines.append("")
 
     if resume.tailored_summary:
@@ -420,11 +444,7 @@ def render_resume_docx(contact: dict[str, str], resume: TailoredResumePayload) -
     for run in title.runs:
         run.font.size = Pt(18)
 
-    contact_parts = [
-        contact.get(k, "")
-        for k in ("email", "phone", "location", "github_url", "linkedin_url", "portfolio_url")
-    ]
-    p_contact = doc.add_paragraph(" | ".join(p for p in contact_parts if p))
+    p_contact = doc.add_paragraph(" | ".join(label for label, _ in _contact_items(contact)))
     if p_contact.runs:
         p_contact.runs[0].font.size = Pt(9.5)
 
@@ -540,22 +560,30 @@ def _build_pdf_with_density(
         align="C" if use_serif else "L",
     )
 
-    if template_name == "modern":
-        pdf.set_x(pdf.l_margin + 12)
-    contact_parts = [
-        contact.get(k, "")
-        for k in ("phone", "email", "location", "linkedin_url", "github_url", "portfolio_url")
-    ]
+    c_items = _contact_items(contact)
     pdf.set_text_color(51, 65, 85)
-    pdf.set_font(font_family, "", max(8.2, body_pt - 0.5))
-    pdf.cell(
-        0,
-        line_h,
-        _ascii_safe("  |  ".join(p for p in contact_parts if p)),
-        new_x="LMARGIN",
-        new_y="NEXT",
-        align="C" if use_serif else "L",
-    )
+    contact_pt = max(8.2, body_pt - 0.5)
+    pdf.set_font(font_family, "", contact_pt)
+    sep = "  |  "
+    sep_w = pdf.get_string_width(sep)
+    total_w = sum(pdf.get_string_width(_ascii_safe(lbl)) for lbl, _ in c_items) + sep_w * max(0, len(c_items) - 1)
+    if use_serif:
+        start_x = pdf.l_margin + max(0.0, (pdf.epw - total_w) / 2.0)
+    elif template_name == "modern":
+        start_x = pdf.l_margin + 12
+    else:
+        start_x = pdf.l_margin
+    pdf.set_x(start_x)
+    for idx_c, (lbl, href) in enumerate(c_items):
+        if idx_c > 0:
+            pdf.cell(sep_w, line_h, sep)
+        safe_lbl = _ascii_safe(lbl)
+        w_lbl = pdf.get_string_width(safe_lbl)
+        if href:
+            pdf.cell(w_lbl, line_h, safe_lbl, link=href)
+        else:
+            pdf.cell(w_lbl, line_h, safe_lbl)
+    pdf.ln(line_h)
     if template_name == "harvard":
         y_hdr = pdf.get_y() + 2
         pdf.set_draw_color(*accent)
