@@ -93,6 +93,8 @@ interface PersistedJobsState {
   hideFailed: boolean;
   bookmarkedOnly: boolean;
   tailorMode: "grounded" | "stretch";
+  liveOffset?: number;
+  resultLimit?: number;
   jobs: MatchedJob[];
   selectedMatchId?: string | null;
 }
@@ -123,6 +125,10 @@ export default function JobsPage() {
   ];
 
   const [searching, setSearching] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [liveOffset, setLiveOffset] = useState(20);
+  const [resultLimit, setResultLimit] = useState(60);
+  const [noMoreLive, setNoMoreLive] = useState(false);
   const [syncingBoards, setSyncingBoards] = useState(false);
   const [tailoringId, setTailoringId] = useState<string | null>(null);
   const [queuingId, setQueuingId] = useState<string | null>(null);
@@ -142,6 +148,7 @@ export default function JobsPage() {
     const srt = overrides?.sort ?? sort;
     const hf = overrides?.hideFailed ?? hideFailed;
     const bm = overrides?.bookmarkedOnly ?? bookmarkedOnly;
+    const lim = overrides?.resultLimit ?? resultLimit;
     const params = new URLSearchParams();
     if (q) params.set("q", q);
     if (loc) params.set("location", loc);
@@ -151,13 +158,15 @@ export default function JobsPage() {
     if (sen) params.set("seniority", sen);
     params.set("sort", srt);
     params.set("hide_failed", String(hf));
+    params.set("limit", String(lim));
     if (bm) params.set("bookmarked_only", "true");
     return params.toString();
   };
 
-  const loadJobs = async (overrides?: Partial<PersistedJobsState>) => {
+  const loadJobs = async (overrides?: Partial<PersistedJobsState>): Promise<MatchedJob[]> => {
     const data = await apiFetch<MatchedJob[]>(`/api/v1/jobs?${buildParams(overrides)}`);
     setJobs(data);
+    return data;
   };
 
   const loadSavedSearches = async () => {
@@ -214,6 +223,8 @@ export default function JobsPage() {
           if (saved.tailorMode === "grounded" || saved.tailorMode === "stretch") {
             setTailorMode(saved.tailorMode);
           }
+          if (typeof saved.liveOffset === "number" && saved.liveOffset >= 0) setLiveOffset(saved.liveOffset);
+          if (typeof saved.resultLimit === "number" && saved.resultLimit >= 20) setResultLimit(saved.resultLimit);
           if (Array.isArray(saved.jobs) && saved.jobs.length > 0) {
             setJobs(saved.jobs);
             // On desktop (xl+), also restore the open right-side job pane; keep mobile list clean
@@ -258,14 +269,16 @@ export default function JobsPage() {
         hideFailed,
         bookmarkedOnly,
         tailorMode,
-        jobs: jobs.slice(0, 60),
+        liveOffset,
+        resultLimit,
+        jobs: jobs.slice(0, 120),
         selectedMatchId: selectedJob?.match_id || null,
       };
       window.sessionStorage.setItem(JOBS_STATE_KEY, JSON.stringify(state));
     } catch {
       // Ignore storage quota errors
     }
-  }, [hydrated, query, location, workMode, skill, company, seniority, sort, hideFailed, bookmarkedOnly, tailorMode, jobs, selectedJob]);
+  }, [hydrated, query, location, workMode, skill, company, seniority, sort, hideFailed, bookmarkedOnly, tailorMode, liveOffset, resultLimit, jobs, selectedJob]);
 
   useEffect(() => {
     if (!hydrated) return;
@@ -294,28 +307,72 @@ export default function JobsPage() {
   const handleSearch = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     setSearching(true);
+    setNoMoreLive(false);
+    setResultLimit(60);
     setToast("");
     try {
       if (query.trim().length >= 2) {
-        const live = await apiFetch<{ fetched_live: number }>("/api/v1/jobs/live-search", {
+        const live = await apiFetch<{ fetched_live: number; next_offset?: number }>("/api/v1/jobs/live-search", {
           method: "POST",
           body: JSON.stringify({
             role: query.trim(),
             location: location.trim(),
-            results_wanted: 18,
+            results_wanted: 20,
+            offset: 0,
+            limit: 60,
           }),
         });
+        setLiveOffset(live.next_offset ?? 20);
         if (live.fetched_live > 0) {
           setToast(
-            `Found ${live.fetched_live} live openings for "${query.trim()}"${location ? ` in ${location}` : ""}.`
+            `Found ${live.fetched_live} live openings for "${query.trim()}"${location ? ` in ${location}` : ""}. Click "Load More Jobs" below to fetch additional pages.`
           );
         }
       }
-      await loadJobs();
+      await loadJobs({ resultLimit: 60 });
     } catch (err) {
       setToast(err instanceof Error ? err.message : "Search failed");
     } finally {
       setSearching(false);
+    }
+  };
+
+  const handleLoadMore = async () => {
+    setLoadingMore(true);
+    setToast("");
+    const prevCount = jobs.length;
+    const nextLimit = Math.min(250, Math.max(resultLimit + 40, prevCount + 40));
+    try {
+      let fetchedLive = 0;
+      if (query.trim().length >= 2) {
+        const live = await apiFetch<{ fetched_live: number; next_offset?: number }>("/api/v1/jobs/live-search", {
+          method: "POST",
+          body: JSON.stringify({
+            role: query.trim(),
+            location: location.trim(),
+            results_wanted: 25,
+            offset: liveOffset,
+            limit: nextLimit,
+          }),
+        });
+        fetchedLive = live.fetched_live || 0;
+        setLiveOffset(live.next_offset ?? liveOffset + 25);
+      }
+      setResultLimit(nextLimit);
+      const updated = await loadJobs({ resultLimit: nextLimit });
+      const added = Math.max(0, updated.length - prevCount);
+      if (added > 0) {
+        setToast(`Loaded +${added} more job openings (${updated.length} total).`);
+      } else if (fetchedLive === 0) {
+        setNoMoreLive(true);
+        setToast("No additional live openings found at this offset — try a broader title or location.");
+      } else {
+        setToast(`Checked ${fetchedLive} more listings (duplicates merged · ${updated.length} unique openings shown).`);
+      }
+    } catch (err) {
+      setToast(err instanceof Error ? err.message : "Could not load more jobs");
+    } finally {
+      setLoadingMore(false);
     }
   };
 
@@ -726,10 +783,10 @@ export default function JobsPage() {
                   <button
                     onClick={(e) => tailorForJob(e, job)}
                     disabled={isTailoring}
-                    className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
                       hasTailored
-                        ? "border border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300"
-                        : "bg-[#6850FA] text-white shadow-sm hover:bg-[#573ee8]"
+                        ? "border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-400"
+                        : "bg-zinc-950 text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200"
                     }`}
                   >
                     {isTailoring ? (
@@ -745,6 +802,34 @@ export default function JobsPage() {
               </div>
             );
           })}
+
+          {/* Expand More / Load More Live Openings Footer */}
+          {jobs.length > 0 && (
+            <div className="flex flex-col items-center justify-between gap-3 rounded-xl border border-zinc-200 bg-white px-4 py-3.5 sm:flex-row dark:border-zinc-800 dark:bg-[#111114]">
+              <div className="text-xs text-zinc-500 dark:text-zinc-400">
+                Showing <strong className="font-mono-code tabular-nums text-zinc-950 dark:text-white">{jobs.length}</strong>{" "}
+                matching {jobs.length === 1 ? "opening" : "openings"}
+                {noMoreLive && " · All available listings fetched for this query"}
+              </div>
+              <button
+                type="button"
+                onClick={handleLoadMore}
+                disabled={loadingMore || searching || jobs.length >= 250}
+                className="inline-flex items-center gap-2 rounded-lg border border-zinc-300 bg-white px-4 py-2 text-xs font-medium text-zinc-900 transition hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800"
+              >
+                {loadingMore ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    Fetching more openings...
+                  </>
+                ) : (
+                  <>
+                    {query.trim().length >= 2 ? "Load More Jobs (+25 live)" : "Show More Jobs"}
+                  </>
+                )}
+              </button>
+            </div>
+          )}
 
           {jobs.length === 0 && !searching && (
             <div className="rounded-xl border border-dashed border-zinc-300 p-12 text-center text-sm text-zinc-500 dark:border-zinc-700">

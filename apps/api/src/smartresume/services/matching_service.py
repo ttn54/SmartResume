@@ -383,12 +383,18 @@ class JobCatalogService:
         *,
         role: str,
         location: str = "",
-        results_wanted: int = 18,
+        results_wanted: int = 20,
+        offset: int = 0,
     ) -> int:
         """Fetch live jobs for a user's exact role + location search via JobSpy and upsert into global_jobs."""
         if not role.strip():
             return 0
-        items = await collect_jobspy_live(role.strip(), location.strip(), results_wanted=results_wanted)
+        items = await collect_jobspy_live(
+            role.strip(),
+            location.strip(),
+            results_wanted=results_wanted,
+            offset=offset,
+        )
         if not items:
             return 0
         saved = await self.upsert_global_jobs(items)
@@ -558,19 +564,31 @@ class JobCatalogService:
             select(GlobalJob)
             .where(GlobalJob.is_active.is_(True))
             .order_by(desc(GlobalJob.posted_at))
-            .limit(250)
+            .limit(600)
         )
         all_jobs = list(jobs_res.scalars().all())
         if query.strip():
+            _token_synonyms: dict[str, tuple[str, ...]] = {
+                "engineer": ("engineer", "developer", "swe"),
+                "developer": ("developer", "engineer", "swe"),
+                "swe": ("swe", "software", "engineer", "developer"),
+                "intern": ("intern", "co-op", "coop", "student"),
+                "co-op": ("co-op", "coop", "intern"),
+                "coop": ("coop", "co-op", "intern"),
+                "frontend": ("frontend", "front-end", "ui"),
+                "backend": ("backend", "back-end", "server"),
+                "fullstack": ("fullstack", "full-stack", "full stack"),
+            }
             tokens = [t for t in query.strip().lower().split() if len(t) >= 2]
-            all_jobs = [
-                j
-                for j in all_jobs
+            filtered_jobs: list[GlobalJob] = []
+            for j in all_jobs:
+                hay = f"{j.role} {j.company} {j.description} {' '.join(j.required_skills or [])}".lower()
                 if all(
-                    tok in f"{j.role} {j.company} {j.description} {' '.join(j.required_skills or [])}".lower()
+                    any(alt in hay for alt in _token_synonyms.get(tok, (tok,)))
                     for tok in tokens
-                )
-            ]
+                ):
+                    filtered_jobs.append(j)
+            all_jobs = filtered_jobs
         if location.strip():
             loc_tokens = [t.strip(",") for t in location.strip().lower().split() if len(t.strip(",")) >= 2]
             all_jobs = [

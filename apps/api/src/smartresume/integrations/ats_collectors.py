@@ -292,7 +292,8 @@ def _detect_ats_from_url(url: str, site: str) -> str:
 async def collect_jobspy_live(
     search_term: str,
     location: str = "",
-    results_wanted: int = 18,
+    results_wanted: int = 20,
+    offset: int = 0,
 ) -> list[NormalizedJob]:
     """Run live multi-board search (Indeed + LinkedIn) off the event loop via python-jobspy."""
     import pandas as pd
@@ -309,6 +310,7 @@ async def collect_jobspy_live(
                 search_term=search_term,
                 location=loc_arg,
                 results_wanted=results_wanted,
+                offset=offset,
                 country_indeed=country,
                 linkedin_fetch_description=False,
             )
@@ -321,6 +323,7 @@ async def collect_jobspy_live(
                         search_term=search_term,
                         location=loc_arg,
                         results_wanted=results_wanted,
+                        offset=offset,
                         country_indeed=country,
                         linkedin_fetch_description=False,
                     )

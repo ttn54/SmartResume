@@ -66,7 +66,9 @@ class SyncLiveRequest(BaseModel):
 class LiveSearchRequest(BaseModel):
     role: str = Field(..., min_length=2, max_length=150)
     location: str = Field(default="", max_length=120)
-    results_wanted: int = Field(default=15, ge=5, le=40)
+    results_wanted: int = Field(default=20, ge=5, le=60)
+    offset: int = Field(default=0, ge=0, le=300)
+    limit: int = Field(default=100, ge=10, le=250)
 
 
 class QueueReviewRequest(BaseModel):
@@ -209,12 +211,21 @@ async def live_search_jobs(
 ) -> dict:
     svc = JobCatalogService(session, router_ai)
     fetched = await svc.live_search_jobs(
-        role=payload.role, location=payload.location, results_wanted=payload.results_wanted
+        role=payload.role,
+        location=payload.location,
+        results_wanted=payload.results_wanted,
+        offset=payload.offset,
     )
     matches = await svc.compute_user_matches(
-        current_user.id, query=payload.role, location=payload.location, limit=50
+        current_user.id, query=payload.role, location=payload.location, limit=payload.limit
     )
-    return {"fetched_live": fetched, "matches": matches}
+    return {
+        "fetched_live": fetched,
+        "offset": payload.offset,
+        "next_offset": payload.offset + payload.results_wanted,
+        "total_matches": len(matches),
+        "matches": matches,
+    }
 
 
 @router.get("/jobs")
@@ -228,7 +239,7 @@ async def search_matched_jobs(
     sort: Literal["relevant", "newest", "salary"] = Query(default="relevant"),
     hide_failed: bool = Query(default=False),
     bookmarked_only: bool = Query(default=False),
-    limit: int = Query(default=50, ge=1, le=100),
+    limit: int = Query(default=60, ge=1, le=250),
     current_user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
     router_ai: ModelRouter = Depends(get_model_router),
