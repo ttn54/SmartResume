@@ -42,6 +42,7 @@ from smartresume.domain.experience import (
     VerifiedSkill,
 )
 from smartresume.integrations.enrichers import (
+    extract_known_skills,
     extract_text_from_cv_bytes,
     fetch_github_projects,
     image_mime_type,
@@ -76,22 +77,44 @@ def _merge_projects(primary: list[ProjectNode], secondary: list[ProjectNode]) ->
         index_by_key[key] = len(merged)
         merged.append(proj.model_copy(deep=True))
 
+    def _is_placeholder_github_bullets(bullets: list[str]) -> bool:
+        if not bullets:
+            return True
+        return all(
+            b.strip().lower().startswith(("built with ", "public github repository:"))
+            for b in bullets
+        )
+
     for proj in secondary:
         key = _proj_key(proj.name)
         if not key:
             continue
         match_idx = _find_match(key)
+        if match_idx is None and proj.url:
+            url_low = proj.url.rstrip("/").lower()
+            match_idx = next(
+                (i for i, m in enumerate(merged) if m.url and m.url.rstrip("/").lower() == url_low),
+                None,
+            )
         if match_idx is not None:
             target = merged[match_idx]
-            # Merge GitHub verified tech & URL into the richer CV project without duplicating
+            # Merge GitHub verified tech & URL into the existing project without duplicating
             target.github_verified_tech = list(
                 dict.fromkeys([*target.github_verified_tech, *proj.github_verified_tech])
             )
             target.tech_stack = list(dict.fromkeys([*target.tech_stack, *proj.tech_stack]))[:8]
             if not target.url and proj.url:
                 target.url = proj.url
-            if not target.bullets and proj.bullets:
+            # Refresh GitHub-sourced projects (or stale 1-line placeholder bullets) with rich README bullets!
+            if proj.bullets and (
+                target.source == "github"
+                or _is_placeholder_github_bullets(target.bullets)
+            ):
                 target.bullets = proj.bullets
+                if target.source == "github" and proj.name:
+                    target.name = proj.name
+                if proj.date:
+                    target.date = proj.date
         else:
             index_by_key[key] = len(merged)
             merged.append(proj.model_copy(deep=True))
@@ -294,7 +317,7 @@ class StudioService:
         return replaced
 
     async def enrich_github(self, user_id: uuid.UUID, github_username_or_url: str) -> ExperienceGraphData:
-        gh_projects = await fetch_github_projects(github_username_or_url)
+        gh_projects = await fetch_github_projects(github_username_or_url, router=self.router)
         existing = await self.get_graph(user_id)
 
         merged_projects = _merge_projects(existing.projects, gh_projects)
@@ -302,11 +325,17 @@ class StudioService:
         by_skill = {s.name.lower(): s for s in existing.skills}
         for proj in gh_projects:
             for tech in proj.github_verified_tech:
-                by_skill.setdefault(tech.lower(), VerifiedSkill(name=tech, category="GitHub Verified", source="github"))
+                known = extract_known_skills(tech)
+                canonical_name, canonical_cat = known[0] if known else (tech, "Cloud, Databases & Tools")
+                by_skill.setdefault(
+                    canonical_name.lower(),
+                    VerifiedSkill(name=canonical_name, category=canonical_cat, source="github"),
+                )
 
         updated = existing.model_copy(
             update={"projects": merged_projects, "skills": list(by_skill.values())}
         )
+        embedding = await self._compute_graph_embedding(updated)
         res = await self.session.execute(
             select(ExperienceGraph).where(ExperienceGraph.user_id == user_id)
         )
@@ -316,11 +345,14 @@ class StudioService:
                 user_id=user_id,
                 graph_json=updated.model_dump(),
                 github_snapshot_json={"projects": [p.model_dump() for p in gh_projects]},
+                embedding=embedding,
             )
             self.session.add(row)
         else:
             row.graph_json = updated.model_dump()
             row.github_snapshot_json = {"projects": [p.model_dump() for p in gh_projects]}
+            if embedding is not None:
+                row.embedding = embedding
         await self.session.commit()
         return updated
 

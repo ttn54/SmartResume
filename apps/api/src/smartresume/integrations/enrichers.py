@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
+import base64
 import io
 import re
+from typing import Any
 
 import httpx
 import pdfplumber
 from docx import Document
+from pydantic import BaseModel, Field
 
 from smartresume.domain.experience import (
     EducationNode,
@@ -126,6 +130,14 @@ _CANONICAL_TECH: list[tuple[str, str, str]] = [
     ("pytorch", "PyTorch", "AI & Data"),
     ("tensorflow", "TensorFlow", "AI & Data"),
     ("scikit-learn", "scikit-learn", "AI & Data"),
+    ("sklearn", "scikit-learn", "AI & Data"),
+    ("xgboost", "XGBoost", "AI & Data"),
+    ("lightgbm", "LightGBM", "AI & Data"),
+    ("scipy", "SciPy", "AI & Data"),
+    ("matplotlib", "Matplotlib", "AI & Data"),
+    ("seaborn", "Seaborn", "AI & Data"),
+    ("streamlit", "Streamlit", "Backend & Full-Stack"),
+    ("sqlalchemy", "SQLAlchemy", "Backend & Full-Stack"),
     ("pandas", "Pandas", "AI & Data"),
     ("numpy", "NumPy", "AI & Data"),
     ("langchain", "LangChain", "AI & Data"),
@@ -1075,8 +1087,290 @@ def parse_cv_text_deterministic(raw_text: str) -> ExperienceGraphData:
     )
 
 
-async def fetch_github_projects(username_or_url: str, max_repos: int = 6) -> list[ProjectNode]:
-    """Async GitHub repo & README verifier using httpx (never blocks event loop)."""
+_ACRONYMS = {
+    "ai", "ml", "api", "apis", "sfu", "sql", "rag", "cli", "aws", "gcp", "nlp",
+    "llm", "llms", "tcp", "udp", "http", "dns", "mvc", "ocr", "etl", "ui", "ux",
+    "ios", "sdk", "mcp", "jwt", "pdf", "csv", "json", "gpu", "cpu", "epl",
+}
+_MANIFEST_FILES = (
+    "requirements.txt",
+    "pyproject.toml",
+    "package.json",
+    "pom.xml",
+    "go.mod",
+    "Cargo.toml",
+)
+
+
+class _GitHubBulletsOutput(BaseModel):
+    display_name: str = Field(..., min_length=2, max_length=90)
+    bullets: list[str] = Field(..., min_length=2, max_length=4)
+
+
+def _humanize_repo_name(slug: str) -> str:
+    cleaned = re.sub(r"[-_]+", " ", (slug or "").strip()).strip()
+    if not cleaned:
+        return "Project"
+    words: list[str] = []
+    for tok in cleaned.split():
+        low = tok.lower()
+        if low in _ACRONYMS:
+            words.append(low.upper())
+        elif any(c.isupper() for c in tok[1:]):
+            # Preserve CamelCase like TitanSwarm or FastAPI
+            words.append(tok)
+        else:
+            words.append(tok.capitalize())
+    return " ".join(words)[:90]
+
+
+def _extract_readme_bullets(
+    readme_text: str,
+    description: str,
+    repo_name: str,
+    verified_tech: list[str],
+    root_files: list[str],
+) -> list[str]:
+    """Deterministically extract crisp factual project bullets from a GitHub README (zero hallucinations)."""
+    bullets: list[str] = []
+    seen_low: set[str] = set()
+
+    def _add(line: str) -> None:
+        s = re.sub(r"\s+", " ", line).strip(" -*•\t")
+        s = re.sub(r"`([^`]+)`", r"\1", s)
+        s = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", s)
+        s = re.sub(r"\*\*([^*]+)\*\*", r"\1", s)
+        s = re.sub(r"\*([^*]+)\*", r"\1", s)
+        s = s.strip()
+        if len(s) < 35 or len(s) > 260:
+            return
+        low = s.lower()
+        # Skip install/setup/author/license boilerplate
+        skip_markers = (
+            "pip install", "npm install", "git clone", "docker compose run", "docker compose build",
+            "python3 -m venv", "source venv", "group ", "author", "license", "table of contents",
+            "http://localhost", "copy .env", "prerequisites", "getting started", "jump straight to",
+            "is already committed", "mit license", "contributing", "screenshots", "demo video",
+        )
+        if any(m in low for m in skip_markers):
+            return
+        if low.startswith(("option ", "step ", "note:", "warning:", "todo", "run ", "build the image")):
+            return
+        if low in seen_low:
+            return
+        seen_low.add(low)
+        if not s.endswith("."):
+            s += "."
+        bullets.append(s)
+
+    if description and len(description) >= 35:
+        _add(description)
+
+    if readme_text:
+        # Strip fenced code blocks, HTML tags/badges, markdown tables
+        stripped = re.sub(r"```.*?```", "\n", readme_text, flags=re.S)
+        stripped = re.sub(r"!\[[^\]]*\]\([^)]+\)", "", stripped)
+        stripped = re.sub(r"<[^>]+>", " ", stripped)
+
+        skip_section = False
+        for raw_ln in stripped.splitlines():
+            ln = raw_ln.strip()
+            if not ln or ln.startswith(("|", "---", "===")):
+                continue
+            if ln.startswith("#"):
+                h_low = ln.lstrip("#").strip().lower()
+                skip_section = any(
+                    k in h_low
+                    for k in ("setup", "install", "getting started", "environment", "prerequisites", "license", "acknowledg", "author", "team", "usage", "quick start", "running")
+                )
+                continue
+            if skip_section:
+                continue
+            # Prefer clean prose sentences or descriptive bullet lines
+            if ln.startswith(("-", "*", "•", "1.", "2.", "3.", "4.")):
+                candidate = re.sub(r"^(?:[-*•]|\d+\.)\s+", "", ln)
+                _add(candidate)
+            else:
+                # Split paragraph into clean sentences
+                for sent in re.split(r"(?<=[.!?])\s+(?=[A-Z])", ln):
+                    _add(sent)
+            if len(bullets) >= 3:
+                break
+
+    # If README was empty or sparse, build honest repo-structure bullet from verified files & stack
+    if not bullets:
+        tech_str = ", ".join(verified_tech[:6]) if verified_tech else "software engineering tools"
+        py_mods = [f for f in root_files if f.endswith((".py", ".ts", ".tsx", ".java", ".go", ".rs"))][:5]
+        if py_mods:
+            bullets.append(
+                f"Engineered {_humanize_repo_name(repo_name)} using {tech_str}, organized across modular source files ({', '.join(py_mods)})."
+            )
+        else:
+            bullets.append(f"Developed {_humanize_repo_name(repo_name)} using {tech_str}.")
+
+    return bullets[:3]
+
+
+def _format_repo_date(created_at: str, pushed_at: str) -> str:
+    months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+    def _ym(iso: str) -> tuple[int, int] | None:
+        m = re.match(r"^(\d{4})-(\d{2})", iso or "")
+        if not m:
+            return None
+        y, mo = int(m.group(1)), int(m.group(2))
+        return (y, mo) if 1 <= mo <= 12 else None
+
+    c = _ym(created_at)
+    p = _ym(pushed_at)
+    if c and p:
+        if c == p:
+            return f"{months[p[1] - 1]} {p[0]}"
+        return f"{months[c[1] - 1]} {c[0]} - {months[p[1] - 1]} {p[0]}"
+    if p:
+        return f"{months[p[1] - 1]} {p[0]}"
+    return (pushed_at or "")[:4]
+
+
+async def _fetch_single_repo_details(
+    client: httpx.AsyncClient,
+    owner: str,
+    repo: dict[str, Any],
+    router: Any = None,
+) -> ProjectNode:
+    slug = str(repo.get("name") or "")
+    desc = (repo.get("description") or "").strip()
+    lang = str(repo.get("language") or "").strip()
+    topics = [str(t) for t in (repo.get("topics") or []) if t]
+    url = str(repo.get("html_url") or "")
+    date_str = _format_repo_date(str(repo.get("created_at") or ""), str(repo.get("pushed_at") or ""))
+
+    # Concurrently fetch README, languages, and root file listing
+    readme_req = client.get(f"{_GITHUB_API}/repos/{owner}/{slug}/readme")
+    langs_req = client.get(f"{_GITHUB_API}/repos/{owner}/{slug}/languages")
+    contents_req = client.get(f"{_GITHUB_API}/repos/{owner}/{slug}/contents")
+    readme_resp, langs_resp, contents_resp = await asyncio.gather(
+        readme_req, langs_req, contents_req, return_exceptions=True
+    )
+
+    readme_text = ""
+    if isinstance(readme_resp, httpx.Response) and readme_resp.status_code == 200:
+        try:
+            encoded = readme_resp.json().get("content", "")
+            readme_text = base64.b64decode(encoded).decode("utf-8", errors="replace")[:7000]
+        except Exception:
+            readme_text = ""
+
+    lang_list: list[str] = []
+    if isinstance(langs_resp, httpx.Response) and langs_resp.status_code == 200:
+        try:
+            lang_data = langs_resp.json()
+            if isinstance(lang_data, dict):
+                lang_list = [
+                    k for k, _ in sorted(lang_data.items(), key=lambda kv: kv[1], reverse=True)
+                    if k.lower() not in {"dockerfile", "makefile", "shell", "tex", "html", "css"}
+                ][:3]
+        except Exception:
+            pass
+    if lang and lang not in lang_list and lang.lower() not in {"html", "css", "tex"}:
+        lang_list.insert(0, lang)
+
+    root_files: list[str] = []
+    manifest_text = ""
+    if isinstance(contents_resp, httpx.Response) and contents_resp.status_code == 200:
+        try:
+            entries = contents_resp.json()
+            if isinstance(entries, list):
+                root_files = [str(x.get("name") or "") for x in entries if isinstance(x, dict)]
+                # Fetch first matching dependency manifest (requirements.txt, package.json, pyproject.toml, etc.)
+                for mf in _MANIFEST_FILES:
+                    match_entry = next((x for x in entries if isinstance(x, dict) and x.get("name") == mf), None)
+                    if match_entry and match_entry.get("download_url"):
+                        mr = await client.get(str(match_entry["download_url"]))
+                        if mr.status_code == 200:
+                            manifest_text += f"\n--- {mf} ---\n{mr.text[:2500]}"
+                            break
+        except Exception:
+            pass
+
+    # Extract 100% verified tech stack from languages + topics + root files + manifest + README (strip URLs so .php links don't falsely match PHP!)
+    clean_readme_for_skills = re.sub(r"https?://\S+", " ", readme_text[:4000])
+    file_signals = " ".join(root_files)
+    signal_blob = f"{' '.join(lang_list)} {' '.join(topics)} {desc} {file_signals} {manifest_text} {clean_readme_for_skills}"
+    known = [
+        name for name, _ in extract_known_skills(signal_blob)
+        if name not in {"Bash", "Shell Scripting", "HTML/CSS"} or not lang_list
+    ]
+    if any(f.lower().startswith("dockerfile") or "docker-compose" in f.lower() for f in root_files):
+        if "Docker" not in known:
+            known.append("Docker")
+    verified_tech = list(dict.fromkeys([*lang_list, *known]))[:8]
+
+    display_name = _humanize_repo_name(slug)
+    bullets = _extract_readme_bullets(readme_text, desc, slug, verified_tech, root_files)
+
+    # When live LLM router is available and the repo has real README/manifest evidence,
+    # synthesize 3 sharp, 100% fact-grounded ATS resume bullets directly from the repo evidence!
+    has_live_llm = False
+    if router is not None and getattr(router, "cfg", None) is not None:
+        cfg = router.cfg
+        has_live_llm = bool(
+            cfg.openrouter_api_key
+            if cfg.primary_llm_provider == "openrouter"
+            else (cfg.openai_api_key if cfg.primary_llm_provider == "openai" else cfg.gemini_api_key)
+        )
+    if has_live_llm and (len(readme_text) >= 120 or len(manifest_text) >= 40 or len(desc) >= 40):
+        try:
+            synth, _ = await router.generate_structured(
+                system_prompt=(
+                    "You are an elite technical resume writer extracting 3 crisp, recruiter-ready resume bullets "
+                    "from a candidate's real GitHub repository.\n"
+                    "STRICT GROUNDING RULES:\n"
+                    "- Use ONLY facts, algorithms, datasets, frameworks, tools, and numbers explicitly present in "
+                    "the provided README, dependency manifest, languages, or file list.\n"
+                    "- NEVER invent metrics, user counts, latency gains, or tools not in the source.\n"
+                    "- Start each bullet with a strong past-tense action verb (Engineered, Architected, Built, Implemented, Evaluated, Containerized).\n"
+                    "- Keep each bullet concise (18-32 words), technical, and free of setup/installation instructions or author lists.\n"
+                    "- Set `display_name` to a clean professional project title (no course codes like 'CMPT 310 Project' unless helpful; e.g. 'Premier League Forecast Engine')."
+                ),
+                user_prompt=(
+                    f"REPO SLUG: {slug}\n"
+                    f"DESCRIPTION: {desc or '(none)'}\n"
+                    f"VERIFIED TECH: {', '.join(verified_tech)}\n"
+                    f"ROOT FILES: {', '.join(root_files[:25])}\n"
+                    f"DEPENDENCIES:\n{manifest_text[:2000] or '(none)'}\n\n"
+                    f"README:\n{readme_text[:4500]}"
+                ),
+                response_model=_GitHubBulletsOutput,
+                tier="fast",
+                temperature=0.2,
+            )
+            if synth.bullets:
+                clean_llm_bullets = [b.strip().lstrip("•-* ").strip() for b in synth.bullets if len(b.strip()) >= 25]
+                if clean_llm_bullets:
+                    bullets = clean_llm_bullets[:3]
+            if synth.display_name and len(synth.display_name.strip()) >= 3:
+                display_name = synth.display_name.strip()[:90]
+        except Exception:
+            pass
+
+    return ProjectNode(
+        name=display_name,
+        date=date_str,
+        url=url,
+        tech_stack=verified_tech[:6],
+        github_verified_tech=verified_tech[:8],
+        bullets=bullets,
+        source="github",
+    )
+
+
+async def fetch_github_projects(
+    username_or_url: str,
+    max_repos: int = 8,
+    router: Any = None,
+) -> list[ProjectNode]:
+    """Async GitHub repo, README, language & dependency verifier (strictly fact-grounded)."""
     username = re.sub(r"^(?:https?://)?github\.com/", "", username_or_url.strip()).strip("/")
     if not username or "/" in username:
         return []
@@ -1085,48 +1379,20 @@ async def fetch_github_projects(username_or_url: str, max_repos: int = 6) -> lis
         "Accept": "application/vnd.github+json",
         "User-Agent": "SmartResume/1.0",
     }
-    async with httpx.AsyncClient(timeout=12.0, headers=headers) as client:
+    async with httpx.AsyncClient(timeout=15.0, headers=headers) as client:
         resp = await client.get(
             f"{_GITHUB_API}/users/{username}/repos",
-            params={"per_page": 50, "sort": "pushed", "type": "owner"},
+            params={"per_page": 30, "sort": "pushed", "type": "owner"},
         )
         if resp.status_code != 200:
             return []
-        repos = resp.json()
+        repos = [r for r in resp.json() if isinstance(r, dict) and not r.get("fork")]
+        selected = repos[:max_repos]
+        if not selected:
+            return []
 
-        projects: list[ProjectNode] = []
-        for repo in repos:
-            if repo.get("fork"):
-                continue
-            name = repo.get("name", "")
-            desc = (repo.get("description") or "").strip()
-            lang = repo.get("language") or ""
-            topics = repo.get("topics") or []
-            stars = int(repo.get("stargazers_count") or 0)
-            url = repo.get("html_url", "")
-            pushed = (repo.get("pushed_at") or "")[:4]
-
-            verified_tech = list(dict.fromkeys([t for t in [lang, *topics] if t]))
-            bullets: list[str] = []
-            if desc:
-                bullets.append(desc)
-            if verified_tech:
-                bullets.append(
-                    f"Built with {', '.join(verified_tech[:6])}"
-                    + (f" ({stars} GitHub stars)." if stars > 0 else ".")
-                )
-
-            projects.append(
-                ProjectNode(
-                    name=name,
-                    date=pushed,
-                    url=url,
-                    tech_stack=verified_tech[:6],
-                    github_verified_tech=verified_tech[:8],
-                    bullets=bullets or [f"Public GitHub repository: {url}"],
-                    source="github",
-                )
-            )
-            if len(projects) >= max_repos:
-                break
-        return projects
+        results = await asyncio.gather(
+            *[_fetch_single_repo_details(client, username, repo, router=router) for repo in selected],
+            return_exceptions=True,
+        )
+        return [p for p in results if isinstance(p, ProjectNode)]

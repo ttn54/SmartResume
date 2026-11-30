@@ -404,3 +404,54 @@ async def test_pro_5_unlimited_mock_interviews_scorecard_and_credits(client: Asy
     assert d_res.status_code == 204
     listed = await client.get("/api/v1/interviews")
     assert len(listed.json()) == 2
+
+
+def test_github_readme_extractor_and_stale_placeholder_refresh() -> None:
+    from smartresume.domain.experience import ProjectNode
+    from smartresume.integrations.enrichers import _extract_readme_bullets, _humanize_repo_name
+    from smartresume.services.studio_service import _merge_projects
+
+    assert _humanize_repo_name("premier-league-forecast-engine") == "Premier League Forecast Engine"
+    assert _humanize_repo_name("sfu-ai-api") == "SFU AI API"
+
+    readme = """
+    # Premier League Match Outcome Prediction
+
+    End-to-end machine learning pipeline predicting Premier League match outcomes from strictly pre-match historical features across 7,600 matches.
+
+    ## Environment Setup
+    ```bash
+    pip install -r requirements.txt
+    ```
+
+    ## Data & Modeling
+    - Evaluates Logistic Regression, XGBoost, and PyTorch neural networks against Bet365 bookmaker odds.
+    - Runs a Monte Carlo season simulator with reproducible Docker Compose containers and pytest validation.
+    """
+    bullets = _extract_readme_bullets(readme, "", "premier-league-forecast-engine", ["Python", "PyTorch", "Docker"], ["models.py"])
+    assert len(bullets) == 3
+    assert not any("pip install" in b.lower() for b in bullets)
+    assert any("7,600 matches" in b for b in bullets)
+
+    # Merging refreshed GitHub project replaces old 1-line placeholder bullets while preserving rich CV projects
+    old_cv = ProjectNode(name="TitanSwarm", bullets=["Built custom RAG engine in Python."], source="resume")
+    old_gh = ProjectNode(
+        name="premier-league-forecast-engine",
+        url="https://github.com/ttn54/premier-league-forecast-engine",
+        bullets=["Built with Python (1 GitHub stars)."],
+        source="github",
+    )
+    fresh_gh = ProjectNode(
+        name="Premier League Forecast Engine",
+        url="https://github.com/ttn54/premier-league-forecast-engine",
+        tech_stack=["Python", "PyTorch", "scikit-learn", "XGBoost", "Docker"],
+        github_verified_tech=["Python", "PyTorch", "scikit-learn", "XGBoost", "Docker"],
+        bullets=bullets,
+        source="github",
+    )
+    merged = _merge_projects([old_cv, old_gh], [fresh_gh])
+    assert len(merged) == 2
+    assert merged[0].bullets == ["Built custom RAG engine in Python."]
+    assert merged[1].name == "Premier League Forecast Engine"
+    assert len(merged[1].bullets) == 3
+    assert "Built with Python" not in merged[1].bullets[0]

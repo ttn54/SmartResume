@@ -54,7 +54,10 @@ def _contact_items(contact: dict[str, str]) -> list[tuple[str, str | None]]:
 def _format_project_title(name: str, url: str) -> str:
     if not url:
         return name
-    return f"{name} - {url}" if "(" in name else f"{name} ({url})"
+    clean_url, _ = _clean_url_display(url)
+    if clean_url.lower().startswith("github.com/"):
+        clean_url = "GitHub"
+    return f"{name} - {clean_url}" if "(" in name else f"{name} ({clean_url})"
 
 
 def _format_gpa(gpa: str) -> str:
@@ -296,7 +299,7 @@ _RESUME_HTML_TEMPLATE = """<!DOCTYPE html>
     {% for proj in resume.projects %}
     <div class="entry">
       <div class="entry-head">
-        <span>{{ proj.name }}{% if proj.url %} <span class="meta">{% if '(' in proj.name %}— {{ proj.url }}{% else %}({{ proj.url }}){% endif %}</span>{% endif %}{% if proj.tech_stack and is_tech_domain %} | <span class="meta">{{ proj.tech_stack | join(', ') }}</span>{% endif %}</span>
+        <span>{{ proj.name }}{% if proj.url %} <span class="meta">{% set disp_url = 'GitHub' if 'github.com/' in proj.url.lower() else proj.url.replace('https://', '').replace('http://', '') %}{% if '(' in proj.name %}— <a href="{{ proj.url if proj.url.startswith('http') else 'https://' + proj.url }}" target="_blank" rel="noopener noreferrer" style="color:inherit;text-decoration:none;">{{ disp_url }}</a>{% else %}(<a href="{{ proj.url if proj.url.startswith('http') else 'https://' + proj.url }}" target="_blank" rel="noopener noreferrer" style="color:inherit;text-decoration:none;">{{ disp_url }}</a>){% endif %}</span>{% endif %}{% if proj.tech_stack and is_tech_domain %} | <span class="meta">{{ proj.tech_stack | join(', ') }}</span>{% endif %}</span>
         <span class="date">{{ proj.date }}</span>
       </div>
       <ul>
@@ -760,7 +763,10 @@ def _build_pdf_with_density(
         is_tech_domain = resume.domain_detected in {"swe", "data_ml", "hardware_ce"}
         for proj in resume.projects:
             if proj.url:
-                title = f"{proj.name} - {proj.url}" if "(" in proj.name else f"{proj.name} ({proj.url})"
+                clean_u, _ = _clean_url_display(proj.url)
+                if clean_u.lower().startswith("github.com/"):
+                    clean_u = "GitHub"
+                title = f"{proj.name} - {clean_u}" if "(" in proj.name else f"{proj.name} ({clean_u})"
             else:
                 title = proj.name
             tech = ", ".join(proj.tech_stack[:6]) if is_tech_domain else ""
