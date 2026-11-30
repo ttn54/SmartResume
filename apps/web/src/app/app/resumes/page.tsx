@@ -47,6 +47,8 @@ export default function ResumesStudioPage() {
   const [showCustomForm, setShowCustomForm] = useState(false);
   const [kits, setKits] = useState<KitSummary[]>([]);
   const [selectedKitId, setSelectedKitId] = useState<string | null>(null);
+  const [kitFilter, setKitFilter] = useState("");
+  const [profileLocation, setProfileLocation] = useState("");
   const [mobilePreviewOpen, setMobilePreviewOpen] = useState(false);
 
   const [githubUser, setGithubUser] = useState("");
@@ -96,10 +98,14 @@ export default function ResumesStudioPage() {
     const [meta, kitList, profile] = await Promise.all([
       apiFetch<ExperienceGraphMeta>("/api/v1/experience-graph/meta"),
       apiFetch<KitSummary[]>("/api/v1/kits"),
-      apiFetch<{ github_url: string }>("/api/v1/profile").catch(() => ({ github_url: "" })),
+      apiFetch<{ github_url?: string; location?: string }>("/api/v1/profile").catch(() => ({
+        github_url: "",
+        location: "",
+      })),
     ]);
     setGraphMeta(meta);
     setKits(kitList);
+    setProfileLocation((profile.location || "").trim());
     if (selectId) {
       setSelectedKitId(selectId);
     } else if (kitList.length > 0 && !selectedKitId) {
@@ -257,114 +263,122 @@ export default function ResumesStudioPage() {
   };
 
   const g = graphMeta?.graph;
-  const selectedKit = kits.find((k) => k.id === selectedKitId) || kits[0] || null;
+  const filteredKits = kitFilter.trim()
+    ? kits.filter(
+        (k) =>
+          k.role.toLowerCase().includes(kitFilter.trim().toLowerCase()) ||
+          k.company.toLowerCase().includes(kitFilter.trim().toLowerCase())
+      )
+    : kits;
+  const selectedKit = kits.find((k) => k.id === selectedKitId) || filteredKits[0] || kits[0] || null;
+  const hasHeaderLocation = Boolean(g?.contact?.location || profileLocation);
 
   return (
-    <div className="mx-auto max-w-6xl space-y-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
+    <div className="mx-auto max-w-7xl space-y-5">
+      <div className="flex flex-wrap items-end justify-between gap-3 border-b border-zinc-200 pb-4 dark:border-zinc-800">
         <div>
-          <h1 className="text-2xl font-bold">Resume Studio</h1>
-          <p className="text-sm text-slate-500">
-            Preview tailored 1-page resumes, switch templates live, inspect grounded diffs, or paste any external job description.
+          <h1 className="text-xl font-semibold tracking-tight text-zinc-950 dark:text-white">Resume Studio</h1>
+          <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
+            Preview tailored 1-page resumes, edit skills and bullets inline, switch layouts, or import any external job URL.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Link
             href="/app/jobs"
-            className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-3.5 py-2 text-xs font-medium text-zinc-700 transition hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
           >
-            Browse Jobs to Tailor →
+            Browse Jobs →
           </Link>
           <button
             type="button"
             onClick={() => setShowCustomForm((v) => !v)}
-            className="btn-brand inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold text-white"
+            className="btn-brand inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-medium"
           >
             <Plus className="h-3.5 w-3.5" />
-            {showCustomForm ? "Close External JD Form" : "Tailor for External JD"}
+            {showCustomForm ? "Close External JD" : "Tailor for External JD"}
           </button>
         </div>
       </div>
 
       {statusMsg && (
         <div
-          className={`rounded-xl px-4 py-2.5 text-sm font-medium ${
+          className={`rounded-lg border px-4 py-2.5 text-xs font-medium ${
             isError
-              ? "bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300"
-              : "bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
+              ? "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900 dark:bg-rose-950/50 dark:text-rose-300"
+              : "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300"
           }`}
         >
           {statusMsg}
         </div>
       )}
 
-      {/* Compact Master CV + GitHub Verifier Card */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+      {/* Compact Master CV & Profile Toolbar */}
+      <div className="rounded-xl border border-zinc-200 bg-white px-4 py-3 dark:border-zinc-800 dark:bg-[#111114]">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <div
-              className={`flex h-9 w-9 items-center justify-center rounded-xl ${
+              className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border ${
                 graphMeta?.has_cv
-                  ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
-                  : "bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300"
+                  ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
+                  : "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400"
               }`}
             >
               <FileCheck2 className="h-4 w-4" />
             </div>
             <div>
-              <div className="flex flex-wrap items-center gap-2 text-sm">
-                <span className="font-bold">
+              <div className="flex flex-wrap items-center gap-2 text-[13px]">
+                <span className="font-semibold text-zinc-950 dark:text-white">
                   {graphMeta?.cv_filename
-                    ? `Master CV: ${graphMeta.cv_filename}`
+                    ? graphMeta.cv_filename
                     : graphMeta?.has_cv
-                    ? "Verified ExperienceGraph Saved"
-                    : "Upload Your Master Resume"}
+                      ? "Verified Master Profile"
+                      : "Upload Master Resume"}
                 </span>
                 {graphMeta?.has_embedding && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-semibold text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">
-                    <CheckCircle2 className="h-3 w-3" /> pgvector indexed
+                  <span className="inline-flex items-center gap-1 rounded border border-zinc-200 bg-zinc-50 px-1.5 py-0.5 font-mono-code text-[10px] font-medium text-zinc-600 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-400">
+                    <CheckCircle2 className="h-2.5 w-2.5 text-emerald-600 dark:text-emerald-400" /> Indexed
                   </span>
                 )}
               </div>
-              <div className="text-xs text-slate-500">
+              <div className="text-[11px] text-zinc-500 dark:text-zinc-400">
                 {g
-                  ? `${g.skills.length} skills · ${g.projects.length} projects · ${g.work_experiences.length} work roles · ${g.educations.length} education`
-                  : "Upload a PDF, DOCX, or TXT resume once."}
+                  ? `${g.skills.length} skills · ${g.projects.length} projects · ${g.work_experiences.length} roles · ${g.educations.length} education`
+                  : "Upload a PDF, DOCX, TXT, or resume image once."}
               </div>
-              {g && graphMeta?.has_cv && !g.contact?.location && (
+              {g && graphMeta?.has_cv && !hasHeaderLocation && (
                 <button
                   type="button"
                   onClick={() => {
                     setEditGraph(true);
                     setShowGraph(false);
                   }}
-                  className="mt-1 inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800 hover:bg-amber-200 dark:bg-amber-950/60 dark:text-amber-300"
+                  className="mt-1 inline-flex items-center gap-1 rounded border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-700 hover:bg-amber-500/20 dark:text-amber-300"
                 >
-                  ⚠ Missing city/location in resume header — click to add (e.g. Vancouver, BC)
+                  Add city/location to resume header (e.g. Vancouver, BC)
                 </button>
               )}
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="flex items-center gap-1.5 rounded-full border border-slate-200 px-2.5 py-1 dark:border-slate-700">
-              <Github className="h-3.5 w-3.5 text-slate-500" />
+          <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-zinc-50 px-2 py-1 dark:border-zinc-800 dark:bg-zinc-950">
+              <Github className="h-3.5 w-3.5 text-zinc-400" />
               <input
                 value={githubUser}
                 onChange={(e) => setGithubUser(e.target.value)}
-                placeholder="github username"
-                className="w-28 bg-transparent text-xs outline-none"
+                placeholder="github user"
+                className="w-24 bg-transparent text-xs text-zinc-900 outline-none dark:text-zinc-100"
               />
               <button
                 type="button"
                 onClick={syncGithub}
                 disabled={busy}
-                className="rounded-full bg-slate-900 px-2.5 py-0.5 text-[11px] font-semibold text-white dark:bg-indigo-600"
+                className="rounded-md bg-zinc-200 px-2 py-0.5 text-[11px] font-medium text-zinc-800 hover:bg-zinc-300 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
               >
                 Verify
               </button>
             </div>
-            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-indigo-500">
+            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-zinc-950 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200">
               <Upload className="h-3.5 w-3.5" />
               {busy ? "Uploading..." : graphMeta?.has_cv ? "Replace CV" : "Upload CV"}
               <input type="file" accept=".pdf,.docx,.txt,.md,.jpg,.jpeg,.png,.webp" onChange={uploadCv} className="hidden" />
@@ -375,10 +389,10 @@ export default function ResumesStudioPage() {
                 setEditGraph((v) => !v);
                 setShowGraph(false);
               }}
-              className="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50/70 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-900 dark:bg-indigo-950/50 dark:text-indigo-300"
+              className="inline-flex items-center gap-1 rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
             >
               <Pencil className="h-3 w-3" />
-              {editGraph ? "Close Editor" : "Edit Master Profile"}
+              {editGraph ? "Close Editor" : "Edit Profile"}
             </button>
             {graphMeta?.has_cv && (
               <>
@@ -388,9 +402,9 @@ export default function ResumesStudioPage() {
                     setShowGraph((v) => !v);
                     setEditGraph(false);
                   }}
-                  className="inline-flex items-center gap-1 rounded-full border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                  className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-600 hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
                 >
-                  {showGraph ? "Hide Data" : "Inspect Data"}
+                  {showGraph ? "Hide Data" : "Data"}
                   {showGraph ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
                 </button>
                 <button
@@ -398,10 +412,9 @@ export default function ResumesStudioPage() {
                   onClick={resetCv}
                   disabled={busy}
                   title="Reset Master CV"
-                  className="inline-flex items-center gap-1 rounded-full border border-rose-200 px-3 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:border-rose-900/60 dark:text-rose-400 dark:hover:bg-rose-950/40"
+                  className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2 py-1.5 text-xs font-medium text-zinc-500 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400 dark:hover:border-rose-900 dark:hover:bg-rose-950/40"
                 >
                   <RotateCcw className="h-3 w-3" />
-                  Reset CV
                 </button>
               </>
             )}
@@ -422,19 +435,19 @@ export default function ResumesStudioPage() {
         )}
 
         {showGraph && !editGraph && g && (
-          <div className="mt-4 grid gap-4 border-t border-slate-100 pt-4 text-xs dark:border-slate-800 md:grid-cols-2">
+          <div className="mt-4 grid gap-4 border-t border-zinc-100 pt-4 text-xs dark:border-zinc-800 md:grid-cols-2">
             <div>
-              <div className="font-bold uppercase tracking-wide text-slate-500">
+              <div className="font-bold uppercase tracking-wide text-zinc-500">
                 Verified Skills ({g.skills.length})
               </div>
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {g.skills.map((s) => (
-                  <span key={s.name} className="rounded-full bg-slate-100 px-2.5 py-0.5 font-medium dark:bg-slate-800">
+                  <span key={s.name} className="rounded-full bg-zinc-100 px-2.5 py-0.5 font-medium dark:bg-zinc-800">
                     {s.name}
                   </span>
                 ))}
               </div>
-              <div className="mt-4 font-bold uppercase tracking-wide text-slate-500">
+              <div className="mt-4 font-bold uppercase tracking-wide text-zinc-500">
                 Education ({g.educations.length})
               </div>
               <div className="mt-1.5 space-y-1">
@@ -446,12 +459,12 @@ export default function ResumesStudioPage() {
               </div>
             </div>
             <div>
-              <div className="font-bold uppercase tracking-wide text-slate-500">
+              <div className="font-bold uppercase tracking-wide text-zinc-500">
                 Projects ({g.projects.length}) &amp; Experience ({g.work_experiences.length})
               </div>
               <div className="mt-2 space-y-2">
                 {g.projects.map((p, i) => (
-                  <div key={i} className="rounded-xl bg-slate-50 p-2.5 dark:bg-slate-950/60">
+                  <div key={i} className="rounded-xl bg-zinc-50 p-2.5 dark:bg-[#09090b]/70">
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-bold">{p.name}</span>
                       {p.github_verified_tech.length > 0 && (
@@ -460,15 +473,15 @@ export default function ResumesStudioPage() {
                         </span>
                       )}
                     </div>
-                    <div className="text-[11px] text-slate-500">{p.tech_stack.join(", ")}</div>
+                    <div className="text-[11px] text-zinc-500">{p.tech_stack.join(", ")}</div>
                   </div>
                 ))}
                 {g.work_experiences.map((e, i) => (
-                  <div key={i} className="rounded-xl bg-slate-50 p-2.5 dark:bg-slate-950/60">
+                  <div key={i} className="rounded-xl bg-zinc-50 p-2.5 dark:bg-[#09090b]/70">
                     <div className="font-bold">
                       {e.title} — {e.company}
                     </div>
-                    <div className="text-[11px] text-slate-500">
+                    <div className="text-[11px] text-zinc-500">
                       {e.start_date} – {e.end_date} · {e.bullets.length} bullets
                     </div>
                   </div>
@@ -483,28 +496,28 @@ export default function ResumesStudioPage() {
       {showCustomForm && (
         <form
           onSubmit={generateKit}
-          className="space-y-4 rounded-2xl border border-indigo-200 bg-white p-5 shadow-sm dark:border-indigo-900/60 dark:bg-slate-900"
+          className="space-y-4 rounded-xl border border-indigo-200 bg-white p-5 shadow-sm dark:border-indigo-900/60 dark:bg-[#111114]"
         >
           <div>
             <h2 className="font-bold">Tailor for Any External Job Posting</h2>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-zinc-500">
               Paste any LinkedIn, Greenhouse, Lever, Indeed, or company career URL to auto-fill, or paste the JD manually.
             </p>
           </div>
 
           {/* Paste Any Job URL Auto-Extractor */}
-          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 p-2.5 dark:border-slate-800 dark:bg-slate-950/60">
+          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-zinc-200 bg-zinc-50 p-2.5 dark:border-zinc-800 dark:bg-[#09090b]/70">
             <input
               value={jobUrl}
               onChange={(e) => setJobUrl(e.target.value)}
               placeholder="https://boards.greenhouse.io/company/jobs/123456"
-              className="min-w-[240px] flex-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900"
+              className="min-w-[240px] flex-1 rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-xs dark:border-zinc-700 dark:bg-[#111114]"
             />
             <button
               type="button"
               onClick={() => void extractJobUrl()}
               disabled={extractingUrl || !jobUrl.trim()}
-              className="inline-flex items-center gap-1.5 rounded-full bg-slate-900 px-4 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50 dark:bg-indigo-600"
+              className="inline-flex items-center gap-1.5 rounded-full bg-zinc-950 px-4 py-1.5 text-xs font-medium text-white hover:bg-zinc-800 disabled:opacity-50 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200"
             >
               {extractingUrl ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
               {extractingUrl ? "Importing..." : "Auto-Fill from URL"}
@@ -516,19 +529,19 @@ export default function ResumesStudioPage() {
               value={role}
               onChange={(e) => setRole(e.target.value)}
               placeholder="Target Role (e.g. Backend Software Engineer Intern)"
-              className="rounded-xl border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700"
+              className="rounded-xl border border-zinc-300 bg-transparent px-3 py-2 text-sm dark:border-zinc-700"
             />
             <input
               value={company}
               onChange={(e) => setCompany(e.target.value)}
               placeholder="Company (e.g. Stripe, Shopify)"
-              className="rounded-xl border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700"
+              className="rounded-xl border border-zinc-300 bg-transparent px-3 py-2 text-sm dark:border-zinc-700"
             />
           </div>
 
           {/* 4 Visual Template Picker Cards */}
           <div>
-            <div className="mb-2 text-xs font-semibold uppercase text-slate-500">Choose Visual Template</div>
+            <div className="mb-2 text-xs font-semibold uppercase text-zinc-500">Choose Visual Template</div>
             <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
               {RESUME_TEMPLATES.map((tpl) => {
                 const active = template === tpl.id;
@@ -540,18 +553,18 @@ export default function ResumesStudioPage() {
                     className={`rounded-xl border p-3 text-left transition ${
                       active
                         ? "border-indigo-600 ring-2 ring-indigo-600/20"
-                        : "border-slate-200 hover:border-slate-300 dark:border-slate-800"
+                        : "border-zinc-200 hover:border-zinc-300 dark:border-zinc-800"
                     }`}
                   >
                     <div
-                      className={`mb-2 rounded-md bg-white p-2 text-[9px] text-slate-700 shadow-2xs ${tpl.previewStyle}`}
+                      className={`mb-2 rounded-md bg-white p-2 text-[9px] text-zinc-700 shadow-2xs ${tpl.previewStyle}`}
                     >
                       <div className="font-bold">John Doe</div>
                       <div className="mt-1 h-1 w-2/3 rounded bg-slate-200" />
-                      <div className="mt-1 h-1 w-full rounded bg-slate-100" />
+                      <div className="mt-1 h-1 w-full rounded bg-zinc-100" />
                     </div>
                     <div className="text-xs font-bold">{tpl.name}</div>
-                    <div className="text-[11px] text-slate-500">{tpl.tagline}</div>
+                    <div className="text-[11px] text-zinc-500">{tpl.tagline}</div>
                   </button>
                 );
               })}
@@ -563,27 +576,27 @@ export default function ResumesStudioPage() {
             value={jd}
             onChange={(e) => setJd(e.target.value)}
             placeholder="Paste the full job description here..."
-            className="w-full rounded-xl border border-slate-300 bg-transparent p-3 text-sm dark:border-slate-700"
+            className="w-full rounded-xl border border-zinc-300 bg-transparent p-3 text-sm dark:border-zinc-700"
           />
 
           {/* Tailoring Strategy Mode */}
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-slate-800 dark:bg-slate-950/60">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-200 bg-zinc-50 p-3 dark:border-zinc-800 dark:bg-[#09090b]/70">
             <div className="text-xs">
-              <div className="font-bold text-slate-800 dark:text-slate-100">Tailoring Mode</div>
-              <div className="text-[11px] text-slate-500">
+              <div className="font-bold text-zinc-900 dark:text-zinc-100">Tailoring Mode</div>
+              <div className="text-[11px] text-zinc-500">
                 {tailorMode === "stretch"
                   ? "Adds max 1–2 short-hop adjacent skills cleanly into your normal skill categories + gives you a Study Checklist with opt-in toggles."
                   : "100% verified ExperienceGraph skills only — zero unverified skills added (recommended when employers offer mentorship)."}
               </div>
             </div>
-            <div className="flex items-center gap-1 rounded-full bg-white p-1 shadow-2xs dark:bg-slate-900">
+            <div className="flex items-center gap-1 rounded-full bg-white p-1 shadow-2xs dark:bg-[#111114]">
               <button
                 type="button"
                 onClick={() => setTailorMode("grounded")}
                 className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
                   tailorMode === "grounded"
-                    ? "bg-slate-900 text-white dark:bg-indigo-600"
-                    : "text-slate-600 hover:text-slate-900 dark:text-slate-300"
+                    ? "bg-zinc-950 text-white dark:bg-white dark:text-zinc-950"
+                    : "text-zinc-600 hover:text-zinc-950 dark:text-zinc-300"
                 }`}
               >
                 100% Grounded
@@ -594,7 +607,7 @@ export default function ResumesStudioPage() {
                 className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
                   tailorMode === "stretch"
                     ? "bg-amber-500 text-white"
-                    : "text-slate-600 hover:text-slate-900 dark:text-slate-300"
+                    : "text-zinc-600 hover:text-zinc-950 dark:text-zinc-300"
                 }`}
               >
                 Stretch + Study List
@@ -615,10 +628,10 @@ export default function ResumesStudioPage() {
 
       {/* Split Studio: Left = Saved Resumes List, Right = Live Interactive 1-Page Preview */}
       {kits.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-slate-300 p-12 text-center dark:border-slate-700">
+        <div className="rounded-xl border border-dashed border-zinc-300 p-12 text-center dark:border-zinc-700">
           <FileText className="mx-auto h-8 w-8 text-indigo-600" />
           <div className="mt-2 text-sm font-bold">No tailored resumes yet</div>
-          <p className="mt-1 text-xs text-slate-500">
+          <p className="mt-1 text-xs text-zinc-500">
             Go to{" "}
             <Link href="/app/jobs" className="font-semibold text-indigo-600 underline">
               Job Search
@@ -628,90 +641,115 @@ export default function ResumesStudioPage() {
         </div>
       ) : (
         <div className="grid gap-5 lg:grid-cols-12">
-          {/* Left Rail: Saved Resumes */}
-          <div className="space-y-2 lg:col-span-4">
-            <div className="text-xs font-bold uppercase tracking-wider text-slate-500">
-              Tailored Resumes ({kits.length})
-            </div>
-            <div className="space-y-2 lg:max-h-[820px] lg:overflow-y-auto lg:pr-1">
-              {kits.map((k) => {
-                const active = selectedKit?.id === k.id;
-                return (
-                  <div
-                    key={k.id}
-                    onClick={() => {
-                      setSelectedKitId(k.id);
-                      setMobilePreviewOpen(true);
-                    }}
-                    role="button"
-                    tabIndex={0}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") {
+          {/* Left Rail: Linear-Style Unified Resumes List with Instant Filter */}
+          <div className="lg:col-span-4">
+            <div className="overflow-hidden rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#111114]">
+              <div className="border-b border-zinc-200/80 p-3 dark:border-zinc-800">
+                <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+                  <span>Tailored Resumes</span>
+                  <span className="font-mono-code tabular-nums">{filteredKits.length}</span>
+                </div>
+                {kits.length > 4 && (
+                  <input
+                    value={kitFilter}
+                    onChange={(e) => setKitFilter(e.target.value)}
+                    placeholder={`Filter ${kits.length} resumes by role or company...`}
+                    className="mt-2 w-full rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 text-xs text-zinc-900 outline-none transition focus:border-zinc-400 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-100 dark:focus:border-zinc-600"
+                  />
+                )}
+              </div>
+              <div className="divide-y divide-zinc-100 lg:max-h-[820px] lg:overflow-y-auto dark:divide-zinc-800/80">
+                {filteredKits.map((k) => {
+                  const active = selectedKit?.id === k.id;
+                  return (
+                    <div
+                      key={k.id}
+                      onClick={() => {
                         setSelectedKitId(k.id);
                         setMobilePreviewOpen(true);
-                      }
-                    }}
-                    className={`group w-full cursor-pointer rounded-2xl border p-3.5 text-left transition ${
-                      active
-                        ? "border-indigo-600 bg-indigo-50/50 shadow-xs dark:border-indigo-500 dark:bg-indigo-950/30"
-                        : "border-slate-200 bg-white hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900"
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="truncate text-sm font-bold">{k.role}</div>
-                        <div className="truncate text-xs text-slate-500">{k.company}</div>
+                      }}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          setSelectedKitId(k.id);
+                          setMobilePreviewOpen(true);
+                        }
+                      }}
+                      className={`group relative w-full cursor-pointer px-3.5 py-3 text-left transition ${
+                        active
+                          ? "bg-zinc-100/90 dark:bg-zinc-800/70"
+                          : "hover:bg-zinc-50 dark:hover:bg-zinc-900/60"
+                      }`}
+                    >
+                      {active && (
+                        <span className="absolute inset-y-0 left-0 w-0.5 bg-zinc-950 dark:bg-white" />
+                      )}
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="truncate text-[13px] font-semibold text-zinc-950 dark:text-white">
+                            {k.role}
+                          </div>
+                          <div className="truncate text-xs text-zinc-500 dark:text-zinc-400">{k.company}</div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={(e) => deleteKitQuick(e, k)}
+                          title="Delete resume"
+                          className="shrink-0 rounded-md p-1 text-zinc-400 opacity-0 transition hover:bg-rose-50 hover:text-rose-600 group-hover:opacity-100 dark:hover:bg-rose-950/50 dark:hover:text-rose-400"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
                       </div>
-                      <button
-                        type="button"
-                        onClick={(e) => deleteKitQuick(e, k)}
-                        title="Delete resume"
-                        className="shrink-0 rounded-lg p-1 text-slate-400 opacity-70 transition hover:bg-rose-50 hover:text-rose-600 group-hover:opacity-100 dark:hover:bg-rose-950/50 dark:hover:text-rose-400"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
+                      <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px]">
+                        <span className="font-mono-code font-medium tabular-nums text-emerald-700 dark:text-emerald-400">
+                          ATS {k.payload?.ats_score_before ?? 0} → {k.payload?.ats_score_after ?? 0}
+                        </span>
+                        <span className="hidden font-mono-code text-[10px] text-zinc-400 lg:inline">
+                          {k.template_name}
+                        </span>
+                        <span className="inline-flex items-center gap-1 rounded-md bg-zinc-950 px-2 py-0.5 text-[10px] font-medium text-white lg:hidden dark:bg-white dark:text-zinc-950">
+                          <Eye className="h-3 w-3" /> Preview
+                        </span>
+                      </div>
                     </div>
-                    <div className="mt-2 flex flex-wrap items-center justify-between gap-1 text-[11px]">
-                      <span className="rounded-full bg-emerald-100 px-2 py-0.5 font-semibold text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
-                        ATS {k.payload?.ats_score_before ?? 0} → {k.payload?.ats_score_after ?? 0}
-                      </span>
-                      <span className="hidden text-slate-400 lg:inline">{k.template_name}</span>
-                      <span className="inline-flex items-center gap-1 rounded-full bg-indigo-600 px-2.5 py-0.5 font-semibold text-white lg:hidden">
-                        <Eye className="h-3 w-3" /> View PDF
-                      </span>
-                    </div>
+                  );
+                })}
+                {filteredKits.length === 0 && (
+                  <div className="p-6 text-center text-xs text-zinc-500">
+                    No resumes match &ldquo;{kitFilter}&rdquo;.
                   </div>
-                );
-              })}
+                )}
+              </div>
             </div>
           </div>
 
-          {/* Right Pane: Full-screen slide-over sheet on mobile (< lg), sticky side-by-side pane on desktop (lg+) */}
+          {/* Right Pane: Full-screen slide-over sheet on mobile (< lg), crisp side-by-side studio on desktop (lg+) */}
           <div
             className={`${
               mobilePreviewOpen
-                ? "fixed inset-0 z-50 flex flex-col bg-white dark:bg-slate-950"
+                ? "fixed inset-0 z-50 flex flex-col bg-white dark:bg-[#09090b]"
                 : "hidden"
-            } lg:static lg:z-auto lg:col-span-8 lg:block lg:rounded-2xl lg:border lg:border-slate-200 lg:bg-white lg:p-4 lg:dark:border-slate-800 lg:dark:bg-slate-900`}
+            } lg:static lg:z-auto lg:col-span-8 lg:block lg:rounded-xl lg:border lg:border-zinc-200 lg:bg-white lg:p-5 lg:dark:border-zinc-800 lg:dark:bg-[#111114]`}
           >
             {/* Mobile Sticky Back Bar */}
-            <div className="sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-slate-200 bg-white/95 px-4 py-3 backdrop-blur dark:border-slate-800 dark:bg-slate-950/95 lg:hidden">
+            <div className="sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-zinc-200 bg-white/95 px-4 py-3 backdrop-blur dark:border-zinc-800 dark:bg-[#09090b]/95 lg:hidden">
               <button
                 type="button"
                 onClick={() => setMobilePreviewOpen(false)}
-                className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-800 dark:bg-slate-800 dark:text-slate-100"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-1.5 text-xs font-medium text-zinc-800 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100"
               >
                 <ArrowLeft className="h-3.5 w-3.5" />
                 All Resumes ({kits.length})
               </button>
-              <span className="truncate text-xs font-semibold text-slate-500">
+              <span className="truncate text-xs font-medium text-zinc-500">
                 {selectedKit?.company || "Resume Preview"}
               </span>
               <button
                 type="button"
                 onClick={() => setMobilePreviewOpen(false)}
                 aria-label="Close preview"
-                className="rounded-full p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                className="rounded-lg p-1.5 text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800"
               >
                 <X className="h-5 w-5" />
               </button>

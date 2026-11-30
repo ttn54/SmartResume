@@ -217,14 +217,14 @@ export function ScaledLetterPreview({
   return (
     <div className="space-y-2">
       {isNarrow && (
-        <div className="flex items-center justify-between rounded-xl bg-slate-100 px-3 py-1.5 text-[11px] dark:bg-slate-800/80">
-          <span className="font-medium text-slate-600 dark:text-slate-300">
+        <div className="flex items-center justify-between rounded-xl bg-zinc-100 px-3 py-1.5 text-[11px] dark:bg-zinc-800/80">
+          <span className="font-medium text-zinc-600 dark:text-zinc-300">
             {fitMode === "fit" ? "1-Page Fit View" : "Readable Scroll View"}
           </span>
           <button
             type="button"
             onClick={() => setFitMode((m) => (m === "fit" ? "scroll" : "fit"))}
-            className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-0.5 font-semibold text-indigo-600 shadow-2xs dark:bg-slate-900 dark:text-indigo-400"
+            className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-0.5 font-semibold text-indigo-600 shadow-2xs dark:bg-[#111114] dark:text-indigo-400"
           >
             {fitMode === "fit" ? (
               <>
@@ -240,12 +240,12 @@ export function ScaledLetterPreview({
       )}
       <div
         ref={containerRef}
-        className="relative overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-700"
-        style={isNarrow && fitMode === "fit" ? { height: `${scaledH}px` } : undefined}
+        className="relative overflow-hidden rounded-xl border border-zinc-200 bg-zinc-100/80 p-2 sm:p-3 dark:border-zinc-800 dark:bg-[#09090b]"
+        style={isNarrow && fitMode === "fit" ? { height: `${scaledH + 16}px` } : undefined}
       >
         {loading && (
-          <div className="absolute inset-0 z-10 flex items-center justify-center bg-white/80 text-xs font-medium text-slate-600">
-            <Loader2 className="mr-2 h-4 w-4 animate-spin text-indigo-600" /> Rendering {templateName} preview...
+          <div className="absolute inset-0 z-10 flex items-center justify-center bg-white/85 text-xs font-medium text-zinc-600 dark:bg-zinc-950/85 dark:text-zinc-300">
+            <Loader2 className="mr-2 h-4 w-4 animate-spin text-zinc-900 dark:text-white" /> Rendering {templateName} preview...
           </div>
         )}
         {isNarrow && fitMode === "fit" ? (
@@ -258,13 +258,13 @@ export function ScaledLetterPreview({
               transform: `scale(${scale})`,
               transformOrigin: "top left",
             }}
-            className="block border-0 bg-white"
+            className="block rounded-md border border-zinc-200/80 bg-white shadow-sm"
           />
         ) : (
           <iframe
             title={title}
             srcDoc={htmlDoc}
-            className={`w-full bg-white ${compact ? "h-[62vh] min-h-[460px] lg:h-[640px]" : "h-[68vh] min-h-[500px] lg:h-[780px]"}`}
+            className={`mx-auto block w-full max-w-[832px] rounded-md border border-zinc-200/80 bg-white shadow-md dark:border-zinc-700/60 ${compact ? "h-[64vh] min-h-[480px] lg:h-[680px]" : "h-[74vh] min-h-[560px] lg:h-[860px]"}`}
           />
         )}
       </div>
@@ -291,7 +291,7 @@ export function ResumePreviewPane({
   // Hosted live link state
   const [hosted, setHosted] = useState<HostedMeta | null>(null);
   const [showHostPanel, setShowHostPanel] = useState(false);
-  const [showStudyChecklist, setShowStudyChecklist] = useState(true);
+  const [showStudyChecklist, setShowStudyChecklist] = useState(false);
   const [customSlug, setCustomSlug] = useState("");
   const [hostBusy, setHostBusy] = useState(false);
   const [hostError, setHostError] = useState("");
@@ -708,19 +708,19 @@ export function ResumePreviewPane({
   return (
     <div className="space-y-3">
       {/* Header + ATS + Actions */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
+      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-zinc-200/80 pb-3 dark:border-zinc-800">
+        <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <h3 className="font-bold">
-              {kit.role} — {kit.company}
+            <h3 className="text-[15px] font-semibold tracking-tight text-zinc-950 dark:text-white">
+              {kit.role} <span className="font-normal text-zinc-400">at</span> {kit.company}
             </h3>
-            <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+            <span className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-mono-code text-[11px] font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">
               ATS {editPayload?.ats_score_before ?? 0} → {editPayload?.ats_score_after ?? 0}
             </span>
           </div>
           {editPayload?.missing_skills?.length > 0 && (
-            <div className="mt-0.5 text-[11px] text-slate-500">
-              Unverified JD keywords (kept honest): {editPayload.missing_skills.slice(0, 5).join(", ")}
+            <div className="mt-1 truncate text-[11px] text-zinc-500 dark:text-zinc-400">
+              Unverified JD keywords kept off resume: {editPayload.missing_skills.slice(0, 5).join(", ")}
             </div>
           )}
         </div>
@@ -788,49 +788,52 @@ export function ResumePreviewPane({
         </div>
       </div>
 
-      {/* Study Before Interview Checklist (Honest Familiar With + Study-Only Gaps) */}
+      {/* Study Before Interview Checklist — Compact Collapsible Bar (collapsed by default so Resume stays hero!) */}
       {editPayload?.study_checklist && editPayload.study_checklist.length > 0 && (
-        <div className="rounded-2xl border border-amber-300 bg-amber-50/80 p-3.5 text-xs dark:border-amber-800/80 dark:bg-amber-950/30">
+        <div className="rounded-xl border border-zinc-200 bg-zinc-50/70 px-3.5 py-2.5 text-xs dark:border-zinc-800 dark:bg-zinc-900/50">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 font-bold text-amber-900 dark:text-amber-200">
-              <BookOpen className="h-4 w-4 text-amber-600 dark:text-amber-400" />
-              Study Before Interview ({editPayload.study_checklist.filter((i) => i.included_on_resume).length} on Resume ·{" "}
-              {editPayload.study_checklist.filter((i) => !i.included_on_resume).length} Study Only)
+            <div className="flex items-center gap-2 font-medium text-zinc-800 dark:text-zinc-200">
+              <BookOpen className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+              <span>Study Before Interview</span>
+              <span className="font-mono-code text-[11px] text-zinc-500">
+                {editPayload.study_checklist.filter((i) => i.included_on_resume).length} on resume ·{" "}
+                {editPayload.study_checklist.filter((i) => !i.included_on_resume).length} study only
+              </span>
             </div>
             <button
               type="button"
               onClick={() => setShowStudyChecklist((v) => !v)}
-              className="rounded-full bg-white/80 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800 hover:bg-white dark:bg-amber-900/50 dark:text-amber-200"
+              className="rounded-md border border-zinc-200 bg-white px-2.5 py-1 text-[11px] font-medium text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
             >
-              {showStudyChecklist ? "Hide Study Guide" : "Show Study Guide"}
+              {showStudyChecklist ? "Collapse" : "Expand Guide"}
             </button>
           </div>
           {showStudyChecklist && (
-            <div className="mt-2.5 grid gap-2 sm:grid-cols-2">
+            <div className="mt-3 grid gap-2 sm:grid-cols-2">
               {editPayload.study_checklist.map((item) => {
                 const onPdf = Boolean(item.included_on_resume);
                 return (
                   <div
                     key={item.skill}
-                    className="rounded-xl border border-amber-200/80 bg-white p-2.5 dark:border-amber-900/60 dark:bg-slate-900"
+                    className="rounded-lg border border-zinc-200 bg-white p-2.5 dark:border-zinc-800 dark:bg-[#111114]"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-bold text-slate-900 dark:text-slate-100">{item.skill}</span>
+                      <span className="font-semibold text-zinc-900 dark:text-zinc-100">{item.skill}</span>
                       <button
                         type="button"
                         disabled={savingPayload}
                         onClick={() => toggleStudySkillOnResume(item.skill, item.category)}
-                        className={`rounded-full px-2 py-0.5 text-[10px] font-semibold transition ${
+                        className={`rounded-md px-2 py-0.5 text-[10px] font-medium transition ${
                           onPdf
-                            ? "bg-emerald-100 text-emerald-800 hover:bg-rose-100 hover:text-rose-700 dark:bg-emerald-950 dark:text-emerald-300"
-                            : "border border-slate-300 bg-slate-50 text-slate-600 hover:border-indigo-400 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                            ? "border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 hover:border-rose-500/30 hover:bg-rose-500/10 hover:text-rose-600 dark:text-emerald-400"
+                            : "border border-zinc-300 bg-zinc-50 text-zinc-700 hover:border-zinc-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
                         }`}
                       >
                         {onPdf ? "✓ On Resume" : "+ Add to Resume"}
                       </button>
                     </div>
                     {item.study_focus && (
-                      <p className="mt-1 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
+                      <p className="mt-1 text-[11px] leading-relaxed text-zinc-500 dark:text-zinc-400">
                         {item.study_focus}
                       </p>
                     )}
@@ -863,7 +866,7 @@ export function ResumePreviewPane({
               <button
                 type="button"
                 onClick={copyHostedUrl}
-                className="inline-flex items-center gap-1 rounded-full border border-emerald-300 bg-white px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800 dark:bg-slate-900 dark:text-emerald-300"
+                className="inline-flex items-center gap-1 rounded-full border border-emerald-300 bg-white px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800 dark:bg-[#111114] dark:text-emerald-300"
               >
                 {copiedHostLink ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
                 {copiedHostLink ? "Copied Link!" : "Copy Link"}
@@ -872,7 +875,7 @@ export function ResumePreviewPane({
                 className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
                   hosted.is_public
                     ? "bg-emerald-600 text-white"
-                    : "bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+                    : "bg-slate-200 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300"
                 }`}
               >
                 {hosted.is_public ? "Public" : "Private"}
@@ -883,7 +886,7 @@ export function ResumePreviewPane({
                 value={customSlug}
                 onChange={(e) => setCustomSlug(e.target.value)}
                 placeholder="custom-slug"
-                className="w-36 rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs dark:border-slate-700 dark:bg-slate-900"
+                className="w-36 rounded-lg border border-zinc-300 bg-white px-2 py-1 text-xs dark:border-zinc-700 dark:bg-[#111114]"
               />
               <label className="inline-flex items-center gap-1 text-[11px]">
                 <input
@@ -897,7 +900,7 @@ export function ResumePreviewPane({
                 type="button"
                 disabled={hostBusy}
                 onClick={() => saveHostedSettings({ slug: customSlug, is_public: hosted.is_public })}
-                className="rounded-full bg-slate-900 px-3 py-1 text-[11px] font-semibold text-white disabled:opacity-50 dark:bg-indigo-600"
+                className="rounded-full bg-zinc-950 px-3 py-1 text-[11px] font-medium text-white disabled:opacity-50 dark:bg-white dark:text-zinc-950"
               >
                 Save Slug
               </button>
@@ -905,7 +908,7 @@ export function ResumePreviewPane({
                 type="button"
                 disabled={hostBusy}
                 onClick={() => saveHostedSettings({ is_public: !hosted.is_public })}
-                className="rounded-full border border-slate-300 bg-white px-3 py-1 text-[11px] font-semibold disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900"
+                className="rounded-full border border-zinc-300 bg-white px-3 py-1 text-[11px] font-semibold disabled:opacity-50 dark:border-zinc-700 dark:bg-[#111114]"
               >
                 {hosted.is_public ? "Make Private" : "Publish"}
               </button>
@@ -930,19 +933,19 @@ export function ResumePreviewPane({
 
             return (
               <div className="grid gap-2.5 border-t border-emerald-200/70 pt-2.5 dark:border-emerald-900/60 sm:grid-cols-3">
-                <div className="rounded-lg bg-white/90 p-2.5 dark:bg-slate-900/80">
-                  <div className="text-[10px] font-bold uppercase tracking-wide text-slate-500">Engagement</div>
+                <div className="rounded-lg bg-white/90 p-2.5 dark:bg-[#111114]/90">
+                  <div className="text-[10px] font-bold uppercase tracking-wide text-zinc-500">Engagement</div>
                   <div className="mt-1 flex items-baseline gap-3">
                     <div>
-                      <span className="text-lg font-extrabold text-slate-900 dark:text-white">{hosted.view_count}</span>
-                      <span className="ml-1 text-[11px] text-slate-500">views</span>
+                      <span className="text-lg font-extrabold text-zinc-950 dark:text-white">{hosted.view_count}</span>
+                      <span className="ml-1 text-[11px] text-zinc-500">views</span>
                     </div>
                     <div>
                       <span className="text-lg font-extrabold text-indigo-600 dark:text-indigo-400">{downloads}</span>
-                      <span className="ml-1 text-[11px] text-slate-500">PDFs</span>
+                      <span className="ml-1 text-[11px] text-zinc-500">PDFs</span>
                     </div>
                   </div>
-                  <div className="mt-1 text-[10px] text-slate-500">
+                  <div className="mt-1 text-[10px] text-zinc-500">
                     {hosted.last_viewed_at
                       ? `Last viewed ${new Date(hosted.last_viewed_at).toLocaleString()}`
                       : "Share this link on LinkedIn or emails to track recruiter views."}
@@ -962,8 +965,8 @@ export function ResumePreviewPane({
                   )}
                 </div>
 
-                <div className="rounded-lg bg-white/90 p-2.5 dark:bg-slate-900/80">
-                  <div className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                <div className="rounded-lg bg-white/90 p-2.5 dark:bg-[#111114]/90">
+                  <div className="text-[10px] font-bold uppercase tracking-wide text-zinc-500">
                     Traffic Sources &amp; Devices
                   </div>
                   {referrerEntries.length > 0 ? (
@@ -978,14 +981,14 @@ export function ResumePreviewPane({
                       ))}
                     </div>
                   ) : (
-                    <p className="mt-1 text-[10px] text-slate-400">No referrer traffic recorded yet.</p>
+                    <p className="mt-1 text-[10px] text-zinc-400">No referrer traffic recorded yet.</p>
                   )}
                   {deviceEntries.length > 0 && (
                     <div className="mt-1.5 flex flex-wrap gap-1">
                       {deviceEntries.map(([dev, cnt]) => (
                         <span
                           key={dev}
-                          className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+                          className="rounded-full bg-zinc-100 px-2 py-0.5 text-[10px] font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300"
                         >
                           {dev}: {cnt}
                         </span>
@@ -994,23 +997,23 @@ export function ResumePreviewPane({
                   )}
                 </div>
 
-                <div className="rounded-lg bg-white/90 p-2.5 dark:bg-slate-900/80">
-                  <div className="text-[10px] font-bold uppercase tracking-wide text-slate-500">Recent Activity</div>
+                <div className="rounded-lg bg-white/90 p-2.5 dark:bg-[#111114]/90">
+                  <div className="text-[10px] font-bold uppercase tracking-wide text-zinc-500">Recent Activity</div>
                   {recentEvents.length > 0 ? (
-                    <ul className="mt-1 space-y-1 text-[10px] text-slate-600 dark:text-slate-300">
+                    <ul className="mt-1 space-y-1 text-[10px] text-zinc-600 dark:text-zinc-300">
                       {recentEvents.map((ev, idx) => (
                         <li key={idx} className="flex items-center justify-between gap-1">
                           <span className="truncate font-medium">
                             {ev.type === "pdf_download" ? "⬇ PDF" : "👁 View"} · {ev.source} ({ev.device})
                           </span>
-                          <span className="shrink-0 text-slate-400">
+                          <span className="shrink-0 text-zinc-400">
                             {new Date(ev.ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
                           </span>
                         </li>
                       ))}
                     </ul>
                   ) : (
-                    <p className="mt-1 text-[10px] text-slate-400">Visits and PDF downloads appear here in real time.</p>
+                    <p className="mt-1 text-[10px] text-zinc-400">Visits and PDF downloads appear here in real time.</p>
                   )}
                 </div>
               </div>
@@ -1099,9 +1102,9 @@ export function ResumePreviewPane({
           templateName={activeTemplate}
         />
       ) : viewMode === "edit" ? (
-        <div className="space-y-4 rounded-2xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-950/60">
+        <div className="space-y-4 rounded-xl border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-800 dark:bg-[#09090b]/70">
           {/* Style & ATS Checklist Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-[#111114]">
             <div className="flex flex-wrap items-center gap-3 text-xs">
               <label className="inline-flex items-center gap-1.5 font-medium">
                 <input
@@ -1112,7 +1115,7 @@ export function ResumePreviewPane({
                 Show Summary
               </label>
               <div className="flex items-center gap-1.5">
-                <span className="text-slate-500">Accent:</span>
+                <span className="text-zinc-500">Accent:</span>
                 {ACCENT_PRESETS.map((p) => (
                   <button
                     key={p.hex}
@@ -1130,7 +1133,7 @@ export function ResumePreviewPane({
                 value={rewriteInstruction}
                 onChange={(e) => setRewriteInstruction(e.target.value)}
                 placeholder="Optional AI bullet rewrite instruction (e.g. more metrics)"
-                className="w-60 rounded-lg border border-slate-300 bg-transparent px-2.5 py-1 text-xs dark:border-slate-700"
+                className="w-60 rounded-lg border border-zinc-300 bg-transparent px-2.5 py-1 text-xs dark:border-zinc-700"
               />
             </div>
             <button
@@ -1157,7 +1160,7 @@ export function ResumePreviewPane({
           )}
 
           {/* Live ATS Keyword Checklist */}
-          <div className="grid gap-3 rounded-xl border border-slate-200 bg-white p-3 text-xs dark:border-slate-800 dark:bg-slate-900 md:grid-cols-2">
+          <div className="grid gap-3 rounded-xl border border-zinc-200 bg-white p-3 text-xs dark:border-zinc-800 dark:bg-[#111114] md:grid-cols-2">
             <div>
               <div className="font-bold text-emerald-700 dark:text-emerald-400">
                 Covered JD Keywords ({localMatchedSkills.length})
@@ -1172,7 +1175,7 @@ export function ResumePreviewPane({
                   </span>
                 ))}
                 {localMatchedSkills.length === 0 && (
-                  <span className="text-slate-400">Save edits to recalculate live ATS keyword coverage.</span>
+                  <span className="text-zinc-400">Save edits to recalculate live ATS keyword coverage.</span>
                 )}
               </div>
             </div>
@@ -1201,16 +1204,16 @@ export function ResumePreviewPane({
 
           {/* Skills Category Editor */}
           {Object.keys(editPayload.skills_by_category || {}).length > 0 && (
-            <div className="space-y-2 rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
-              <div className="text-xs font-bold uppercase text-slate-500">Skills (comma-separated per category)</div>
+            <div className="space-y-2 rounded-xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-[#111114]">
+              <div className="text-xs font-bold uppercase text-zinc-500">Skills (comma-separated per category)</div>
               <div className="grid gap-2 md:grid-cols-2">
                 {Object.entries(editPayload.skills_by_category || {}).map(([cat, sks]) => (
                   <div key={cat}>
-                    <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">{cat}</label>
+                    <label className="text-[11px] font-semibold text-zinc-600 dark:text-zinc-300">{cat}</label>
                     <input
                       value={sks.join(", ")}
                       onChange={(e) => updateSkillCategory(cat, e.target.value)}
-                      className="mt-0.5 w-full rounded-lg border border-slate-300 bg-transparent px-2.5 py-1.5 text-xs dark:border-slate-700"
+                      className="mt-0.5 w-full rounded-lg border border-zinc-300 bg-transparent px-2.5 py-1.5 text-xs dark:border-zinc-700"
                     />
                   </div>
                 ))}
@@ -1220,20 +1223,20 @@ export function ResumePreviewPane({
 
           {/* Summary Editor */}
           {showSummary && (
-            <div className="rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
-              <div className="text-xs font-bold uppercase text-slate-500">Tailored Summary</div>
+            <div className="rounded-xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-[#111114]">
+              <div className="text-xs font-bold uppercase text-zinc-500">Tailored Summary</div>
               <textarea
                 rows={2}
                 value={editPayload.tailored_summary || ""}
                 onChange={(e) => setEditPayload((prev) => ({ ...prev, tailored_summary: e.target.value }))}
-                className="mt-1.5 w-full rounded-lg border border-slate-300 bg-transparent p-2 text-xs dark:border-slate-700"
+                className="mt-1.5 w-full rounded-lg border border-zinc-300 bg-transparent p-2 text-xs dark:border-zinc-700"
               />
             </div>
           )}
 
           {/* Work Experience Bullet Editors */}
           {(editPayload.experiences || []).map((exp, ei) => (
-            <div key={ei} className="space-y-2 rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
+            <div key={ei} className="space-y-2 rounded-xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-[#111114]">
               <div className="flex items-center justify-between text-xs">
                 <strong>
                   {exp.title} — {exp.company}
@@ -1267,7 +1270,7 @@ export function ResumePreviewPane({
                         rows={2}
                         value={b.text}
                         onChange={(e) => applyBulletText("experience", ei, bi, e.target.value)}
-                        className="flex-1 rounded-lg border border-slate-300 bg-transparent p-2 text-xs dark:border-slate-700"
+                        className="flex-1 rounded-lg border border-zinc-300 bg-transparent p-2 text-xs dark:border-zinc-700"
                       />
                       <button
                         type="button"
@@ -1287,7 +1290,7 @@ export function ResumePreviewPane({
                         type="button"
                         onClick={() => removeBullet("experience", ei, bi)}
                         title="Remove bullet"
-                        className="inline-flex shrink-0 items-center rounded-lg border border-slate-200 p-1.5 text-slate-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 dark:border-slate-700 dark:hover:border-rose-900 dark:hover:bg-rose-950/40"
+                        className="inline-flex shrink-0 items-center rounded-lg border border-zinc-200 p-1.5 text-zinc-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 dark:border-zinc-700 dark:hover:border-rose-900 dark:hover:bg-rose-950/40"
                       >
                         <Trash2 className="h-3 w-3" />
                       </button>
@@ -1309,7 +1312,7 @@ export function ResumePreviewPane({
                                 return next;
                               });
                             }}
-                            className="block w-full rounded-md bg-white px-2.5 py-1.5 text-left hover:bg-indigo-100 dark:bg-slate-900 dark:hover:bg-indigo-900/50"
+                            className="block w-full rounded-md bg-white px-2.5 py-1.5 text-left hover:bg-indigo-100 dark:bg-[#111114] dark:hover:bg-indigo-900/50"
                           >
                             {v}
                           </button>
@@ -1324,7 +1327,7 @@ export function ResumePreviewPane({
 
           {/* Project Bullet Editors */}
           {(editPayload.projects || []).map((proj, pi) => (
-            <div key={pi} className="space-y-2 rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
+            <div key={pi} className="space-y-2 rounded-xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-[#111114]">
               <div className="flex items-center justify-between text-xs">
                 <strong>{proj.name}</strong>
                 <button
@@ -1356,7 +1359,7 @@ export function ResumePreviewPane({
                         rows={2}
                         value={b.text}
                         onChange={(e) => applyBulletText("project", pi, bi, e.target.value)}
-                        className="flex-1 rounded-lg border border-slate-300 bg-transparent p-2 text-xs dark:border-slate-700"
+                        className="flex-1 rounded-lg border border-zinc-300 bg-transparent p-2 text-xs dark:border-zinc-700"
                       />
                       <button
                         type="button"
@@ -1375,7 +1378,7 @@ export function ResumePreviewPane({
                         type="button"
                         onClick={() => removeBullet("project", pi, bi)}
                         title="Remove bullet"
-                        className="inline-flex shrink-0 items-center rounded-lg border border-slate-200 p-1.5 text-slate-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 dark:border-slate-700 dark:hover:border-rose-900 dark:hover:bg-rose-950/40"
+                        className="inline-flex shrink-0 items-center rounded-lg border border-zinc-200 p-1.5 text-zinc-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 dark:border-zinc-700 dark:hover:border-rose-900 dark:hover:bg-rose-950/40"
                       >
                         <Trash2 className="h-3 w-3" />
                       </button>
@@ -1397,7 +1400,7 @@ export function ResumePreviewPane({
                                 return next;
                               });
                             }}
-                            className="block w-full rounded-md bg-white px-2.5 py-1.5 text-left hover:bg-indigo-100 dark:bg-slate-900 dark:hover:bg-indigo-900/50"
+                            className="block w-full rounded-md bg-white px-2.5 py-1.5 text-left hover:bg-indigo-100 dark:bg-[#111114] dark:hover:bg-indigo-900/50"
                           >
                             {v}
                           </button>
@@ -1411,14 +1414,14 @@ export function ResumePreviewPane({
           ))}
         </div>
       ) : viewMode === "diff" ? (
-        <div className="max-h-[680px] space-y-2.5 overflow-y-auto rounded-2xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-950/60">
+        <div className="max-h-[680px] space-y-2.5 overflow-y-auto rounded-xl border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-800 dark:bg-[#09090b]/70">
           {(kit.diff ?? []).length === 0 ? (
-            <div className="text-xs text-slate-500">No bullet diffs recorded for this kit.</div>
+            <div className="text-xs text-zinc-500">No bullet diffs recorded for this kit.</div>
           ) : (
             (kit.diff ?? []).map((item, idx) => (
               <div
                 key={idx}
-                className="rounded-xl border border-slate-200 bg-white p-3 text-xs dark:border-slate-800 dark:bg-slate-900"
+                className="rounded-xl border border-zinc-200 bg-white p-3 text-xs dark:border-zinc-800 dark:bg-[#111114]"
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-semibold text-indigo-600 dark:text-indigo-400">{item.citation_label}</span>
@@ -1429,9 +1432,9 @@ export function ResumePreviewPane({
                   )}
                 </div>
                 {item.original_text && (
-                  <p className="mt-1.5 text-slate-400 line-through">{item.original_text}</p>
+                  <p className="mt-1.5 text-zinc-400 line-through">{item.original_text}</p>
                 )}
-                <p className="mt-1 font-medium text-slate-800 dark:text-slate-100">
+                <p className="mt-1 font-medium text-zinc-900 dark:text-zinc-100">
                   {item.tailored_text.replace(/\*\*/g, "")}
                 </p>
               </div>
@@ -1439,16 +1442,16 @@ export function ResumePreviewPane({
           )}
         </div>
       ) : (
-        <div className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-950/60">
+        <div className="space-y-3 rounded-xl border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-800 dark:bg-[#09090b]/70">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="text-xs text-slate-500">
+            <div className="text-xs text-zinc-500">
               Grounded automatically on this job&apos;s <strong>full JD</strong> and your <strong>tailored resume</strong>.
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <select
                 value={clTone}
                 onChange={(e) => setClTone(e.target.value as "confident" | "professional" | "friendly")}
-                className="rounded-full border border-slate-300 bg-white px-3 py-1 text-xs font-medium dark:border-slate-700 dark:bg-slate-900"
+                className="rounded-full border border-zinc-300 bg-white px-3 py-1 text-xs font-medium dark:border-zinc-700 dark:bg-[#111114]"
               >
                 <option value="confident">Confident</option>
                 <option value="professional">Professional</option>
@@ -1468,28 +1471,28 @@ export function ResumePreviewPane({
                   <button
                     type="button"
                     onClick={() => downloadCoverLetter("pdf")}
-                    className="inline-flex items-center gap-1 rounded-full bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500"
+                    className="inline-flex items-center gap-1 rounded-full bg-zinc-950 px-3 py-1.5 text-xs font-medium text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200"
                   >
                     <Download className="h-3.5 w-3.5" /> PDF
                   </button>
                   <button
                     type="button"
                     onClick={() => downloadCoverLetter("docx")}
-                    className="inline-flex items-center gap-1 rounded-full border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900"
+                    className="inline-flex items-center gap-1 rounded-full border border-zinc-300 bg-white px-3 py-1.5 text-xs font-semibold hover:bg-zinc-50 dark:border-zinc-700 dark:bg-[#111114]"
                   >
                     <Download className="h-3.5 w-3.5" /> DOCX
                   </button>
                   <button
                     type="button"
                     onClick={() => downloadCoverLetter("txt")}
-                    className="inline-flex items-center gap-1 rounded-full border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900"
+                    className="inline-flex items-center gap-1 rounded-full border border-zinc-300 bg-white px-3 py-1.5 text-xs font-semibold hover:bg-zinc-50 dark:border-zinc-700 dark:bg-[#111114]"
                   >
                     <Download className="h-3.5 w-3.5" /> TXT
                   </button>
                   <button
                     type="button"
                     onClick={copyCoverLetter}
-                    className="inline-flex items-center gap-1 rounded-full border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900"
+                    className="inline-flex items-center gap-1 rounded-full border border-zinc-300 bg-white px-3 py-1.5 text-xs font-semibold hover:bg-zinc-50 dark:border-zinc-700 dark:bg-[#111114]"
                   >
                     {copiedCl ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
                     {copiedCl ? "Copied" : "Copy"}
@@ -1497,7 +1500,7 @@ export function ResumePreviewPane({
                   <button
                     type="button"
                     onClick={() => setClEditing((v) => !v)}
-                    className="inline-flex items-center gap-1 rounded-full border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900"
+                    className="inline-flex items-center gap-1 rounded-full border border-zinc-300 bg-white px-3 py-1.5 text-xs font-semibold hover:bg-zinc-50 dark:border-zinc-700 dark:bg-[#111114]"
                   >
                     {clEditing ? <Eye className="h-3.5 w-3.5" /> : <Pencil className="h-3.5 w-3.5" />}
                     {clEditing ? "Preview" : "Edit"}
@@ -1520,7 +1523,7 @@ export function ResumePreviewPane({
                   rows={16}
                   value={coverLetter}
                   onChange={(e) => setCoverLetter(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 bg-white p-4 font-serif text-sm leading-relaxed text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                  className="w-full rounded-xl border border-zinc-200 bg-white p-4 font-serif text-sm leading-relaxed text-zinc-900 dark:border-zinc-700 dark:bg-[#111114] dark:text-zinc-100"
                 />
                 <div className="flex justify-end">
                   <button
@@ -1544,7 +1547,7 @@ export function ResumePreviewPane({
               />
             )
           ) : (
-            <div className="rounded-xl border border-dashed border-slate-300 py-14 text-center text-xs text-slate-500 dark:border-slate-700">
+            <div className="rounded-xl border border-dashed border-zinc-300 py-14 text-center text-xs text-zinc-500 dark:border-zinc-700">
               Click <strong>Write Cover Letter</strong> to generate a formal 1-page cover letter (Date · Hiring Manager
               · Re: Role · 4 paragraphs · Sincerely) ready for PDF/DOCX export.
             </div>
