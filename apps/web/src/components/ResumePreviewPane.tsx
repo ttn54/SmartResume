@@ -508,6 +508,7 @@ export function ResumePreviewPane({
     };
     setEditPayload(nextPayload);
     setSavingPayload(true);
+    setActionError("");
     try {
       const updated = await apiFetch<KitSummary>(`/api/v1/kits/${kit.id}/payload`, {
         method: "PATCH",
@@ -517,8 +518,12 @@ export function ResumePreviewPane({
         }),
       });
       setEditPayload(updated.payload);
+      setLocalMatchedSkills(updated.matched_skills || []);
       onKitUpdated?.(updated);
       setPreviewRev((r) => r + 1);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Could not update skill on resume.");
+      setEditPayload(editPayload);
     } finally {
       setSavingPayload(false);
     }
@@ -717,6 +722,11 @@ export function ResumePreviewPane({
             <span className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-mono-code text-[11px] font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">
               ATS {editPayload?.ats_score_before ?? 0} → {editPayload?.ats_score_after ?? 0}
             </span>
+            {editPayload?.tailor_mode === "stretch" && (
+              <span className="rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                Stretch + Study
+              </span>
+            )}
           </div>
           {editPayload?.missing_skills?.length > 0 && (
             <div className="mt-1 truncate text-[11px] text-zinc-500 dark:text-zinc-400">

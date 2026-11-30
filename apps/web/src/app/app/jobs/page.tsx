@@ -337,13 +337,20 @@ export default function JobsPage() {
   };
 
   // Primary Action: Tailor Resume right inside Job Search & immediately show live 1-page preview
-  const tailorForJob = async (e: React.MouseEvent, job: MatchedJob, forceRegenerate = false) => {
-    e.stopPropagation();
+  const tailorForJob = async (
+    e: React.MouseEvent | null,
+    job: MatchedJob,
+    forceRegenerate = false,
+    modeOverride?: "grounded" | "stretch"
+  ) => {
+    e?.stopPropagation();
     setSelectedJob(job);
     setDrawerTab("resume");
 
+    const effectiveMode = modeOverride ?? tailorMode;
     const existing = kitsByJobId[job.match_id] || kitsByJobId[job.job_id];
-    if (existing && !forceRegenerate) {
+    const modeMismatch = Boolean(existing && (existing.payload?.tailor_mode || "grounded") !== effectiveMode);
+    if (existing && !forceRegenerate && !modeMismatch) {
       return;
     }
 
@@ -362,7 +369,7 @@ export default function JobsPage() {
           job_description: jdText,
           template_name: "latex_swe",
           match_id: job.match_id,
-          tailor_mode: tailorMode,
+          tailor_mode: effectiveMode,
         }),
       });
       setKitsByJobId((prev) => ({ ...prev, [job.job_id]: kit, [job.match_id]: kit }));
@@ -825,12 +832,19 @@ export default function JobsPage() {
               <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={() => setTailorMode((m) => (m === "grounded" ? "stretch" : "grounded"))}
-                  title="Toggle Stretch + Study Checklist mode before tailoring"
-                  className={`rounded-full px-2.5 py-1.5 text-[11px] font-semibold transition ${
+                  disabled={tailoringId === selectedJob.job_id}
+                  onClick={() => {
+                    const nextMode = tailorMode === "grounded" ? "stretch" : "grounded";
+                    setTailorMode(nextMode);
+                    if (activeKit && drawerTab === "resume") {
+                      void tailorForJob(null, selectedJob, true, nextMode);
+                    }
+                  }}
+                  title="Switch between 100% Grounded and Stretch + Study Guide mode (auto re-tailors when viewing a resume)"
+                  className={`rounded-lg px-2.5 py-1.5 text-[11px] font-medium transition disabled:opacity-50 ${
                     tailorMode === "stretch"
-                      ? "bg-amber-500 text-white"
-                      : "border border-zinc-200 bg-zinc-50 text-zinc-600 dark:border-zinc-700 dark:bg-[#111114] dark:text-zinc-300"
+                      ? "border border-amber-500/40 bg-amber-500/15 text-amber-700 hover:bg-amber-500/25 dark:text-amber-300"
+                      : "border border-zinc-200 bg-zinc-50 text-zinc-600 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-[#111114] dark:text-zinc-300 dark:hover:bg-zinc-800"
                   }`}
                 >
                   {tailorMode === "stretch" ? "Mode: Stretch + Study" : "Mode: Grounded"}
