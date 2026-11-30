@@ -237,7 +237,7 @@ export default function PreferencesPage() {
           </select>
         </div>
 
-        <button type="submit" className="btn-brand rounded-full px-6 py-2.5 text-sm font-semibold text-white">
+        <button type="submit" className="btn-brand rounded-lg px-6 py-2.5 text-sm font-semibold text-white">
           Save Hard-Filters
         </button>
       </form>

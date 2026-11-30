@@ -732,10 +732,10 @@ export function ResumePreviewPane({
               type="button"
               onClick={() => downloadFormat(fmt)}
               disabled={downloading === fmt}
-              className={`inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-semibold uppercase transition ${
+              className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium uppercase transition ${
                 fmt === "pdf"
-                  ? "bg-indigo-600 text-white hover:bg-indigo-500"
-                  : "border border-slate-200 text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                  ? "bg-zinc-950 text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200"
+                  : "border border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
               }`}
             >
               {downloading === fmt ? (
@@ -750,8 +750,8 @@ export function ResumePreviewPane({
             type="button"
             onClick={() => downloadFormat("zip")}
             disabled={downloading === "zip"}
-            title="Download Resume PDF + DOCX + Cover Letter PDF + Screening Answers"
-            className="inline-flex items-center gap-1 rounded-full bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 dark:bg-emerald-600 dark:hover:bg-emerald-500"
+            title="Download Resume PDF + DOCX + Cover Letter PDF + DOCX + Screening Answers"
+            className="inline-flex items-center gap-1 rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-800 transition hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
           >
             {downloading === "zip" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Archive className="h-3.5 w-3.5" />}
             Packet .zip
@@ -765,10 +765,10 @@ export function ResumePreviewPane({
                 setShowHostPanel((v) => !v);
               }
             }}
-            className={`inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+            className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
               hosted?.is_public
-                ? "bg-emerald-600 text-white hover:bg-emerald-500"
-                : "border border-slate-200 text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200"
+                ? "border border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+                : "border border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
             }`}
           >
             <Globe className="h-3.5 w-3.5" />
@@ -780,7 +780,7 @@ export function ResumePreviewPane({
               onClick={handleDeleteKit}
               disabled={deleting}
               title="Delete this resume"
-              className="inline-flex items-center gap-1 rounded-full border border-rose-200 px-2.5 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:border-rose-900 dark:text-rose-400 dark:hover:bg-rose-950/40"
+              className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2 py-1.5 text-xs font-medium text-zinc-500 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400 dark:hover:border-rose-900 dark:hover:bg-rose-950/40"
             >
               {deleting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
             </button>
@@ -1020,35 +1020,35 @@ export function ResumePreviewPane({
       )}
 
       {/* Live Template Switcher + View Mode Toggle */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 p-2 dark:border-slate-800 dark:bg-slate-950/60">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="px-1.5 text-[11px] font-semibold uppercase text-slate-500">Template:</span>
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-200 bg-zinc-50 p-2 dark:border-zinc-800 dark:bg-zinc-950/60">
+        <div className="flex flex-wrap items-center gap-1">
+          <span className="px-1.5 text-[11px] font-medium uppercase tracking-wider text-zinc-500">Layout:</span>
           {RESUME_TEMPLATES.map((tpl) => (
             <button
               key={tpl.id}
               type="button"
               onClick={() => handleSelectTemplate(tpl.id)}
               disabled={switchingTpl}
-              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold transition ${
+              className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
                 activeTemplate === tpl.id
-                  ? "bg-slate-900 text-white shadow-xs dark:bg-indigo-600"
-                  : "bg-white text-slate-600 hover:bg-slate-100 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
+                  ? "bg-zinc-950 text-white dark:bg-white dark:text-zinc-950"
+                  : "bg-white text-zinc-600 hover:bg-zinc-100 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
               }`}
             >
-              <span className={`h-2 w-2 rounded-full ${tpl.accent}`} />
+              <span className={`h-1.5 w-1.5 rounded-full ${tpl.accent}`} />
               {tpl.name}
             </button>
           ))}
         </div>
 
-        <div className="flex flex-wrap items-center gap-1 rounded-full bg-white p-0.5 dark:bg-slate-900">
+        <div className="flex flex-wrap items-center gap-0.5 rounded-lg border border-zinc-200 bg-white p-0.5 dark:border-zinc-800 dark:bg-zinc-900">
           <button
             type="button"
             onClick={() => setViewMode("preview")}
-            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold ${
+            className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium ${
               viewMode === "preview"
-                ? "bg-indigo-600 text-white"
-                : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+                ? "bg-zinc-950 text-white dark:bg-white dark:text-zinc-950"
+                : "text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200"
             }`}
           >
             <Eye className="h-3 w-3" /> Preview
@@ -1056,21 +1056,21 @@ export function ResumePreviewPane({
           <button
             type="button"
             onClick={() => setViewMode("edit")}
-            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold ${
+            className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium ${
               viewMode === "edit"
-                ? "bg-indigo-600 text-white"
-                : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+                ? "bg-zinc-950 text-white dark:bg-white dark:text-zinc-950"
+                : "text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200"
             }`}
           >
-            <Edit3 className="h-3 w-3" /> Edit Resume
+            <Edit3 className="h-3 w-3" /> Edit
           </button>
           <button
             type="button"
             onClick={() => setViewMode("diff")}
-            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold ${
+            className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium ${
               viewMode === "diff"
-                ? "bg-indigo-600 text-white"
-                : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+                ? "bg-zinc-950 text-white dark:bg-white dark:text-zinc-950"
+                : "text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200"
             }`}
           >
             <GitCompare className="h-3 w-3" /> Diff ({kit.diff?.length ?? 0})
@@ -1078,10 +1078,10 @@ export function ResumePreviewPane({
           <button
             type="button"
             onClick={() => setViewMode("cover_letter")}
-            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold ${
+            className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium ${
               viewMode === "cover_letter"
-                ? "bg-indigo-600 text-white"
-                : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+                ? "bg-zinc-950 text-white dark:bg-white dark:text-zinc-950"
+                : "text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200"
             }`}
           >
             <Wand2 className="h-3 w-3" /> Cover Letter {coverLetter ? "✓" : ""}
@@ -1137,7 +1137,7 @@ export function ResumePreviewPane({
               type="button"
               onClick={savePayloadEdits}
               disabled={savingPayload}
-              className="btn-brand inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold text-white"
+              className="btn-brand inline-flex items-center gap-1.5 rounded-lg px-4 py-1.5 text-xs font-semibold text-white"
             >
               {savingPayload ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
               {savingPayload ? "Saving & Rescoring..." : "Save & Update PDF"}
@@ -1458,7 +1458,7 @@ export function ResumePreviewPane({
                 type="button"
                 onClick={generateCoverLetter}
                 disabled={writingCl}
-                className="btn-brand inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold text-white"
+                className="btn-brand inline-flex items-center gap-1.5 rounded-lg px-4 py-1.5 text-xs font-semibold text-white"
               >
                 {writingCl ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
                 {writingCl ? "Writing..." : coverLetter ? "Regenerate" : "Write Cover Letter"}

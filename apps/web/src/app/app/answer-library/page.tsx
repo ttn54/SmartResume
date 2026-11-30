@@ -85,7 +85,7 @@ export default function AnswerLibraryPage() {
         />
         <button
           type="submit"
-          className="btn-brand inline-flex items-center gap-1.5 rounded-full px-5 py-2 text-xs font-semibold text-white"
+          className="btn-brand inline-flex items-center gap-1.5 rounded-lg px-5 py-2 text-xs font-semibold text-white"
         >
           <Plus className="h-4 w-4" /> Save to Answer Library
         </button>

@@ -125,7 +125,7 @@ export default function FreeToolsPage() {
           </div>
           <Link
             href="/start"
-            className="btn-brand inline-flex items-center gap-1.5 rounded-full px-5 py-2 text-xs font-semibold text-white"
+            className="btn-brand inline-flex items-center gap-1.5 rounded-lg px-5 py-2 text-xs font-semibold text-white"
           >
             Tailor Full Resume in 60s <ArrowRight className="h-3.5 w-3.5" />
           </Link>
@@ -156,7 +156,7 @@ export default function FreeToolsPage() {
           ))}
         </div>
 
-        <div className="mt-6 space-y-4 rounded-3xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+        <div className="mt-6 space-y-4 rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
           {tab === "bullet" ? (
             <div className="grid gap-4 md:grid-cols-3">
               <div>
@@ -252,7 +252,7 @@ export default function FreeToolsPage() {
               type="button"
               onClick={runTool}
               disabled={busy}
-              className="btn-brand inline-flex items-center gap-2 rounded-full px-6 py-2.5 text-sm font-semibold text-white"
+              className="btn-brand inline-flex items-center gap-2 rounded-lg px-6 py-2.5 text-sm font-semibold text-white"
             >
               {busy && <Loader2 className="h-4 w-4 animate-spin" />}
               {busy ? "Running..." : "Run Tool →"}

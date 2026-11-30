@@ -278,7 +278,7 @@ export default function ResumesStudioPage() {
           <button
             type="button"
             onClick={() => setShowCustomForm((v) => !v)}
-            className="btn-brand inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold text-white"
+            className="btn-brand inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold text-white"
           >
             <Plus className="h-3.5 w-3.5" />
             {showCustomForm ? "Close External JD Form" : "Tailor for External JD"}
@@ -605,7 +605,7 @@ export default function ResumesStudioPage() {
           <button
             type="submit"
             disabled={busy}
-            className="btn-brand inline-flex items-center gap-1.5 rounded-full px-6 py-2 text-sm font-semibold text-white"
+            className="btn-brand inline-flex items-center gap-1.5 rounded-lg px-6 py-2 text-sm font-semibold text-white"
           >
             {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
             {busy ? "Tailoring 1-Page Resume..." : "Tailor & Preview Resume"}

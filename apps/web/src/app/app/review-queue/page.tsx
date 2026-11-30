@@ -206,7 +206,7 @@ export default function ReviewQueuePage() {
         return (
           <div
             key={item.match_id}
-            className="space-y-5 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900"
+            className="space-y-5 rounded-xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900"
           >
             {/* Header & Context-Aware Action Bar */}
             <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-100 pb-4 dark:border-slate-800">
@@ -284,7 +284,7 @@ export default function ReviewQueuePage() {
                 <button
                   onClick={() => markApplied(item.match_id, item.company)}
                   disabled={busyId === item.match_id}
-                  className="btn-brand inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold text-white"
+                  className="btn-brand inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold text-white"
                 >
                   <CheckCircle2 className="h-4 w-4" /> Mark as Applied
                 </button>

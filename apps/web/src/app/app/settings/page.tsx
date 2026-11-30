@@ -343,7 +343,7 @@ export default function AccountSettingsPage() {
         <button
           type="submit"
           disabled={savingProfile}
-          className="btn-brand inline-flex items-center gap-1.5 rounded-full px-6 py-2 text-sm font-semibold text-white"
+          className="btn-brand inline-flex items-center gap-1.5 rounded-lg px-6 py-2 text-sm font-semibold text-white"
         >
           {savingProfile && <Loader2 className="h-4 w-4 animate-spin" />}
           {savingProfile ? "Saving..." : "Save Profile"}
@@ -483,7 +483,7 @@ export default function AccountSettingsPage() {
             type="button"
             onClick={generateExtToken}
             disabled={extBusy}
-            className="btn-brand inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold text-white"
+            className="btn-brand inline-flex items-center gap-1.5 rounded-lg px-4 py-1.5 text-xs font-semibold text-white"
           >
             {extBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <KeyRound className="h-3.5 w-3.5" />}
             Generate Extension Token

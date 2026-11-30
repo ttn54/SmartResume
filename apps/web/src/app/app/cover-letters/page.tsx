@@ -236,7 +236,7 @@ export default function CoverLettersPage() {
             <button
               onClick={generate}
               disabled={busy || !selectedId}
-              className="btn-brand inline-flex items-center gap-1.5 rounded-full px-6 py-2 text-sm font-semibold text-white disabled:opacity-50"
+              className="btn-brand inline-flex items-center gap-1.5 rounded-lg px-6 py-2 text-sm font-semibold text-white disabled:opacity-50"
             >
               {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
               {busy ? "Writing..." : letter ? "Regenerate Cover Letter" : "Generate Cover Letter"}

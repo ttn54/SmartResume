@@ -112,7 +112,7 @@ export default function InboxPage() {
             type="button"
             onClick={simulate}
             disabled={simulating}
-            className="btn-brand inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold text-white"
+            className="btn-brand inline-flex items-center gap-1.5 rounded-lg px-4 py-1.5 text-xs font-semibold text-white"
           >
             <Send className="h-3.5 w-3.5" />
             {simulating ? "Simulating..." : "Send Sample Interview Invite"}

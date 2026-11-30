@@ -168,7 +168,7 @@ export function ExperienceGraphEditor({ initialGraph, onSaved, onClose }: Props)
             type="button"
             onClick={saveAll}
             disabled={saving}
-            className="btn-brand inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold text-white disabled:opacity-60"
+            className="btn-brand inline-flex items-center gap-1.5 rounded-lg px-4 py-1.5 text-xs font-semibold text-white disabled:opacity-60"
           >
             {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
             {saving ? "Saving..." : "Save Master Profile"}

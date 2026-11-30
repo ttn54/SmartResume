@@ -423,7 +423,7 @@ export default function JobsPage() {
       {/* Unified Split Pill Search Bar */}
       <form
         onSubmit={handleSearch}
-        className="flex flex-col gap-2 rounded-3xl border border-slate-200 bg-white p-2 shadow-sm dark:border-slate-800 dark:bg-slate-900 md:flex-row md:items-center md:rounded-full"
+        className="flex flex-col gap-2 rounded-xl border border-slate-200 bg-white p-2 shadow-sm dark:border-slate-800 dark:bg-slate-900 md:flex-row md:items-center md:rounded-full"
       >
         <div className="flex flex-1 items-center gap-2.5 px-3.5 py-1.5">
           <Search className="h-4 w-4 shrink-0 text-slate-400" />
@@ -839,7 +839,7 @@ export default function JobsPage() {
                   type="button"
                   onClick={(e) => tailorForJob(e, selectedJob, Boolean(activeKit))}
                   disabled={tailoringId === selectedJob.job_id}
-                  className="btn-brand inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold text-white"
+                  className="btn-brand inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold text-white"
                 >
                   {tailoringId === selectedJob.job_id ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />

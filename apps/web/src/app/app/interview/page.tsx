@@ -246,7 +246,7 @@ export default function InterviewCoachPage() {
             setThankYou(null);
             setErrorMsg("");
           }}
-          className="btn-brand inline-flex items-center gap-1.5 rounded-full px-5 py-2 text-xs font-semibold text-white"
+          className="btn-brand inline-flex items-center gap-1.5 rounded-lg px-5 py-2 text-xs font-semibold text-white"
         >
           <Plus className="h-3.5 w-3.5" />
           New Mock Interview
@@ -306,7 +306,7 @@ export default function InterviewCoachPage() {
             type="button"
             onClick={start}
             disabled={busy}
-            className="btn-brand inline-flex items-center gap-1.5 rounded-full px-6 py-2 text-sm font-semibold text-white disabled:opacity-50"
+            className="btn-brand inline-flex items-center gap-1.5 rounded-lg px-6 py-2 text-sm font-semibold text-white disabled:opacity-50"
           >
             {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
             {busy ? "Generating Questions..." : "Start Mock Interview →"}
@@ -550,7 +550,7 @@ export default function InterviewCoachPage() {
                     type="button"
                     onClick={submitAnswer}
                     disabled={busy || answer.trim().length < 5}
-                    className="btn-brand rounded-full px-6 py-2 text-sm font-semibold text-white disabled:opacity-50"
+                    className="btn-brand rounded-lg px-6 py-2 text-sm font-semibold text-white disabled:opacity-50"
                   >
                     {busy ? "Grading..." : "Submit Answer & Grade"}
                   </button>
