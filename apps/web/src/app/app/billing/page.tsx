@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Check, CreditCard, ExternalLink, Loader2, ShieldCheck, Sparkles } from "lucide-react";
+import { Check, CreditCard, ExternalLink, Loader2, ShieldCheck } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 
 interface UsageBucket {
@@ -36,17 +36,17 @@ function UsageBar({ label, bucket }: { label: string; bucket?: UsageBucket }) {
   const limit = bucket?.limit ?? null;
   const pct = limit ? Math.min(100, Math.round((used / limit) * 100)) : 100;
   return (
-    <div className="space-y-1">
+    <div className="space-y-1.5">
       <div className="flex items-center justify-between text-xs">
-        <span className="font-medium text-slate-600 dark:text-slate-300">{label}</span>
-        <span className="font-bold">
+        <span className="font-medium text-zinc-600 dark:text-zinc-400">{label}</span>
+        <span className="font-mono-code font-semibold tabular-nums text-zinc-950 dark:text-white">
           {used} / {limit === null ? "Unlimited" : limit}
         </span>
       </div>
-      <div className="h-2 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+      <div className="h-1.5 overflow-hidden rounded-sm bg-zinc-100 dark:bg-zinc-800">
         <div
-          className={`h-full rounded-full transition-all ${
-            limit !== null && used >= limit ? "bg-amber-500" : "bg-indigo-600"
+          className={`h-full rounded-sm transition-all ${
+            limit !== null && used >= limit ? "bg-amber-500" : "bg-zinc-900 dark:bg-zinc-200"
           }`}
           style={{ width: `${limit === null ? 100 : pct}%` }}
         />
@@ -128,11 +128,13 @@ export default function BillingPage() {
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="flex flex-wrap items-end justify-between gap-3 border-b border-zinc-200 pb-5 dark:border-zinc-800">
         <div>
-          <h1 className="text-2xl font-bold">Billing, Usage &amp; Credit Ledger</h1>
-          <p className="text-sm text-slate-500">
-            Track monthly plan usage, manage your Stripe subscription &amp; invoices, and audit every credit transaction.
+          <h1 className="text-2xl font-semibold tracking-tight text-zinc-950 dark:text-white">
+            Billing, Usage &amp; Credit Ledger
+          </h1>
+          <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+            Track monthly plan usage, manage Stripe subscriptions and invoices, and audit every credit transaction.
           </p>
         </div>
         {stripeReady && summary?.has_stripe_customer && (
@@ -140,7 +142,7 @@ export default function BillingPage() {
             type="button"
             onClick={openPortal}
             disabled={busyKey === "portal"}
-            className="inline-flex items-center gap-1.5 rounded-full border border-slate-300 bg-white px-4 py-2 text-xs font-semibold hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-3.5 py-2 text-xs font-medium text-zinc-800 transition hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
           >
             {busyKey === "portal" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ExternalLink className="h-3.5 w-3.5" />}
             Manage Subscription &amp; Invoices
@@ -149,18 +151,18 @@ export default function BillingPage() {
       </div>
 
       {!stripeReady && summary && (
-        <div className="rounded-2xl border border-indigo-200 bg-indigo-50/70 p-4 text-xs text-indigo-900 dark:border-indigo-900 dark:bg-indigo-950/40 dark:text-indigo-200">
+        <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-4 text-xs text-zinc-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300">
           <strong>Public Beta Mode:</strong> Stripe Checkout keys are not enabled on this deployment yet. Paid upgrades
-          and credit top-ups will activate automatically as soon as <code>STRIPE_SECRET_KEY</code> is configured.
+          and credit top-ups activate automatically once <code>STRIPE_SECRET_KEY</code> is configured.
         </div>
       )}
 
       {msg && (
         <div
-          className={`rounded-xl px-4 py-2.5 text-sm font-medium ${
+          className={`rounded-lg border px-4 py-2.5 text-xs font-medium ${
             isError
-              ? "bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300"
-              : "bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
+              ? "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900 dark:bg-rose-950/50 dark:text-rose-300"
+              : "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300"
           }`}
         >
           {msg}
@@ -169,45 +171,49 @@ export default function BillingPage() {
 
       {/* Top Row: Plan Status, Monthly Usage Meters, Credit Balance */}
       <div className="grid gap-4 md:grid-cols-3">
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-          <div className="text-xs text-slate-500">Active Plan</div>
-          <div className="mt-1 text-2xl font-bold uppercase">
+        <div className="rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-[#111114]">
+          <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">Active Plan</div>
+          <div className="mt-1.5 text-xl font-semibold uppercase tracking-tight text-zinc-950 dark:text-white">
             {(summary?.plan_code || "free").replace(/^power/, "ultra").replace("_", " ")}
           </div>
-          <div className="mt-1 text-xs text-slate-500">
-            Status: <span className="font-semibold text-emerald-600">{summary?.subscription_status || "active"}</span>
+          <div className="mt-1 text-xs text-zinc-500">
+            Status:{" "}
+            <span className="font-semibold text-emerald-700 dark:text-emerald-400">
+              {summary?.subscription_status || "active"}
+            </span>
           </div>
           {summary?.cancel_at_period_end && (
-            <div className="mt-2 inline-flex rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+            <div className="mt-2 inline-flex rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/50 dark:text-amber-300">
               Cancels at end of current billing period
             </div>
           )}
-          <div className="mt-4 flex items-center gap-2 text-xs text-emerald-700 dark:text-emerald-400">
-            <ShieldCheck className="h-4 w-4 shrink-0" />
-            <span>Self-serve cancel · Keep full export forever</span>
+          <div className="mt-4 flex items-center gap-1.5 text-xs text-zinc-500 dark:text-zinc-400">
+            <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+            <span>Self-serve cancel · Keep full exports forever</span>
           </div>
         </div>
 
-        <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-          <div className="text-xs font-bold uppercase tracking-wide text-slate-500">This Month&apos;s Usage</div>
+        <div className="space-y-3 rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-[#111114]">
+          <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">This Month&apos;s Usage</div>
           <UsageBar label="Tailored Resumes" bucket={summary?.usage?.tailor} />
           <UsageBar label="Cover Letters" bucket={summary?.usage?.cover_letter} />
           <UsageBar label="Mock Interviews" bucket={summary?.usage?.interview} />
         </div>
 
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-          <div className="text-xs text-slate-500">Non-Expiring Credit Balance</div>
-          <div className="mt-1 text-3xl font-extrabold text-indigo-600">{summary?.credit_balance ?? 0}</div>
-          <p className="mt-1 text-[11px] text-slate-500">
-            Credits never expire — use them for Auto-Apply or automatically as 1-credit overage past your Free monthly
-            allowance (extra resumes, cover letters, or mock interviews).
+        <div className="rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-[#111114]">
+          <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">Credit Balance</div>
+          <div className="mt-1.5 font-mono-code text-3xl font-semibold tabular-nums text-zinc-950 dark:text-white">
+            {summary?.credit_balance ?? 0}
+          </div>
+          <p className="mt-1 text-[11px] leading-relaxed text-zinc-500 dark:text-zinc-400">
+            Non-expiring credits. Automatically cover 1-credit overages past your Free monthly allowance.
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
             <button
               type="button"
               disabled={!stripeReady || busyKey !== null}
               onClick={() => startCreditPack("pack_100")}
-              className="btn-brand rounded-full px-3.5 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
+              className="btn-brand rounded-lg px-3 py-1.5 text-xs font-medium disabled:opacity-50"
             >
               {busyKey === "pack_100" ? "Redirecting..." : "+100 ($15)"}
             </button>
@@ -215,7 +221,7 @@ export default function BillingPage() {
               type="button"
               disabled={!stripeReady || busyKey !== null}
               onClick={() => startCreditPack("pack_300")}
-              className="rounded-full bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-white disabled:opacity-50 dark:bg-slate-700"
+              className="rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-xs font-medium text-zinc-900 hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800"
             >
               {busyKey === "pack_300" ? "Redirecting..." : "+300 ($35)"}
             </button>
@@ -223,19 +229,21 @@ export default function BillingPage() {
         </div>
       </div>
 
-      {/* Upgrade Plans with Monthly / Annual Toggle */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+      {/* Plans Section */}
+      <div className="rounded-xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-[#111114]">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-base font-bold">Upgrade Your Workspace</h2>
-            <p className="text-xs text-slate-500">Promo codes supported directly inside Stripe Checkout.</p>
+            <h2 className="text-base font-semibold text-zinc-950 dark:text-white">Plans &amp; Subscriptions</h2>
+            <p className="text-xs text-zinc-500">Promo codes and formal PDF invoices supported inside Stripe Checkout.</p>
           </div>
-          <div className="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 p-1 text-xs dark:border-slate-700 dark:bg-slate-950">
+          <div className="inline-flex items-center rounded-lg border border-zinc-200 bg-zinc-50 p-0.5 text-xs dark:border-zinc-800 dark:bg-zinc-950">
             <button
               type="button"
               onClick={() => setAnnual(false)}
-              className={`rounded-full px-3 py-1 font-semibold ${
-                !annual ? "bg-indigo-600 text-white" : "text-slate-600 dark:text-slate-300"
+              className={`rounded-md px-3 py-1 font-medium transition ${
+                !annual
+                  ? "bg-white text-zinc-950 shadow-2xs dark:bg-zinc-800 dark:text-white"
+                  : "text-zinc-500 hover:text-zinc-800 dark:text-zinc-400"
               }`}
             >
               Monthly
@@ -243,8 +251,10 @@ export default function BillingPage() {
             <button
               type="button"
               onClick={() => setAnnual(true)}
-              className={`rounded-full px-3 py-1 font-semibold ${
-                annual ? "bg-indigo-600 text-white" : "text-slate-600 dark:text-slate-300"
+              className={`rounded-md px-3 py-1 font-medium transition ${
+                annual
+                  ? "bg-white text-zinc-950 shadow-2xs dark:bg-zinc-800 dark:text-white"
+                  : "text-zinc-500 hover:text-zinc-800 dark:text-zinc-400"
               }`}
             >
               Annual (Save 20%)
@@ -252,29 +262,32 @@ export default function BillingPage() {
           </div>
         </div>
 
-        <div className="mt-4 grid gap-4 md:grid-cols-2">
-          <div className="flex flex-col justify-between rounded-2xl border border-indigo-200 p-5 dark:border-indigo-900">
+        <div className="mt-5 grid gap-4 md:grid-cols-2">
+          {/* Pro Card */}
+          <div className="flex flex-col justify-between rounded-xl border border-zinc-950 bg-white p-5 dark:border-zinc-300 dark:bg-zinc-950/40">
             <div>
               <div className="flex items-center justify-between">
-                <h3 className="text-lg font-bold">Pro</h3>
-                <span className="rounded-full bg-indigo-100 px-2.5 py-0.5 text-[11px] font-bold text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">
-                  Most Popular
+                <h3 className="text-base font-semibold text-zinc-950 dark:text-white">Pro</h3>
+                <span className="rounded-md bg-zinc-950 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-white dark:bg-white dark:text-zinc-950">
+                  Recommended
                 </span>
               </div>
-              <div className="mt-2 flex items-baseline gap-1">
-                <span className="text-3xl font-extrabold">${annual ? 8 : 10}</span>
-                <span className="text-xs text-slate-500">/month{annual ? " billed annually" : ""}</span>
+              <div className="mt-3 flex items-baseline gap-1">
+                <span className="text-3xl font-semibold tracking-tight tabular-nums text-zinc-950 dark:text-white">
+                  ${annual ? 8 : 10}
+                </span>
+                <span className="text-xs text-zinc-500">/month{annual ? " billed annually" : ""}</span>
               </div>
-              <ul className="mt-4 space-y-1.5 text-xs text-slate-600 dark:text-slate-300">
+              <ul className="mt-4 space-y-2 text-xs text-zinc-600 dark:text-zinc-300">
                 {[
                   "Unlimited tailored resumes & live ATS inline editor",
                   "Unlimited formal 1-page Cover Letters (PDF & DOCX)",
-                  "Paste Any Job URL scraper + 1-Click Application Packet .zip",
-                  "Hosted resume links (/r/{slug}) + recruiter view analytics",
-                  "Unlimited Mock Interviews + 50 monthly credits",
+                  "Direct Job URL extractor + 5-file Application Packet .zip",
+                  "Hosted resume links (/r/{slug}) + recruiter view & PDF analytics",
+                  "Unlimited STAR Mock Interviews + 50 non-expiring credits / mo",
                 ].map((f) => (
-                  <li key={f} className="flex items-start gap-1.5">
-                    <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-500" />
+                  <li key={f} className="flex items-start gap-2">
+                    <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
                     <span>{f}</span>
                   </li>
                 ))}
@@ -290,9 +303,8 @@ export default function BillingPage() {
                   type="button"
                   disabled={!stripeReady || busyKey !== null || isCurrentPro}
                   onClick={() => startSubscription("pro")}
-                  className="btn-brand mt-5 inline-flex w-full items-center justify-center gap-1.5 rounded-full py-2.5 text-xs font-semibold text-white disabled:opacity-50"
+                  className="btn-brand mt-5 inline-flex w-full items-center justify-center gap-1.5 rounded-lg py-2.5 text-xs font-medium disabled:opacity-50"
                 >
-                  <Sparkles className="h-3.5 w-3.5" />
                   {!stripeReady
                     ? "Stripe Checkout Coming Soon"
                     : isCurrentPro
@@ -307,23 +319,31 @@ export default function BillingPage() {
             })()}
           </div>
 
-          <div className="flex flex-col justify-between rounded-2xl border border-slate-200 p-5 dark:border-slate-800">
+          {/* Ultra Card */}
+          <div className="flex flex-col justify-between rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-950/40">
             <div>
-              <h3 className="text-lg font-bold">Ultra</h3>
-              <div className="mt-2 flex items-baseline gap-1">
-                <span className="text-3xl font-extrabold">${annual ? 20 : 25}</span>
-                <span className="text-xs text-slate-500">/month{annual ? " billed annually" : ""}</span>
+              <div className="flex items-center justify-between">
+                <h3 className="text-base font-semibold text-zinc-950 dark:text-white">Ultra</h3>
+                <span className="rounded-md border border-zinc-200 bg-zinc-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400">
+                  High Volume
+                </span>
               </div>
-              <ul className="mt-4 space-y-1.5 text-xs text-slate-600 dark:text-slate-300">
+              <div className="mt-3 flex items-baseline gap-1">
+                <span className="text-3xl font-semibold tracking-tight tabular-nums text-zinc-950 dark:text-white">
+                  ${annual ? 20 : 25}
+                </span>
+                <span className="text-xs text-zinc-500">/month{annual ? " billed annually" : ""}</span>
+              </div>
+              <ul className="mt-4 space-y-2 text-xs text-zinc-600 dark:text-zinc-300">
                 {[
-                  "Everything in Pro + flagship AI priority routing",
-                  "Production Chrome Extension unlimited autofill",
-                  "Dedicated Smart Reply Inbox forwarding & AI reply drafts",
+                  "Everything in Pro",
                   "250 non-expiring credits / month",
-                  "Remote MCP Server read+write access",
+                  "Remote MCP Server (/mcp) read+write access",
+                  "Smart Reply Inbox & Answer Library workspace",
+                  "Prorated instant upgrades & formal Stripe PDF invoices",
                 ].map((f) => (
-                  <li key={f} className="flex items-start gap-1.5">
-                    <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-500" />
+                  <li key={f} className="flex items-start gap-2">
+                    <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
                     <span>{f}</span>
                   </li>
                 ))}
@@ -338,7 +358,7 @@ export default function BillingPage() {
                   type="button"
                   disabled={!stripeReady || busyKey !== null || isCurrentUltra}
                   onClick={() => startSubscription("power")}
-                  className="mt-5 inline-flex w-full items-center justify-center gap-1.5 rounded-full bg-slate-900 py-2.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50 dark:bg-slate-700"
+                  className="mt-5 inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-zinc-300 bg-white py-2.5 text-xs font-medium text-zinc-950 transition hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800"
                 >
                   <CreditCard className="h-3.5 w-3.5" />
                   {!stripeReady
@@ -356,13 +376,13 @@ export default function BillingPage() {
       </div>
 
       {/* Immutable Credit Audit Table */}
-      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-        <div className="border-b border-slate-100 px-5 py-3 text-sm font-bold dark:border-slate-800">
+      <div className="overflow-hidden rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#111114]">
+        <div className="border-b border-zinc-200/80 px-5 py-3 text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:border-zinc-800">
           Immutable Credit Ledger
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 text-slate-500 dark:bg-slate-950">
+            <thead className="border-b border-zinc-100 bg-zinc-50/70 text-[11px] font-medium text-zinc-500 dark:border-zinc-800 dark:bg-zinc-950/60">
               <tr>
                 <th className="px-5 py-2.5">Type</th>
                 <th className="px-5 py-2.5">Delta</th>
@@ -370,15 +390,23 @@ export default function BillingPage() {
                 <th className="px-5 py-2.5">Timestamp</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+            <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
               {summary?.ledger.map((e) => (
-                <tr key={e.id}>
-                  <td className="font-mono-code px-5 py-2.5">{e.tx_type}</td>
-                  <td className={`px-5 py-2.5 font-bold ${e.delta > 0 ? "text-emerald-600" : "text-rose-600"}`}>
+                <tr key={e.id} className="hover:bg-zinc-50/60 dark:hover:bg-zinc-900/40">
+                  <td className="font-mono-code px-5 py-2.5 text-[11px] text-zinc-700 dark:text-zinc-300">
+                    {e.tx_type}
+                  </td>
+                  <td
+                    className={`font-mono-code px-5 py-2.5 font-semibold tabular-nums ${
+                      e.delta > 0 ? "text-emerald-700 dark:text-emerald-400" : "text-rose-700 dark:text-rose-400"
+                    }`}
+                  >
                     {e.delta > 0 ? `+${e.delta}` : e.delta}
                   </td>
-                  <td className="px-5 py-2.5">{e.note}</td>
-                  <td className="px-5 py-2.5 text-slate-500">{new Date(e.created_at).toLocaleString()}</td>
+                  <td className="px-5 py-2.5 text-zinc-700 dark:text-zinc-300">{e.note}</td>
+                  <td className="font-mono-code px-5 py-2.5 text-[11px] tabular-nums text-zinc-500">
+                    {new Date(e.created_at).toLocaleString()}
+                  </td>
                 </tr>
               ))}
             </tbody>

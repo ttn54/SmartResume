@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Check, Crown, Sparkles, X } from "lucide-react";
+import { ArrowRight, Check, ShieldCheck, X } from "lucide-react";
 
 interface QuotaDetail {
   code: string;
@@ -29,51 +29,53 @@ export function UpgradeModal() {
   if (!detail) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
-      <div className="relative w-full max-w-md rounded-3xl border border-indigo-200 bg-white p-6 shadow-2xl dark:border-indigo-900 dark:bg-slate-900">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/60 p-4 backdrop-blur-xs">
+      <div className="relative w-full max-w-md rounded-xl border border-zinc-200 bg-white p-6 shadow-xl dark:border-zinc-800 dark:bg-[#111114]">
         <button
           type="button"
           onClick={() => setDetail(null)}
-          className="absolute right-4 top-4 rounded-full p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800"
+          className="absolute right-4 top-4 rounded-md p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800"
           aria-label="Close upgrade modal"
         >
           <X className="h-4 w-4" />
         </button>
 
-        <div className="inline-flex h-11 w-11 items-center justify-center rounded-2xl bg-indigo-100 text-indigo-600 dark:bg-indigo-950 dark:text-indigo-300">
-          <Crown className="h-5 w-5" />
+        <div className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 bg-zinc-50 text-zinc-900 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100">
+          <ShieldCheck className="h-4 w-4" />
         </div>
-        <h2 className="mt-3 text-xl font-bold">Unlock Unlimited with Pro</h2>
-        <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-300">{detail.message}</p>
+        <h2 className="mt-3 text-lg font-semibold tracking-tight text-zinc-950 dark:text-white">
+          Monthly allowance reached
+        </h2>
+        <p className="mt-1.5 text-xs leading-relaxed text-zinc-600 dark:text-zinc-400">{detail.message}</p>
 
-        <ul className="mt-4 space-y-2 text-xs text-slate-700 dark:text-slate-200">
+        <ul className="mt-4 space-y-2 border-t border-zinc-100 pt-4 text-xs text-zinc-700 dark:border-zinc-800 dark:text-zinc-300">
           {[
-            "Unlimited fact-grounded 1-page tailored resumes & inline live ATS editor",
-            "Unlimited formal 1-page Cover Letters (PDF / DOCX) + Application Packet .zip",
-            "Paste Any Job URL auto-extractor + Hosted Resume recruiter analytics",
-            "Unlimited AI STAR Mock Interviews + 50 non-expiring credits / month",
+            "Unlimited tailored 1-page resumes & live ATS inline editor",
+            "Unlimited formal 1-page Cover Letters (PDF & DOCX) + 5-file Packet .zip",
+            "Direct Job URL extractor + Hosted Resume recruiter analytics",
+            "Unlimited STAR Mock Interviews + 50 non-expiring credits / month",
           ].map((item) => (
             <li key={item} className="flex items-start gap-2">
-              <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-500" />
+              <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
               <span>{item}</span>
             </li>
           ))}
         </ul>
 
-        <div className="mt-6 flex flex-wrap items-center gap-2">
+        <div className="mt-6 flex items-center gap-2">
           <Link
             href={detail.upgrade_url || "/app/billing"}
             onClick={() => setDetail(null)}
-            className="btn-brand flex-1 inline-flex items-center justify-center gap-1.5 rounded-full py-2.5 text-sm font-semibold text-white"
+            className="btn-brand flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg py-2.5 text-xs font-medium"
           >
-            <Sparkles className="h-4 w-4" /> Pro ($10/mo) or Top Up Credits
+            Upgrade to Pro ($10/mo) <ArrowRight className="h-3.5 w-3.5" />
           </Link>
           <button
             type="button"
             onClick={() => setDetail(null)}
-            className="rounded-full border border-slate-200 px-4 py-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300"
+            className="rounded-lg border border-zinc-300 px-4 py-2.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
           >
-            Later
+            Dismiss
           </button>
         </div>
       </div>
