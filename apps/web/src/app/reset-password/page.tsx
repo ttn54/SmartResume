@@ -48,9 +48,9 @@ function ResetPasswordForm() {
         </div>
         <Link
           href="/login"
-          className="btn-brand block rounded-full py-2.5 text-center text-sm font-semibold text-white"
+          className="btn-brand block rounded-lg py-2.5 text-center text-sm font-medium"
         >
-          Log in with New Password
+          Sign in with New Password
         </Link>
       </div>
     );
@@ -59,32 +59,32 @@ function ResetPasswordForm() {
   return (
     <form onSubmit={onSubmit} className="mt-6 space-y-4">
       <div>
-        <label className="text-xs font-semibold uppercase text-slate-500">New Password (8+ chars)</label>
+        <label className="text-xs font-medium text-zinc-700 dark:text-zinc-300">New Password (8+ characters)</label>
         <input
           type="password"
           required
           minLength={8}
           value={newPassword}
           onChange={(e) => setNewPassword(e.target.value)}
-          className="mt-1 w-full rounded-xl border border-slate-300 bg-transparent px-3.5 py-2.5 text-sm dark:border-slate-700"
+          className="mt-1.5 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-950 outline-none transition focus:border-zinc-950 focus:ring-2 focus:ring-zinc-950/10 dark:border-zinc-700 dark:bg-zinc-950 dark:text-white"
         />
       </div>
       <div>
-        <label className="text-xs font-semibold uppercase text-slate-500">Confirm Password</label>
+        <label className="text-xs font-medium text-zinc-700 dark:text-zinc-300">Confirm Password</label>
         <input
           type="password"
           required
           minLength={8}
           value={confirm}
           onChange={(e) => setConfirm(e.target.value)}
-          className="mt-1 w-full rounded-xl border border-slate-300 bg-transparent px-3.5 py-2.5 text-sm dark:border-slate-700"
+          className="mt-1.5 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-950 outline-none transition focus:border-zinc-950 focus:ring-2 focus:ring-zinc-950/10 dark:border-zinc-700 dark:bg-zinc-950 dark:text-white"
         />
       </div>
-      {error && <p className="text-sm text-rose-600">{error}</p>}
+      {error && <p className="text-xs text-rose-600">{error}</p>}
       <button
         type="submit"
         disabled={loading}
-        className="btn-brand w-full rounded-full py-2.5 text-sm font-semibold text-white"
+        className="btn-brand w-full rounded-lg py-2.5 text-sm font-medium disabled:opacity-50"
       >
         {loading ? "Updating..." : "Set New Password"}
       </button>
@@ -94,13 +94,15 @@ function ResetPasswordForm() {
 
 export default function ResetPasswordPage() {
   return (
-    <div className="min-h-screen">
+    <div className="min-h-screen bg-[#fafafa] dark:bg-[#09090b]">
       <PublicNavbar />
       <main className="mx-auto max-w-md px-4 py-16">
-        <div className="rounded-3xl border border-slate-200 bg-white p-8 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-          <h1 className="text-2xl font-bold">Choose a new password</h1>
-          <p className="mt-1 text-sm text-slate-500">Enter a strong new password for your SmartResume account.</p>
-          <Suspense fallback={<p className="mt-4 text-xs text-slate-500">Loading...</p>}>
+        <div className="rounded-xl border border-zinc-200 bg-white p-7 shadow-xs dark:border-zinc-800 dark:bg-[#111114]">
+          <h1 className="text-xl font-semibold tracking-tight text-zinc-950 dark:text-white">Choose a new password</h1>
+          <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+            Enter a strong new password for your SmartResume account.
+          </p>
+          <Suspense fallback={<p className="mt-4 text-xs text-zinc-500">Loading...</p>}>
             <ResetPasswordForm />
           </Suspense>
         </div>

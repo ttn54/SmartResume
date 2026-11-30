@@ -32,44 +32,44 @@ export default function ForgotPasswordPage() {
     <div className="min-h-screen">
       <PublicNavbar />
       <main className="mx-auto max-w-md px-4 py-16">
-        <div className="rounded-3xl border border-slate-200 bg-white p-8 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-          <h1 className="text-2xl font-bold">Reset your password</h1>
-          <p className="mt-1 text-sm text-slate-500">
+        <div className="rounded-xl border border-zinc-200 bg-white p-7 shadow-xs dark:border-zinc-800 dark:bg-[#111114]">
+          <h1 className="text-xl font-semibold tracking-tight text-zinc-950 dark:text-white">Reset your password</h1>
+          <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
             Enter your account email and we&apos;ll send you a secure password reset link.
           </p>
 
           {sent ? (
             <div className="mt-6 space-y-4">
-              <div className="rounded-xl bg-emerald-50 p-4 text-sm text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300">
+              <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-xs text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300">
                 If an account exists for <strong>{email}</strong>, a password reset link has been sent. Check your inbox
                 within the next 30 minutes.
               </div>
-              <Link href="/login" className="block text-center text-sm font-semibold text-indigo-600 hover:underline">
-                ← Back to Log in
+              <Link href="/login" className="block text-center text-xs font-medium text-zinc-950 underline dark:text-white">
+                ← Back to Sign in
               </Link>
             </div>
           ) : (
             <form onSubmit={onSubmit} className="mt-6 space-y-4">
               <div>
-                <label className="text-xs font-semibold uppercase text-slate-500">Email</label>
+                <label className="text-xs font-medium text-zinc-700 dark:text-zinc-300">Email</label>
                 <input
                   type="email"
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-slate-300 bg-transparent px-3.5 py-2.5 text-sm dark:border-slate-700"
+                  className="mt-1.5 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-950 outline-none transition focus:border-zinc-950 focus:ring-2 focus:ring-zinc-950/10 dark:border-zinc-700 dark:bg-zinc-950 dark:text-white"
                 />
               </div>
-              {error && <p className="text-sm text-rose-600">{error}</p>}
+              {error && <p className="text-xs text-rose-600">{error}</p>}
               <button
                 type="submit"
                 disabled={loading}
-                className="btn-brand w-full rounded-full py-2.5 text-sm font-semibold text-white"
+                className="btn-brand w-full rounded-lg py-2.5 text-sm font-medium disabled:opacity-50"
               >
                 {loading ? "Sending..." : "Send Reset Link"}
               </button>
-              <Link href="/login" className="block text-center text-xs text-slate-500 hover:underline">
-                Remembered your password? Log in
+              <Link href="/login" className="block text-center text-xs text-zinc-500 hover:underline">
+                Remembered your password? Sign in
               </Link>
             </form>
           )}

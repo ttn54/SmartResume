@@ -5,10 +5,11 @@ import { PublicNavbar } from "@/components/Navbar";
 const PLANS = [
   {
     code: "free",
-    name: "Free (Beta)",
+    name: "Free",
+    badge: "Beta",
     price: "$0",
     period: "/month",
-    subtitle: "Generous Beta tier — explore live matches & tailor resumes free, no credit card required.",
+    subtitle: "Explore live matches and tailor resumes with zero credit card required.",
     cta: "Start Free",
     featured: false,
     features: [
@@ -16,89 +17,99 @@ const PLANS = [
       "5 formal 1-page cover letters / month",
       "2 AI STAR Mock Interviews / month",
       "Unlimited job search & Match Evidence cards",
-      "Permanent tracker & ZIP/CSV export forever",
+      "Permanent tracker & export history forever",
     ],
   },
   {
     code: "pro_monthly",
     name: "Pro",
+    badge: "Recommended",
     price: "$10",
     period: "/month",
-    subtitle: "Beta launch pricing — everything you need to run a precision job search.",
-    cta: "Choose Pro",
+    subtitle: "Complete precision job search toolkit with unlimited studio exports.",
+    cta: "Get Pro",
     featured: true,
     features: [
-      "Unlimited tailored resumes & cover letters (PDF / DOCX / TXT)",
-      "Hosted shareable resume links (/r/{slug}) + view analytics",
-      "Answer Library + Dedicated Smart Reply Inbox",
-      "Unlimited STAR Mock Interviews",
-      "50 non-expiring Auto-Apply credits / month (Review Mode)",
-      "Automatic +1 credit refund on failed or closed jobs",
+      "Unlimited tailored resumes & live ATS inline editor",
+      "Unlimited formal 1-page cover letters (PDF & DOCX)",
+      "Direct Job URL extractor + 5-file Application Packet .zip",
+      "Hosted resume links (/r/{slug}) + recruiter view & PDF analytics",
+      "Unlimited multi-industry STAR Mock Interviews",
+      "50 non-expiring credits / month + auto-refund on failed runs",
     ],
   },
   {
     code: "power_monthly",
     name: "Ultra",
+    badge: "High Volume",
     price: "$25",
     period: "/month",
-    subtitle: "Full autonomous swarm speed with flagship AI routing and candidate-owned safeguards.",
-    cta: "Choose Ultra",
+    subtitle: "High-volume monthly credit capacity and developer API integrations.",
+    cta: "Get Ultra",
     featured: false,
     features: [
-      "Everything in Pro + flagship AI priority routing",
-      "250 non-expiring Auto-Apply credits / month",
-      "Production Chrome Extension unlimited autofill",
-      "Full Remote MCP Server (/mcp) read+write access",
-      "One-click self-serve cancel — never lose your history",
+      "Everything in Pro",
+      "250 non-expiring credits / month",
+      "Remote MCP Server (/mcp) read+write access",
+      "Smart Reply Inbox & Answer Library workspace",
+      "One-click self-serve cancel — permanent data access",
     ],
   },
 ];
 
 export default function PricingPage() {
   return (
-    <div className="min-h-screen">
+    <div className="min-h-screen bg-[#fafafa] dark:bg-[#09090b]">
       <PublicNavbar />
-      <main className="mx-auto max-w-6xl px-4 py-16">
-        <div className="text-center">
-          <div className="mx-auto mb-3 inline-flex items-center gap-2 rounded-full bg-emerald-100 px-3.5 py-1 text-xs font-semibold text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
-            <ShieldCheck className="h-3.5 w-3.5" />
-            No hidden quiz paywall · No stacked surprise add-ons
+      <main className="mx-auto max-w-6xl px-4 py-16 sm:px-6">
+        <div className="max-w-2xl">
+          <div className="inline-flex items-center gap-2 rounded-md border border-zinc-200 bg-white px-2.5 py-1 text-[11px] font-medium uppercase tracking-wider text-zinc-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300">
+            <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+            Transparent Pricing · Cancel Anytime
           </div>
-          <h1 className="text-4xl font-bold tracking-tight sm:text-5xl">Simple, Honest Pricing</h1>
-          <p className="mx-auto mt-3 max-w-xl text-slate-600 dark:text-slate-300">
-            Credits never expire, failed submissions refund automatically, and you keep permanent read/export access to
-            your resumes and application history even if you cancel.
+          <h1 className="mt-4 text-3xl font-semibold tracking-[-0.03em] text-zinc-950 dark:text-white sm:text-4xl">
+            Predictable pricing with zero dark patterns.
+          </h1>
+          <p className="mt-3 text-[15px] leading-relaxed text-zinc-600 dark:text-zinc-400">
+            Credits never expire, failed runs refund automatically, and you retain permanent read and export access to
+            every resume and application record even after canceling.
           </p>
         </div>
 
-        <div className="mt-12 grid gap-6 md:grid-cols-3">
+        <div className="mt-10 grid gap-5 md:grid-cols-3">
           {PLANS.map((plan) => (
             <div
               key={plan.code}
-              className={`flex flex-col justify-between rounded-3xl border p-7 ${
+              className={`flex flex-col justify-between rounded-xl border bg-white p-6 dark:bg-[#111114] ${
                 plan.featured
-                  ? "border-indigo-500 bg-white shadow-xl ring-2 ring-indigo-500/20 dark:bg-slate-900"
-                  : "border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"
+                  ? "border-zinc-950 shadow-sm dark:border-zinc-200"
+                  : "border-zinc-200 dark:border-zinc-800"
               }`}
             >
               <div>
-                <div className="flex items-center justify-between">
-                  <h2 className="text-xl font-bold">{plan.name}</h2>
-                  {plan.featured && (
-                    <span className="rounded-full bg-indigo-600 px-3 py-0.5 text-xs font-semibold text-white">
-                      Most Popular
-                    </span>
-                  )}
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="text-base font-semibold text-zinc-950 dark:text-white">{plan.name}</h2>
+                  <span
+                    className={`rounded-md px-2 py-0.5 text-[11px] font-medium ${
+                      plan.featured
+                        ? "bg-zinc-950 text-white dark:bg-white dark:text-zinc-950"
+                        : "border border-zinc-200 bg-zinc-50 text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400"
+                    }`}
+                  >
+                    {plan.badge}
+                  </span>
                 </div>
-                <p className="mt-1.5 text-sm text-slate-500">{plan.subtitle}</p>
-                <div className="mt-5 flex items-baseline gap-1">
-                  <span className="text-4xl font-extrabold">{plan.price}</span>
-                  <span className="text-sm text-slate-500">{plan.period}</span>
+                <p className="mt-2 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">{plan.subtitle}</p>
+                <div className="mt-5 flex items-baseline gap-1 border-b border-zinc-100 pb-5 dark:border-zinc-800/80">
+                  <span className="text-3xl font-semibold tracking-tight tabular-nums text-zinc-950 dark:text-white">
+                    {plan.price}
+                  </span>
+                  <span className="text-xs text-zinc-500">{plan.period}</span>
                 </div>
-                <ul className="mt-6 space-y-2.5 text-sm">
+                <ul className="mt-5 space-y-2.5 text-[13px] text-zinc-700 dark:text-zinc-300">
                   {plan.features.map((f) => (
-                    <li key={f} className="flex items-start gap-2">
-                      <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-500" />
+                    <li key={f} className="flex items-start gap-2.5">
+                      <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
                       <span>{f}</span>
                     </li>
                   ))}
@@ -106,10 +117,10 @@ export default function PricingPage() {
               </div>
               <Link
                 href="/signup"
-                className={`mt-8 block rounded-full py-2.5 text-center text-sm font-semibold transition ${
+                className={`mt-8 block rounded-lg py-2.5 text-center text-sm font-medium transition ${
                   plan.featured
-                    ? "btn-brand text-white"
-                    : "border border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800"
+                    ? "btn-brand"
+                    : "border border-zinc-300 bg-white text-zinc-900 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800"
                 }`}
               >
                 {plan.cta}
@@ -118,13 +129,23 @@ export default function PricingPage() {
           ))}
         </div>
 
-        <div className="mt-10 rounded-3xl border border-slate-200 bg-white p-6 text-center dark:border-slate-800 dark:bg-slate-900">
-          <h3 className="text-lg font-bold">Need Extra Non-Expiring Credits?</h3>
-          <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
-            Top up anytime inside your workspace: <strong>100 credits for $15</strong> or{" "}
-            <strong>300 credits for $35</strong>. Credits never expire, unlock extra tailored resumes / cover letters /
-            interviews past your Free monthly allowance (1 credit each), and auto-refund on dead links.
-          </p>
+        {/* Non-Expiring Credit Packs Strip */}
+        <div className="mt-8 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-[#111114]">
+          <div className="max-w-2xl">
+            <h3 className="text-sm font-semibold text-zinc-950 dark:text-white">Pay-As-You-Go Non-Expiring Credit Packs</h3>
+            <p className="mt-1 text-xs leading-relaxed text-zinc-600 dark:text-zinc-400">
+              Top up anytime inside Billing: <strong className="text-zinc-900 dark:text-zinc-200">100 credits for $15</strong> or{" "}
+              <strong className="text-zinc-900 dark:text-zinc-200">300 credits for $35</strong>. Credits never expire,
+              automatically unlock extra tailored resumes, cover letters, or mock interviews past your Free monthly allowance
+              (1 credit each), and generate formal Stripe PDF invoices.
+            </p>
+          </div>
+          <Link
+            href="/app/billing"
+            className="rounded-lg border border-zinc-300 bg-white px-4 py-2 text-xs font-medium text-zinc-900 transition hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800"
+          >
+            Manage in Billing
+          </Link>
         </div>
       </main>
     </div>

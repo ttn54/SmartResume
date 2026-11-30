@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { BrandMark } from "@/components/BrandMark";
 import { PublicNavbar } from "@/components/Navbar";
 import { API_BASE, apiFetch, setStoredToken } from "@/lib/api";
 
@@ -55,13 +56,16 @@ export default function SignupPage() {
   };
 
   return (
-    <div className="min-h-screen">
+    <div className="min-h-screen bg-[#fafafa] dark:bg-[#09090b]">
       <PublicNavbar />
       <main className="mx-auto max-w-md px-4 py-16">
-        <div className="rounded-3xl border border-slate-200 bg-white p-8 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-          <h1 className="text-2xl font-bold">Create your SmartResume account</h1>
-          <p className="mt-1 text-sm text-slate-500">
-            Start free with 3 tailored resumes/month, 5 bonus credits, and your own Smart Reply Inbox alias.
+        <div className="rounded-xl border border-zinc-200 bg-white p-7 shadow-xs dark:border-zinc-800 dark:bg-[#111114]">
+          <BrandMark size={28} />
+          <h1 className="mt-4 text-xl font-semibold tracking-tight text-zinc-950 dark:text-white">
+            Create your account
+          </h1>
+          <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+            Includes 10 free tailored resumes/month (Beta), 5 cover letters, and 5 non-expiring starter credits.
           </p>
 
           {(oauth.google || oauth.github) && (
@@ -69,7 +73,7 @@ export default function SignupPage() {
               {oauth.google && (
                 <a
                   href={`${API_BASE}/api/v1/auth/oauth/google/start`}
-                  className="flex w-full items-center justify-center gap-2 rounded-full border border-slate-300 py-2.5 text-sm font-semibold hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800"
+                  className="flex w-full items-center justify-center gap-2 rounded-lg border border-zinc-300 bg-white py-2 text-sm font-medium text-zinc-800 transition hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800"
                 >
                   Continue with Google
                 </a>
@@ -77,61 +81,69 @@ export default function SignupPage() {
               {oauth.github && (
                 <a
                   href={`${API_BASE}/api/v1/auth/oauth/github/start`}
-                  className="flex w-full items-center justify-center gap-2 rounded-full border border-slate-300 py-2.5 text-sm font-semibold hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800"
+                  className="flex w-full items-center justify-center gap-2 rounded-lg border border-zinc-300 bg-white py-2 text-sm font-medium text-zinc-800 transition hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800"
                 >
                   Continue with GitHub
                 </a>
               )}
-              <div className="relative my-4 text-center text-xs text-slate-400">
-                <span className="bg-white px-2 dark:bg-slate-900">or sign up with email</span>
+              <div className="relative my-4 flex items-center justify-center">
+                <span className="w-full border-t border-zinc-200 dark:border-zinc-800" />
+                <span className="absolute bg-white px-2.5 text-[11px] text-zinc-400 dark:bg-[#111114]">
+                  or sign up with email
+                </span>
               </div>
             </div>
           )}
 
-          <form onSubmit={onSubmit} className="mt-6 space-y-4">
+          <form onSubmit={onSubmit} className="mt-5 space-y-4">
             <div>
-              <label className="text-xs font-semibold uppercase text-slate-500">Full Name</label>
+              <label className="text-xs font-medium text-zinc-700 dark:text-zinc-300">Full Name</label>
               <input
                 required
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
                 placeholder="Alex Rivera"
-                className="mt-1 w-full rounded-xl border border-slate-300 bg-transparent px-3.5 py-2.5 text-sm dark:border-slate-700"
+                className="mt-1.5 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-950 outline-none transition focus:border-zinc-950 focus:ring-2 focus:ring-zinc-950/10 dark:border-zinc-700 dark:bg-zinc-950 dark:text-white dark:focus:border-zinc-300"
               />
             </div>
             <div>
-              <label className="text-xs font-semibold uppercase text-slate-500">Email</label>
+              <label className="text-xs font-medium text-zinc-700 dark:text-zinc-300">Email</label>
               <input
                 type="email"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-300 bg-transparent px-3.5 py-2.5 text-sm dark:border-slate-700"
+                placeholder="name@company.com"
+                className="mt-1.5 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-950 outline-none transition focus:border-zinc-950 focus:ring-2 focus:ring-zinc-950/10 dark:border-zinc-700 dark:bg-zinc-950 dark:text-white dark:focus:border-zinc-300"
               />
             </div>
             <div>
-              <label className="text-xs font-semibold uppercase text-slate-500">Password (8+ chars)</label>
+              <label className="text-xs font-medium text-zinc-700 dark:text-zinc-300">Password (8+ characters)</label>
               <input
                 type="password"
                 required
                 minLength={8}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-300 bg-transparent px-3.5 py-2.5 text-sm dark:border-slate-700"
+                className="mt-1.5 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-950 outline-none transition focus:border-zinc-950 focus:ring-2 focus:ring-zinc-950/10 dark:border-zinc-700 dark:bg-zinc-950 dark:text-white dark:focus:border-zinc-300"
               />
             </div>
-            {error && <p className="text-sm text-rose-600">{error}</p>}
+            {error && (
+              <p className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700 dark:border-rose-900 dark:bg-rose-950/50 dark:text-rose-300">
+                {error}
+              </p>
+            )}
             <button
               type="submit"
               disabled={loading}
-              className="btn-brand w-full rounded-full py-2.5 text-sm font-semibold text-white"
+              className="btn-brand w-full rounded-lg py-2.5 text-sm font-medium disabled:opacity-50"
             >
-              {loading ? "Creating account..." : "Create Free Account →"}
+              {loading ? "Creating account..." : "Create Free Account"}
             </button>
           </form>
 
-          <p className="mt-4 text-center text-[11px] text-slate-400">
-            By signing up you agree to our{" "}
+          <p className="mt-4 text-center text-[11px] text-zinc-400">
+            By continuing you agree to our{" "}
             <Link href="/terms" className="underline">
               Terms
             </Link>{" "}
@@ -142,10 +154,10 @@ export default function SignupPage() {
             .
           </p>
 
-          <p className="mt-4 text-center text-sm text-slate-500">
+          <p className="mt-4 text-center text-xs text-zinc-500 dark:text-zinc-400">
             Already have an account?{" "}
-            <Link href="/login" className="font-semibold text-indigo-600 hover:underline">
-              Log in
+            <Link href="/login" className="font-medium text-zinc-950 underline underline-offset-2 dark:text-white">
+              Sign in
             </Link>
           </p>
         </div>
