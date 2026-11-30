@@ -109,7 +109,7 @@ export default function PreferencesPage() {
     <div className="mx-auto max-w-4xl space-y-6">
       <div>
         <h1 className="text-2xl font-bold">Deterministic Hard-Filters &amp; Work Authorization Matrix</h1>
-        <p className="text-sm text-slate-500">
+        <p className="text-sm text-zinc-500">
           Set either country to <strong>None</strong> if you aren&apos;t applying there — every rule is enforced before scoring.
         </p>
       </div>
@@ -122,40 +122,40 @@ export default function PreferencesPage() {
 
       <form
         onSubmit={save}
-        className="space-y-5 rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900"
+        className="space-y-5 rounded-xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-[#111114]"
       >
         <div>
-          <label className="text-xs font-semibold uppercase text-slate-500">Target Roles (comma-separated)</label>
+          <label className="text-xs font-semibold uppercase text-zinc-500">Target Roles (comma-separated)</label>
           <input
             value={rolesText}
             onChange={(e) => setRolesText(e.target.value)}
-            className="mt-1 w-full rounded-xl border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700"
+            className="mt-1 w-full rounded-xl border border-zinc-300 bg-transparent px-3 py-2 text-sm dark:border-zinc-700"
           />
         </div>
 
         <div className="grid gap-4 md:grid-cols-2">
           <div>
-            <label className="text-xs font-semibold uppercase text-slate-500">Excluded Title Keywords</label>
+            <label className="text-xs font-semibold uppercase text-zinc-500">Excluded Title Keywords</label>
             <input
               value={excludedText}
               onChange={(e) => setExcludedText(e.target.value)}
-              className="mt-1 w-full rounded-xl border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700"
+              className="mt-1 w-full rounded-xl border border-zinc-300 bg-transparent px-3 py-2 text-sm dark:border-zinc-700"
             />
           </div>
           <div>
-            <label className="text-xs font-semibold uppercase text-slate-500">Company Blocklist</label>
+            <label className="text-xs font-semibold uppercase text-zinc-500">Company Blocklist</label>
             <input
               value={blocklistText}
               onChange={(e) => setBlocklistText(e.target.value)}
               placeholder="e.g. DefenseCorp Systems"
-              className="mt-1 w-full rounded-xl border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700"
+              className="mt-1 w-full rounded-xl border border-zinc-300 bg-transparent px-3 py-2 text-sm dark:border-zinc-700"
             />
           </div>
         </div>
 
         {/* Work Modes */}
         <div>
-          <label className="text-xs font-semibold uppercase text-slate-500">Allowed Work Modes</label>
+          <label className="text-xs font-semibold uppercase text-zinc-500">Allowed Work Modes</label>
           <div className="mt-2 flex flex-wrap gap-2">
             {ALL_WORK_MODES.map((wm) => {
               const active = workModes.includes(wm.id);
@@ -166,8 +166,8 @@ export default function PreferencesPage() {
                   onClick={() => toggleWorkMode(wm.id)}
                   className={`rounded-full border px-4 py-1.5 text-xs font-semibold transition ${
                     active
-                      ? "border-indigo-600 bg-indigo-600 text-white"
-                      : "border-slate-300 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                      ? "border-zinc-950 bg-zinc-950 text-white dark:border-white dark:bg-white dark:text-zinc-950"
+                      : "border-zinc-300 text-zinc-600 hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
                   }`}
                 >
                   {active ? "✓ " : ""}
@@ -180,22 +180,22 @@ export default function PreferencesPage() {
 
         <div className="grid gap-4 md:grid-cols-3">
           <div>
-            <label className="text-xs font-semibold uppercase text-slate-500">Min Annual Salary (Optional)</label>
+            <label className="text-xs font-semibold uppercase text-zinc-500">Min Annual Salary (Optional)</label>
             <input
               type="number"
               value={minSalary}
               onChange={(e) => setMinSalary(e.target.value)}
               placeholder="Blank = any (good for co-op)"
-              className="mt-1 w-full rounded-xl border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700"
+              className="mt-1 w-full rounded-xl border border-zinc-300 bg-transparent px-3 py-2 text-sm dark:border-zinc-700"
             />
           </div>
 
           <div>
-            <label className="text-xs font-semibold uppercase text-slate-500">US Work Authorization</label>
+            <label className="text-xs font-semibold uppercase text-zinc-500">US Work Authorization</label>
             <select
               value={usAuth}
               onChange={(e) => setUsAuth(e.target.value)}
-              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+              className="mt-1 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-[#111114]"
             >
               <option value="NONE">None — Not applying in US</option>
               <option value="US_CITIZEN">US Citizen</option>
@@ -207,11 +207,11 @@ export default function PreferencesPage() {
           </div>
 
           <div>
-            <label className="text-xs font-semibold uppercase text-slate-500">Canada Work Authorization</label>
+            <label className="text-xs font-semibold uppercase text-zinc-500">Canada Work Authorization</label>
             <select
               value={caAuth}
               onChange={(e) => setCaAuth(e.target.value)}
-              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+              className="mt-1 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-[#111114]"
             >
               <option value="NONE">None — Not applying in Canada</option>
               <option value="CA_CITIZEN">Canadian Citizen</option>
@@ -224,11 +224,11 @@ export default function PreferencesPage() {
         </div>
 
         <div>
-          <label className="text-xs font-semibold uppercase text-slate-500">Automation Mode</label>
+          <label className="text-xs font-semibold uppercase text-zinc-500">Automation Mode</label>
           <select
             value={mode}
             onChange={(e) => setMode(e.target.value as Prefs["automation_mode"])}
-            className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+            className="mt-1 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-[#111114]"
           >
             <option value="MANUAL">Manual — Tailor &amp; download resumes yourself</option>
             <option value="REVIEW">Review Mode (Recommended) — Inspect diffs &amp; approve 1-by-1</option>

@@ -152,13 +152,13 @@ export default function CoverLettersPage() {
     <div className="mx-auto max-w-5xl space-y-6">
       <div>
         <h1 className="text-2xl font-bold">Cover Letter Studio</h1>
-        <p className="text-sm text-slate-500">
+        <p className="text-sm text-zinc-500">
           Formal 1-page serif business letters grounded in both the saved job description and your tailored resume.
         </p>
       </div>
 
       {kits.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-slate-300 p-12 text-center text-sm text-slate-500 dark:border-slate-700">
+        <div className="rounded-xl border border-dashed border-zinc-300 p-12 text-center text-sm text-zinc-500 dark:border-zinc-700">
           Tailor a resume in{" "}
           <Link href="/app/jobs" className="font-semibold text-indigo-600 underline">
             Job Search
@@ -170,14 +170,14 @@ export default function CoverLettersPage() {
           first — its job description and tailored resume will automatically appear here.
         </div>
       ) : (
-        <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+        <div className="space-y-4 rounded-xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-[#111114]">
           <div className="grid gap-3 md:grid-cols-2">
             <div>
-              <label className="text-xs font-semibold uppercase text-slate-500">Tailored Application Kit</label>
+              <label className="text-xs font-semibold uppercase text-zinc-500">Tailored Application Kit</label>
               <select
                 value={selectedId}
                 onChange={(e) => handleSelectChange(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+                className="mt-1 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-[#111114]"
               >
                 {kits.map((k) => (
                   <option key={k.id} value={k.id}>
@@ -187,11 +187,11 @@ export default function CoverLettersPage() {
               </select>
             </div>
             <div>
-              <label className="text-xs font-semibold uppercase text-slate-500">Writing Tone</label>
+              <label className="text-xs font-semibold uppercase text-zinc-500">Writing Tone</label>
               <select
                 value={tone}
                 onChange={(e) => setTone(e.target.value as "professional" | "friendly" | "confident")}
-                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+                className="mt-1 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-[#111114]"
               >
                 <option value="confident">Confident &amp; Direct</option>
                 <option value="professional">Professional</option>
@@ -202,7 +202,7 @@ export default function CoverLettersPage() {
 
           <div>
             <div className="flex items-center justify-between">
-              <label className="text-xs font-semibold uppercase text-slate-500">
+              <label className="text-xs font-semibold uppercase text-zinc-500">
                 Linked Job Description (auto-loaded from kit)
               </label>
               {jd.trim() && (
@@ -216,7 +216,7 @@ export default function CoverLettersPage() {
               value={jd}
               onChange={(e) => setJd(e.target.value)}
               placeholder="Job description auto-loads from your tailored kit..."
-              className="mt-1 w-full rounded-xl border border-slate-300 bg-transparent p-3 text-xs leading-relaxed dark:border-slate-700"
+              className="mt-1 w-full rounded-xl border border-zinc-300 bg-transparent p-3 text-xs leading-relaxed dark:border-zinc-700"
             />
           </div>
 
@@ -247,7 +247,7 @@ export default function CoverLettersPage() {
                   type="button"
                   disabled={downloadingFmt !== null}
                   onClick={() => downloadFormat("pdf")}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-zinc-950 px-3.5 py-2 text-xs font-medium text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 disabled:opacity-50"
                 >
                   {downloadingFmt === "pdf" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />} PDF
                 </button>
@@ -255,7 +255,7 @@ export default function CoverLettersPage() {
                   type="button"
                   disabled={downloadingFmt !== null}
                   onClick={() => downloadFormat("docx")}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-slate-300 px-4 py-2 text-xs font-semibold hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:hover:bg-slate-800"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-zinc-300 px-4 py-2 text-xs font-semibold hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:hover:bg-zinc-800"
                 >
                   {downloadingFmt === "docx" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />} DOCX
                 </button>
@@ -263,14 +263,14 @@ export default function CoverLettersPage() {
                   type="button"
                   disabled={downloadingFmt !== null}
                   onClick={() => downloadFormat("txt")}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-slate-300 px-4 py-2 text-xs font-semibold hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:hover:bg-slate-800"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-zinc-300 px-4 py-2 text-xs font-semibold hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:hover:bg-zinc-800"
                 >
                   {downloadingFmt === "txt" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />} TXT
                 </button>
                 <button
                   type="button"
                   onClick={copyLetter}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-slate-300 px-4 py-2 text-xs font-semibold hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-zinc-300 px-4 py-2 text-xs font-semibold hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-800"
                 >
                   {copied ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
                   {copied ? "Copied!" : "Copy"}
@@ -278,7 +278,7 @@ export default function CoverLettersPage() {
                 <button
                   type="button"
                   onClick={() => setEditing((v) => !v)}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-slate-300 px-4 py-2 text-xs font-semibold hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-zinc-300 px-4 py-2 text-xs font-semibold hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-800"
                 >
                   {editing ? <Eye className="h-3.5 w-3.5" /> : <Pencil className="h-3.5 w-3.5" />}
                   {editing ? "1-Page Preview" : "Edit Text"}
@@ -294,7 +294,7 @@ export default function CoverLettersPage() {
                   rows={18}
                   value={letter}
                   onChange={(e) => setLetter(e.target.value)}
-                  className="w-full rounded-2xl border border-slate-200 bg-slate-50 p-5 font-serif text-sm leading-relaxed dark:border-slate-700 dark:bg-slate-950"
+                  className="w-full rounded-xl border border-zinc-200 bg-zinc-50 p-5 font-serif text-sm leading-relaxed dark:border-zinc-700 dark:bg-[#09090b]"
                 />
                 <div className="flex justify-end">
                   <button

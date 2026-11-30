@@ -243,7 +243,7 @@ export default function AccountSettingsPage() {
     <div className="mx-auto max-w-4xl space-y-6">
       <div>
         <h1 className="text-2xl font-bold">Account Settings</h1>
-        <p className="text-sm text-slate-500">
+        <p className="text-sm text-zinc-500">
           Update your display name, resume contact details, password, and active sessions.
         </p>
       </div>
@@ -251,13 +251,13 @@ export default function AccountSettingsPage() {
       {/* Section 1: Name & Resume Contact Details */}
       <form
         onSubmit={saveProfile}
-        className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900"
+        className="space-y-4 rounded-xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-[#111114]"
       >
         <div className="flex items-center gap-2">
           <User className="h-4 w-4 text-indigo-600" />
           <h2 className="font-bold">Name &amp; Resume Contact Info</h2>
         </div>
-        <p className="text-xs text-slate-500">
+        <p className="text-xs text-zinc-500">
           Used on your account and automatically placed in the header of every tailored resume &amp; cover letter.
         </p>
 
@@ -274,69 +274,69 @@ export default function AccountSettingsPage() {
 
         <div className="grid gap-4 md:grid-cols-2">
           <div>
-            <label className="text-xs font-semibold uppercase text-slate-500">Full Name</label>
+            <label className="text-xs font-semibold uppercase text-zinc-500">Full Name</label>
             <input
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
               placeholder="e.g. John Doe"
               required
-              className="mt-1 w-full rounded-xl border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700"
+              className="mt-1 w-full rounded-xl border border-zinc-300 bg-transparent px-3 py-2 text-sm dark:border-zinc-700"
             />
           </div>
           <div>
-            <label className="text-xs font-semibold uppercase text-slate-500">Headline (Optional)</label>
+            <label className="text-xs font-semibold uppercase text-zinc-500">Headline (Optional)</label>
             <input
               value={headline}
               onChange={(e) => setHeadline(e.target.value)}
               placeholder="e.g. CS Student · Backend & AI Systems"
-              className="mt-1 w-full rounded-xl border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700"
+              className="mt-1 w-full rounded-xl border border-zinc-300 bg-transparent px-3 py-2 text-sm dark:border-zinc-700"
             />
           </div>
           <div>
-            <label className="text-xs font-semibold uppercase text-slate-500">Phone</label>
+            <label className="text-xs font-semibold uppercase text-zinc-500">Phone</label>
             <input
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
               placeholder="(672) 555-0123"
-              className="mt-1 w-full rounded-xl border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700"
+              className="mt-1 w-full rounded-xl border border-zinc-300 bg-transparent px-3 py-2 text-sm dark:border-zinc-700"
             />
           </div>
           <div>
-            <label className="text-xs font-semibold uppercase text-slate-500">Location</label>
+            <label className="text-xs font-semibold uppercase text-zinc-500">Location</label>
             <input
               value={location}
               onChange={(e) => setLocation(e.target.value)}
               placeholder="e.g. Burnaby, BC"
-              className="mt-1 w-full rounded-xl border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700"
+              className="mt-1 w-full rounded-xl border border-zinc-300 bg-transparent px-3 py-2 text-sm dark:border-zinc-700"
             />
           </div>
           <div>
-            <label className="text-xs font-semibold uppercase text-slate-500">GitHub URL</label>
+            <label className="text-xs font-semibold uppercase text-zinc-500">GitHub URL</label>
             <input
               value={githubUrl}
               onChange={(e) => setGithubUrl(e.target.value)}
               placeholder="github.com/username"
-              className="mt-1 w-full rounded-xl border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700"
+              className="mt-1 w-full rounded-xl border border-zinc-300 bg-transparent px-3 py-2 text-sm dark:border-zinc-700"
             />
           </div>
           <div>
-            <label className="text-xs font-semibold uppercase text-slate-500">LinkedIn URL</label>
+            <label className="text-xs font-semibold uppercase text-zinc-500">LinkedIn URL</label>
             <input
               value={linkedinUrl}
               onChange={(e) => setLinkedinUrl(e.target.value)}
               placeholder="linkedin.com/in/username"
-              className="mt-1 w-full rounded-xl border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700"
+              className="mt-1 w-full rounded-xl border border-zinc-300 bg-transparent px-3 py-2 text-sm dark:border-zinc-700"
             />
           </div>
         </div>
 
         <div>
-          <label className="text-xs font-semibold uppercase text-slate-500">Portfolio / Website URL</label>
+          <label className="text-xs font-semibold uppercase text-zinc-500">Portfolio / Website URL</label>
           <input
             value={portfolioUrl}
             onChange={(e) => setPortfolioUrl(e.target.value)}
             placeholder="yourdomain.me"
-            className="mt-1 w-full rounded-xl border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700"
+            className="mt-1 w-full rounded-xl border border-zinc-300 bg-transparent px-3 py-2 text-sm dark:border-zinc-700"
           />
         </div>
 
@@ -353,7 +353,7 @@ export default function AccountSettingsPage() {
       {/* Section 2: Change Password */}
       <form
         onSubmit={changePassword}
-        className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900"
+        className="space-y-4 rounded-xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-[#111114]"
       >
         <div className="flex items-center gap-2">
           <KeyRound className="h-4 w-4 text-indigo-600" />
@@ -373,17 +373,17 @@ export default function AccountSettingsPage() {
 
         <div className="grid gap-4 md:grid-cols-3">
           <div>
-            <label className="text-xs font-semibold uppercase text-slate-500">Current Password</label>
+            <label className="text-xs font-semibold uppercase text-zinc-500">Current Password</label>
             <input
               type="password"
               value={currentPassword}
               onChange={(e) => setCurrentPassword(e.target.value)}
               required
-              className="mt-1 w-full rounded-xl border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700"
+              className="mt-1 w-full rounded-xl border border-zinc-300 bg-transparent px-3 py-2 text-sm dark:border-zinc-700"
             />
           </div>
           <div>
-            <label className="text-xs font-semibold uppercase text-slate-500">New Password</label>
+            <label className="text-xs font-semibold uppercase text-zinc-500">New Password</label>
             <input
               type="password"
               value={newPassword}
@@ -391,18 +391,18 @@ export default function AccountSettingsPage() {
               minLength={8}
               required
               placeholder="Min 8 characters"
-              className="mt-1 w-full rounded-xl border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700"
+              className="mt-1 w-full rounded-xl border border-zinc-300 bg-transparent px-3 py-2 text-sm dark:border-zinc-700"
             />
           </div>
           <div>
-            <label className="text-xs font-semibold uppercase text-slate-500">Confirm New Password</label>
+            <label className="text-xs font-semibold uppercase text-zinc-500">Confirm New Password</label>
             <input
               type="password"
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
               minLength={8}
               required
-              className="mt-1 w-full rounded-xl border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700"
+              className="mt-1 w-full rounded-xl border border-zinc-300 bg-transparent px-3 py-2 text-sm dark:border-zinc-700"
             />
           </div>
         </div>
@@ -410,7 +410,7 @@ export default function AccountSettingsPage() {
         <button
           type="submit"
           disabled={savingPw}
-          className="inline-flex items-center gap-1.5 rounded-full bg-slate-900 px-6 py-2 text-sm font-semibold text-white hover:bg-slate-800 dark:bg-indigo-600 dark:hover:bg-indigo-500"
+          className="inline-flex items-center gap-1.5 rounded-full bg-zinc-950 px-5 py-2 text-xs font-medium text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200"
         >
           {savingPw && <Loader2 className="h-4 w-4 animate-spin" />}
           {savingPw ? "Updating..." : "Update Password"}
@@ -418,29 +418,29 @@ export default function AccountSettingsPage() {
       </form>
 
       {/* Section 3: Account Identity & Sessions */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+      <div className="rounded-xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-[#111114]">
         <div className="flex items-center gap-2">
           <ShieldCheck className="h-4 w-4 text-indigo-600" />
           <h2 className="font-bold">Account &amp; Sessions</h2>
         </div>
 
         <div className="mt-4 grid gap-3 text-sm sm:grid-cols-3">
-          <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-950/60">
-            <div className="text-[11px] font-semibold uppercase text-slate-500">Email</div>
+          <div className="rounded-xl bg-zinc-50 p-3 dark:bg-[#09090b]/70">
+            <div className="text-[11px] font-semibold uppercase text-zinc-500">Email</div>
             <div className="mt-0.5 truncate font-medium">{me?.email || "—"}</div>
           </div>
-          <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-950/60">
-            <div className="text-[11px] font-semibold uppercase text-slate-500">Smart Inbox Alias</div>
+          <div className="rounded-xl bg-zinc-50 p-3 dark:bg-[#09090b]/70">
+            <div className="text-[11px] font-semibold uppercase text-zinc-500">Smart Inbox Alias</div>
             <div className="mt-0.5 truncate font-mono-code text-xs">{me?.inbox_alias || "—"}</div>
           </div>
-          <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-950/60">
-            <div className="text-[11px] font-semibold uppercase text-slate-500">Current Plan</div>
+          <div className="rounded-xl bg-zinc-50 p-3 dark:bg-[#09090b]/70">
+            <div className="text-[11px] font-semibold uppercase text-zinc-500">Current Plan</div>
             <div className="mt-0.5 font-semibold uppercase text-indigo-600 dark:text-indigo-400">{planCode}</div>
           </div>
         </div>
 
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4 dark:border-slate-800">
-          <div className="text-xs text-slate-500">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-zinc-100 pt-4 dark:border-zinc-800">
+          <div className="text-xs text-zinc-500">
             Revoke all refresh tokens across every browser and device immediately.
           </div>
           <button
@@ -454,8 +454,8 @@ export default function AccountSettingsPage() {
           </button>
         </div>
 
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4 dark:border-slate-800">
-          <div className="text-xs text-slate-500">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-zinc-100 pt-4 dark:border-zinc-800">
+          <div className="text-xs text-zinc-500">
             {verifyMsg ? (
               <span className="font-semibold text-emerald-600">{verifyMsg}</span>
             ) : (
@@ -465,7 +465,7 @@ export default function AccountSettingsPage() {
           <button
             type="button"
             onClick={sendVerifyEmail}
-            className="inline-flex items-center gap-1.5 rounded-full border border-slate-300 px-4 py-1.5 text-xs font-semibold hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800"
+            className="inline-flex items-center gap-1.5 rounded-full border border-zinc-300 px-4 py-1.5 text-xs font-semibold hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-800"
           >
             <MailCheck className="h-3.5 w-3.5" /> Send Verification Email
           </button>
@@ -473,7 +473,7 @@ export default function AccountSettingsPage() {
       </div>
 
       {/* Section 4: Chrome Extension API Tokens */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+      <div className="rounded-xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-[#111114]">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Puzzle className="h-4 w-4 text-indigo-600" />
@@ -489,7 +489,7 @@ export default function AccountSettingsPage() {
             Generate Extension Token
           </button>
         </div>
-        <p className="mt-1 text-xs text-slate-500">
+        <p className="mt-1 text-xs text-zinc-500">
           Paste this personal token into the SmartResume Chrome Extension popup to autofill Workday, Greenhouse, Lever, and LinkedIn forms.
         </p>
 
@@ -511,7 +511,7 @@ export default function AccountSettingsPage() {
             {extTokens.map((t) => (
               <div
                 key={t.id}
-                className="flex items-center justify-between rounded-xl bg-slate-50 px-3 py-2 text-xs dark:bg-slate-950/60"
+                className="flex items-center justify-between rounded-xl bg-zinc-50 px-3 py-2 text-xs dark:bg-[#09090b]/70"
               >
                 <span>
                   <strong>{t.label}</strong> · Created {new Date(t.created_at).toLocaleDateString()}
@@ -530,11 +530,11 @@ export default function AccountSettingsPage() {
       </div>
 
       {/* Section 5: Data Ownership (GDPR Export & Delete Account) */}
-      <div className="space-y-4 rounded-2xl border border-rose-200 bg-white p-6 dark:border-rose-900/60 dark:bg-slate-900">
+      <div className="space-y-4 rounded-xl border border-rose-200 bg-white p-6 dark:border-rose-900/60 dark:bg-[#111114]">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="font-bold">Data Export &amp; Privacy</h2>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-zinc-500">
               Download a full JSON archive of your profile, ExperienceGraph, tailored kits, applications, and credit ledger.
             </p>
           </div>
@@ -542,7 +542,7 @@ export default function AccountSettingsPage() {
             type="button"
             onClick={exportData}
             disabled={exporting}
-            className="inline-flex items-center gap-1.5 rounded-full border border-slate-300 px-4 py-1.5 text-xs font-semibold hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800"
+            className="inline-flex items-center gap-1.5 rounded-full border border-zinc-300 px-4 py-1.5 text-xs font-semibold hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-800"
           >
             {exporting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
             Export My Data (.json)
@@ -551,7 +551,7 @@ export default function AccountSettingsPage() {
 
         <div className="border-t border-rose-100 pt-4 dark:border-rose-950">
           <div className="text-xs font-bold text-rose-600">Danger Zone: Permanently Delete Account</div>
-          <p className="mt-0.5 text-xs text-slate-500">
+          <p className="mt-0.5 text-xs text-zinc-500">
             Type <code>DELETE</code> below to permanently erase your account, resumes, S3 files, and cancel any active subscription.
           </p>
           {deleteErr && <p className="mt-2 text-xs font-medium text-rose-600">{deleteErr}</p>}

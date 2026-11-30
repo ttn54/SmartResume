@@ -169,7 +169,7 @@ export default function ReviewQueuePage() {
     <div className="mx-auto max-w-6xl space-y-6">
       <div>
         <h1 className="text-2xl font-bold">Application Review &amp; Readiness Queue</h1>
-        <p className="text-sm text-slate-500">
+        <p className="text-sm text-zinc-500">
           See exactly what you match, what you&apos;re missing, and why your tailored resume is stronger before you apply.
         </p>
       </div>
@@ -181,7 +181,7 @@ export default function ReviewQueuePage() {
       )}
 
       {items.length === 0 && (
-        <div className="rounded-2xl border border-dashed border-slate-300 p-10 text-center text-sm text-slate-500 dark:border-slate-700">
+        <div className="rounded-xl border border-dashed border-zinc-300 p-10 text-center text-sm text-zinc-500 dark:border-zinc-700">
           Queue is empty — go to{" "}
           <Link href="/app/jobs" className="font-semibold text-indigo-600 underline">
             Job Search
@@ -206,10 +206,10 @@ export default function ReviewQueuePage() {
         return (
           <div
             key={item.match_id}
-            className="space-y-5 rounded-xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900"
+            className="space-y-5 rounded-xl border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-[#111114]"
           >
             {/* Header & Context-Aware Action Bar */}
-            <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-100 pb-4 dark:border-slate-800">
+            <div className="flex flex-wrap items-start justify-between gap-4 border-b border-zinc-100 pb-4 dark:border-zinc-800">
               <div>
                 <div className="flex flex-wrap items-center gap-2">
                   <h2 className="text-lg font-bold">
@@ -222,11 +222,11 @@ export default function ReviewQueuePage() {
                       {item.ats_delta > 0 ? ` (+${item.ats_delta})` : ""}
                     </span>
                   )}
-                  <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold uppercase text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                  <span className="rounded-full bg-zinc-100 px-2.5 py-0.5 text-[11px] font-semibold uppercase text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
                     {item.ats_provider}
                   </span>
                 </div>
-                <p className="mt-1 text-xs text-slate-500">
+                <p className="mt-1 text-xs text-zinc-500">
                   {item.location} · Overall Fit: <strong>{item.overall_score}/100</strong>
                   {isManualPortal && (
                     <span className="ml-2 text-amber-600 dark:text-amber-400">
@@ -257,7 +257,7 @@ export default function ReviewQueuePage() {
                         `cover_letter_${slug}.pdf`
                       )
                     }
-                    className="inline-flex items-center gap-1.5 rounded-full border border-slate-300 px-3.5 py-2 text-xs font-semibold hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-zinc-300 px-3.5 py-2 text-xs font-semibold hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-800"
                   >
                     <Download className="h-3.5 w-3.5" /> Cover Letter PDF
                   </button>
@@ -276,7 +276,7 @@ export default function ReviewQueuePage() {
                     href={item.apply_url}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex items-center gap-1 rounded-full border border-slate-300 px-3.5 py-2 text-xs font-semibold hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800"
+                    className="inline-flex items-center gap-1 rounded-full border border-zinc-300 px-3.5 py-2 text-xs font-semibold hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-800"
                   >
                     Open Portal <ExternalLink className="h-3.5 w-3.5" />
                   </a>
@@ -299,7 +299,7 @@ export default function ReviewQueuePage() {
                 )}
                 <button
                   onClick={() => skip(item.match_id)}
-                  className="inline-flex items-center gap-1 rounded-full border border-slate-300 px-3 py-2 text-xs font-medium text-slate-500 hover:text-rose-600 dark:border-slate-700"
+                  className="inline-flex items-center gap-1 rounded-full border border-zinc-300 px-3 py-2 text-xs font-medium text-zinc-500 hover:text-rose-600 dark:border-zinc-700"
                 >
                   <SkipForward className="h-3.5 w-3.5" /> Skip
                 </button>
@@ -309,7 +309,7 @@ export default function ReviewQueuePage() {
             {/* 3-Column Coaching Scorecard: Strengths | Gaps | Why Tailored Is Better */}
             <div className="grid gap-4 lg:grid-cols-3">
               {/* Column 1: What You Did Well */}
-              <div className="rounded-2xl border border-emerald-200/80 bg-emerald-50/40 p-4 dark:border-emerald-900/60 dark:bg-emerald-950/20">
+              <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/40 p-4 dark:border-emerald-900/60 dark:bg-emerald-950/20">
                 <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-emerald-700 dark:text-emerald-400">
                   <CheckCircle2 className="h-4 w-4" /> What You Did Well
                 </div>
@@ -325,7 +325,7 @@ export default function ReviewQueuePage() {
                     ))}
                   </div>
                 ) : (
-                  <p className="mt-2 text-xs text-slate-500">Strong foundational CS/project match.</p>
+                  <p className="mt-2 text-xs text-zinc-500">Strong foundational CS/project match.</p>
                 )}
                 {item.passed_checks.length > 0 && (
                   <ul className="mt-3 space-y-1 text-[11px] text-emerald-800/90 dark:text-emerald-300/90">
@@ -337,7 +337,7 @@ export default function ReviewQueuePage() {
               </div>
 
               {/* Column 2: What You're Missing (Honest Gaps) */}
-              <div className="rounded-2xl border border-amber-200/80 bg-amber-50/40 p-4 dark:border-amber-900/60 dark:bg-amber-950/20">
+              <div className="rounded-xl border border-amber-200/80 bg-amber-50/40 p-4 dark:border-amber-900/60 dark:bg-amber-950/20">
                 <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-amber-700 dark:text-amber-400">
                   <AlertTriangle className="h-4 w-4" /> What You&apos;re Missing
                 </div>
@@ -353,7 +353,7 @@ export default function ReviewQueuePage() {
                         </span>
                       ))}
                     </div>
-                    <p className="mt-2.5 text-[11px] text-slate-600 dark:text-slate-400">
+                    <p className="mt-2.5 text-[11px] text-zinc-600 dark:text-zinc-400">
                       Kept off your resume to stay 100% honest — prep a quick transferable example if asked in an interview.
                     </p>
                   </>
@@ -372,11 +372,11 @@ export default function ReviewQueuePage() {
               </div>
 
               {/* Column 3: Why This Tailored Resume Is Better */}
-              <div className="rounded-2xl border border-indigo-200/80 bg-indigo-50/40 p-4 dark:border-indigo-900/60 dark:bg-indigo-950/20">
+              <div className="rounded-xl border border-indigo-200/80 bg-indigo-50/40 p-4 dark:border-indigo-900/60 dark:bg-indigo-950/20">
                 <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-indigo-700 dark:text-indigo-400">
                   <Sparkles className="h-4 w-4" /> Why Tailored Version Is Better
                 </div>
-                <ul className="mt-2.5 space-y-1.5 text-xs text-slate-700 dark:text-slate-300">
+                <ul className="mt-2.5 space-y-1.5 text-xs text-zinc-700 dark:text-zinc-300">
                   {item.why_better.map((reason, idx) => (
                     <li key={idx} className="flex items-start gap-1.5">
                       <span className="mt-0.5 text-indigo-600 dark:text-indigo-400">→</span>
@@ -385,7 +385,7 @@ export default function ReviewQueuePage() {
                   ))}
                 </ul>
                 {item.projects_ordered.length > 0 && (
-                  <div className="mt-3 border-t border-indigo-200/60 pt-2 text-[11px] text-slate-500 dark:border-indigo-900">
+                  <div className="mt-3 border-t border-indigo-200/60 pt-2 text-[11px] text-zinc-500 dark:border-indigo-900">
                     <strong>Project order:</strong>{" "}
                     {item.projects_ordered.map((p, i) => `#${i + 1} ${p.name}`).join(" · ")}
                   </div>
@@ -394,14 +394,14 @@ export default function ReviewQueuePage() {
             </div>
 
             {/* Collapsible Clean Bullet-by-Bullet Verification (Real Bold, No Raw **) */}
-            <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-950/40">
+            <div className="rounded-xl border border-zinc-200 bg-zinc-50/70 p-4 dark:border-zinc-800 dark:bg-[#09090b]/40">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <button
                   type="button"
                   onClick={() =>
                     setExpandedDiff((prev) => ({ ...prev, [item.match_id]: !prev[item.match_id] }))
                   }
-                  className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-slate-700 hover:text-indigo-600 dark:text-slate-200"
+                  className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-zinc-700 hover:text-indigo-600 dark:text-zinc-200"
                 >
                   <FileDiff className="h-4 w-4 text-indigo-600" />
                   Bullet-by-Bullet Verification ({item.diff.length} citations · {rewrittenCount} rewritten)
@@ -416,8 +416,8 @@ export default function ReviewQueuePage() {
                     }
                     className={`rounded-full px-3 py-1 text-[11px] font-semibold ${
                       filterRewritten
-                        ? "bg-indigo-600 text-white"
-                        : "border border-slate-300 text-slate-600 dark:border-slate-700 dark:text-slate-300"
+                        ? "bg-zinc-950 text-white dark:bg-white dark:text-zinc-950"
+                        : "border border-zinc-300 text-zinc-600 dark:border-zinc-700 dark:text-zinc-300"
                     }`}
                   >
                     {filterRewritten ? "Showing Rewritten Only" : "Filter: Rewritten Only"}
@@ -430,10 +430,10 @@ export default function ReviewQueuePage() {
                   {visibleDiffs.map((d, idx) => (
                     <div
                       key={idx}
-                      className="rounded-xl border border-slate-200 bg-white p-3.5 text-xs dark:border-slate-800 dark:bg-slate-900"
+                      className="rounded-xl border border-zinc-200 bg-white p-3.5 text-xs dark:border-zinc-800 dark:bg-[#111114]"
                     >
                       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-1 font-semibold text-slate-600 dark:text-slate-300">
+                        <span className="inline-flex items-center gap-1 font-semibold text-zinc-600 dark:text-zinc-300">
                           <ShieldCheck className="h-3.5 w-3.5 text-emerald-500" />
                           {d.citation_label}
                         </span>
@@ -455,18 +455,18 @@ export default function ReviewQueuePage() {
                       {d.change_type === "rewritten" ? (
                         <div className="grid gap-3 md:grid-cols-2">
                           <div>
-                            <div className="mb-1 text-[10px] font-bold uppercase text-slate-400">Original</div>
-                            <p className="text-slate-500 line-through">{d.original_text}</p>
+                            <div className="mb-1 text-[10px] font-bold uppercase text-zinc-400">Original</div>
+                            <p className="text-zinc-500 line-through">{d.original_text}</p>
                           </div>
                           <div className="border-l border-indigo-200 pl-3 dark:border-indigo-900">
                             <div className="mb-1 text-[10px] font-bold uppercase text-indigo-600">Tailored</div>
-                            <p className="leading-relaxed text-slate-800 dark:text-slate-100">
+                            <p className="leading-relaxed text-zinc-900 dark:text-zinc-100">
                               <RenderHighlightedText text={d.tailored_text} />
                             </p>
                           </div>
                         </div>
                       ) : (
-                        <p className="leading-relaxed text-slate-800 dark:text-slate-100">
+                        <p className="leading-relaxed text-zinc-900 dark:text-zinc-100">
                           <RenderHighlightedText text={d.tailored_text} />
                         </p>
                       )}
@@ -479,7 +479,7 @@ export default function ReviewQueuePage() {
             {/* Pre-Filled ATS Questions */}
             {Object.keys(item.prefilled_answers || {}).length > 0 && (
               <div className="space-y-2.5">
-                <div className="text-xs font-bold uppercase tracking-wide text-slate-500">
+                <div className="text-xs font-bold uppercase tracking-wide text-zinc-500">
                   ATS Screening Questions (Auto-Saved to Answer Library)
                 </div>
                 {Object.entries(item.prefilled_answers).map(([q, info]) => (
@@ -499,7 +499,7 @@ export default function ReviewQueuePage() {
                         }))
                       }
                       placeholder="Type answer — automatically saved for future applications"
-                      className="w-full rounded-xl border border-slate-300 bg-transparent px-3 py-1.5 text-xs dark:border-slate-700"
+                      className="w-full rounded-xl border border-zinc-300 bg-transparent px-3 py-1.5 text-xs dark:border-zinc-700"
                     />
                   </div>
                 ))}

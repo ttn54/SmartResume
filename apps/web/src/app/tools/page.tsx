@@ -118,7 +118,7 @@ export default function FreeToolsPage() {
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <h1 className="text-3xl font-bold">Free Multi-Industry Career Tools</h1>
-            <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
+            <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-300">
               Zero signup required — built on SmartResume&apos;s deterministic ATS scanner, formal 1-page cover letter
               renderer, and fact-grounded AI writer.
             </p>
@@ -147,8 +147,8 @@ export default function FreeToolsPage() {
               }}
               className={`rounded-full px-4 py-2 text-sm font-semibold transition ${
                 tab === t.id
-                  ? "bg-indigo-600 text-white"
-                  : "border border-slate-200 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                  ? "bg-zinc-950 text-white dark:bg-white dark:text-zinc-950"
+                  : "border border-zinc-200 bg-white text-zinc-700 dark:border-zinc-700 dark:bg-[#111114] dark:text-zinc-200"
               }`}
             >
               {t.label}
@@ -156,23 +156,23 @@ export default function FreeToolsPage() {
           ))}
         </div>
 
-        <div className="mt-6 space-y-4 rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+        <div className="mt-6 space-y-4 rounded-xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-[#111114]">
           {tab === "bullet" ? (
             <div className="grid gap-4 md:grid-cols-3">
               <div>
-                <label className="text-xs font-semibold uppercase text-slate-500">Target Role / Industry</label>
+                <label className="text-xs font-semibold uppercase text-zinc-500">Target Role / Industry</label>
                 <input
                   value={bulletRole}
                   onChange={(e) => setBulletRole(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-slate-300 bg-transparent px-3.5 py-2.5 text-sm dark:border-slate-700"
+                  className="mt-1 w-full rounded-xl border border-zinc-300 bg-transparent px-3.5 py-2.5 text-sm dark:border-zinc-700"
                 />
               </div>
               <div className="md:col-span-2">
-                <label className="text-xs font-semibold uppercase text-slate-500">Original Resume Bullet</label>
+                <label className="text-xs font-semibold uppercase text-zinc-500">Original Resume Bullet</label>
                 <input
                   value={bullet}
                   onChange={(e) => setBullet(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-slate-300 bg-transparent px-3.5 py-2.5 text-sm dark:border-slate-700"
+                  className="mt-1 w-full rounded-xl border border-zinc-300 bg-transparent px-3.5 py-2.5 text-sm dark:border-zinc-700"
                 />
               </div>
             </div>
@@ -184,24 +184,24 @@ export default function FreeToolsPage() {
                     value={candidateName}
                     onChange={(e) => setCandidateName(e.target.value)}
                     placeholder="Your Full Name"
-                    className="rounded-xl border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700"
+                    className="rounded-xl border border-zinc-300 bg-transparent px-3 py-2 text-sm dark:border-zinc-700"
                   />
                   <input
                     value={targetRole}
                     onChange={(e) => setTargetRole(e.target.value)}
                     placeholder="Target Role"
-                    className="rounded-xl border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700"
+                    className="rounded-xl border border-zinc-300 bg-transparent px-3 py-2 text-sm dark:border-zinc-700"
                   />
                   <input
                     value={targetCompany}
                     onChange={(e) => setTargetCompany(e.target.value)}
                     placeholder="Target Company"
-                    className="rounded-xl border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700"
+                    className="rounded-xl border border-zinc-300 bg-transparent px-3 py-2 text-sm dark:border-zinc-700"
                   />
                   <select
                     value={tone}
                     onChange={(e) => setTone(e.target.value as "confident" | "professional" | "friendly")}
-                    className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+                    className="rounded-xl border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-[#111114]"
                   >
                     <option value="confident">Tone: Confident</option>
                     <option value="professional">Tone: Professional</option>
@@ -211,7 +211,7 @@ export default function FreeToolsPage() {
               )}
 
               {tab === "ats" && (
-                <label className="flex cursor-pointer items-center justify-center gap-2 rounded-2xl border border-dashed border-indigo-400 bg-indigo-50/40 px-4 py-3 text-xs font-semibold text-indigo-700 hover:bg-indigo-50 dark:border-indigo-900 dark:bg-indigo-950/30 dark:text-indigo-300">
+                <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-indigo-400 bg-indigo-50/40 px-4 py-3 text-xs font-semibold text-indigo-700 hover:bg-indigo-50 dark:border-indigo-900 dark:bg-indigo-950/30 dark:text-indigo-300">
                   <FileUp className="h-4 w-4" />
                   {atsFile ? `Uploaded: ${atsFile.name} (click to replace)` : "Upload Resume PDF / DOCX / TXT (optional — or paste text below)"}
                   <input
@@ -225,22 +225,22 @@ export default function FreeToolsPage() {
 
               <div className="grid gap-4 md:grid-cols-2">
                 <div>
-                  <label className="text-xs font-semibold uppercase text-slate-500">Your Resume / Experience</label>
+                  <label className="text-xs font-semibold uppercase text-zinc-500">Your Resume / Experience</label>
                   <textarea
                     rows={6}
                     value={resumeText}
                     onChange={(e) => setResumeText(e.target.value)}
                     disabled={tab === "ats" && Boolean(atsFile)}
-                    className="mt-1 w-full rounded-xl border border-slate-300 bg-transparent p-3 text-sm disabled:opacity-50 dark:border-slate-700"
+                    className="mt-1 w-full rounded-xl border border-zinc-300 bg-transparent p-3 text-sm disabled:opacity-50 dark:border-zinc-700"
                   />
                 </div>
                 <div>
-                  <label className="text-xs font-semibold uppercase text-slate-500">Target Job Description</label>
+                  <label className="text-xs font-semibold uppercase text-zinc-500">Target Job Description</label>
                   <textarea
                     rows={6}
                     value={jdText}
                     onChange={(e) => setJdText(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-slate-300 bg-transparent p-3 text-sm dark:border-slate-700"
+                    className="mt-1 w-full rounded-xl border border-zinc-300 bg-transparent p-3 text-sm dark:border-zinc-700"
                   />
                 </div>
               </div>
@@ -271,11 +271,11 @@ export default function FreeToolsPage() {
           </div>
 
           {ats && (
-            <div className="mt-4 grid gap-4 rounded-2xl bg-slate-50 p-5 dark:bg-slate-950/60 md:grid-cols-3">
+            <div className="mt-4 grid gap-4 rounded-xl bg-zinc-50 p-5 dark:bg-[#09090b]/70 md:grid-cols-3">
               <div>
-                <div className="text-xs text-slate-500">ATS Compatibility Score</div>
+                <div className="text-xs text-zinc-500">ATS Compatibility Score</div>
                 <div className="mt-1 text-4xl font-extrabold text-indigo-600">{ats.score}/100</div>
-                <div className="mt-1 text-xs text-slate-500">{ats.word_count} words</div>
+                <div className="mt-1 text-xs text-zinc-500">{ats.word_count} words</div>
               </div>
               <div>
                 <div className="text-xs font-semibold text-emerald-700">Matched Keywords</div>
@@ -302,10 +302,10 @@ export default function FreeToolsPage() {
 
           {result && (
             <div className="space-y-3">
-              <pre className="whitespace-pre-wrap rounded-2xl bg-slate-50 p-5 font-serif text-sm leading-relaxed dark:bg-slate-950/60">
+              <pre className="whitespace-pre-wrap rounded-xl bg-zinc-50 p-5 font-serif text-sm leading-relaxed dark:bg-[#09090b]/70">
                 {result}
               </pre>
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-indigo-200 bg-indigo-50/70 px-4 py-3 text-xs dark:border-indigo-900 dark:bg-indigo-950/40">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-200 bg-indigo-50/70 px-4 py-3 text-xs dark:border-indigo-900 dark:bg-indigo-950/40">
                 <span>Want to save your Master Profile and tailor for 10+ jobs in minutes?</span>
                 <Link href="/signup" className="font-bold text-indigo-600 underline dark:text-indigo-300">
                   Create Free Account →

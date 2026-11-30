@@ -51,14 +51,14 @@ export default function AnswerLibraryPage() {
     <div className="mx-auto max-w-5xl space-y-6">
       <div>
         <h1 className="text-2xl font-bold">ATS Answer Library</h1>
-        <p className="text-sm text-slate-500">
+        <p className="text-sm text-zinc-500">
           Store verified answers once — auto-filled in Review Queue, Tier-1 ATS APIs, and the Chrome Extension.
         </p>
       </div>
 
       <form
         onSubmit={addEntry}
-        className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900"
+        className="space-y-3 rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-[#111114]"
       >
         <div className="grid gap-3 md:grid-cols-3">
           <input
@@ -66,13 +66,13 @@ export default function AnswerLibraryPage() {
             value={question}
             onChange={(e) => setQuestion(e.target.value)}
             placeholder="ATS question (e.g. Will you require visa sponsorship?)"
-            className="rounded-xl border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700 md:col-span-2"
+            className="rounded-xl border border-zinc-300 bg-transparent px-3 py-2 text-sm dark:border-zinc-700 md:col-span-2"
           />
           <input
             value={canonicalKey}
             onChange={(e) => setCanonicalKey(e.target.value)}
             placeholder="Key (optional, e.g. visa_sponsorship)"
-            className="rounded-xl border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700"
+            className="rounded-xl border border-zinc-300 bg-transparent px-3 py-2 text-sm dark:border-zinc-700"
           />
         </div>
         <textarea
@@ -81,7 +81,7 @@ export default function AnswerLibraryPage() {
           value={answer}
           onChange={(e) => setAnswer(e.target.value)}
           placeholder="Your approved answer..."
-          className="w-full rounded-xl border border-slate-300 bg-transparent p-3 text-sm dark:border-slate-700"
+          className="w-full rounded-xl border border-zinc-300 bg-transparent p-3 text-sm dark:border-zinc-700"
         />
         <button
           type="submit"
@@ -95,22 +95,22 @@ export default function AnswerLibraryPage() {
         {entries.map((e) => (
           <div
             key={e.id}
-            className="flex items-start justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900"
+            className="flex items-start justify-between gap-4 rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-[#111114]"
           >
             <div>
               <div className="flex items-center gap-2">
                 <span className="font-semibold">{e.question_text}</span>
                 {e.canonical_key && (
-                  <code className="font-mono-code rounded bg-slate-100 px-2 py-0.5 text-[11px] dark:bg-slate-800">
+                  <code className="font-mono-code rounded bg-zinc-100 px-2 py-0.5 text-[11px] dark:bg-zinc-800">
                     {e.canonical_key}
                   </code>
                 )}
               </div>
-              <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">{e.answer_text}</p>
+              <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-300">{e.answer_text}</p>
             </div>
             <button
               onClick={() => removeEntry(e.id)}
-              className="rounded-lg p-2 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+              className="rounded-lg p-2 text-zinc-400 hover:bg-rose-50 hover:text-rose-600"
             >
               <Trash2 className="h-4 w-4" />
             </button>

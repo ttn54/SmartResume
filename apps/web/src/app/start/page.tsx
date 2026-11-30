@@ -161,7 +161,7 @@ export default function InstantStartPage() {
             Zero Signup Required · Works for Any Industry
           </span>
           <h1 className="mt-3 text-3xl font-bold sm:text-4xl">60-Second Live Tailored Resume Preview</h1>
-          <p className="mx-auto mt-2 max-w-2xl text-sm text-slate-600 dark:text-slate-300">
+          <p className="mx-auto mt-2 max-w-2xl text-sm text-zinc-600 dark:text-zinc-300">
             Upload your real PDF, DOCX, or TXT resume — or test one of our multi-industry samples — to see a live
             1-page tailored resume, side-by-side bullet diffs, and honest ATS keyword analysis before creating an account.
           </p>
@@ -176,8 +176,8 @@ export default function InstantStartPage() {
               onClick={() => selectPreset(p)}
               className={`rounded-full px-4 py-1.5 text-xs font-semibold transition ${
                 activePreset === p.id && !uploadedFile
-                  ? "bg-indigo-600 text-white"
-                  : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                  ? "bg-zinc-950 text-white dark:bg-white dark:text-zinc-950"
+                  : "border border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-[#111114] dark:text-zinc-300"
               }`}
             >
               {p.label}
@@ -186,26 +186,26 @@ export default function InstantStartPage() {
         </div>
 
         {/* Input Card */}
-        <div className="mt-6 space-y-4 rounded-xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <div className="mt-6 space-y-4 rounded-xl border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-[#111114]">
           <div className="grid gap-3 md:grid-cols-3">
             <div>
-              <label className="text-xs font-semibold uppercase tracking-wide text-slate-500">Target Role</label>
+              <label className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Target Role</label>
               <input
                 value={targetRole}
                 onChange={(e) => setTargetRole(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-300 bg-transparent px-3.5 py-2 text-sm dark:border-slate-700"
+                className="mt-1 w-full rounded-xl border border-zinc-300 bg-transparent px-3.5 py-2 text-sm dark:border-zinc-700"
               />
             </div>
             <div>
-              <label className="text-xs font-semibold uppercase tracking-wide text-slate-500">Target Company</label>
+              <label className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Target Company</label>
               <input
                 value={company}
                 onChange={(e) => setCompany(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-300 bg-transparent px-3.5 py-2 text-sm dark:border-slate-700"
+                className="mt-1 w-full rounded-xl border border-zinc-300 bg-transparent px-3.5 py-2 text-sm dark:border-zinc-700"
               />
             </div>
             <div>
-              <label className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+              <label className="text-xs font-semibold uppercase tracking-wide text-zinc-500">
                 Upload Your Real CV (PDF/DOCX/TXT)
               </label>
               <label className="mt-1 flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-indigo-400 bg-indigo-50/50 px-3 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-50 dark:border-indigo-800 dark:bg-indigo-950/30 dark:text-indigo-300">
@@ -226,7 +226,7 @@ export default function InstantStartPage() {
 
           <div className="grid gap-4 md:grid-cols-2">
             <div>
-              <label className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+              <label className="text-xs font-semibold uppercase tracking-wide text-zinc-500">
                 {uploadedFile ? `Using uploaded file: ${uploadedFile.name} (clear to paste text)` : "Resume Text"}
               </label>
               <textarea
@@ -234,18 +234,18 @@ export default function InstantStartPage() {
                 disabled={Boolean(uploadedFile)}
                 value={resumeText}
                 onChange={(e) => setResumeText(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-300 bg-transparent p-3 text-xs disabled:opacity-50 dark:border-slate-700"
+                className="mt-1 w-full rounded-xl border border-zinc-300 bg-transparent p-3 text-xs disabled:opacity-50 dark:border-zinc-700"
               />
             </div>
             <div>
-              <label className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+              <label className="text-xs font-semibold uppercase tracking-wide text-zinc-500">
                 Target Job Description
               </label>
               <textarea
                 rows={6}
                 value={jobDescription}
                 onChange={(e) => setJobDescription(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-300 bg-transparent p-3 text-xs dark:border-slate-700"
+                className="mt-1 w-full rounded-xl border border-zinc-300 bg-transparent p-3 text-xs dark:border-zinc-700"
               />
             </div>
           </div>
@@ -253,7 +253,7 @@ export default function InstantStartPage() {
           {error && <p className="text-sm font-medium text-rose-600">{error}</p>}
 
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <span className="text-xs text-slate-500">
+            <span className="text-xs text-zinc-500">
               Every tailored bullet stays 100% truthful to your resume — zero invented skills.
             </span>
             <button
@@ -272,17 +272,17 @@ export default function InstantStartPage() {
         {preview && (
           <div ref={previewRef} className="mt-8 scroll-mt-20 space-y-6">
             <div className="grid gap-4 sm:grid-cols-3">
-              <div className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-                <div className="text-xs text-slate-500">ATS Score (Before → Tailored)</div>
+              <div className="rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-[#111114]">
+                <div className="text-xs text-zinc-500">ATS Score (Before → Tailored)</div>
                 <div className="mt-1 text-3xl font-extrabold text-emerald-600">
                   {preview.ats_score_before} → {preview.ats_score_after}
                 </div>
-                <div className="mt-1 text-xs text-slate-500">
+                <div className="mt-1 text-xs text-zinc-500">
                   {preview.verified_skills_found.length} verified skills extracted
                 </div>
               </div>
 
-              <div className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+              <div className="rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-[#111114]">
                 <div className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
                   Matched JD Skills ({preview.matched_skills.length})
                 </div>
@@ -310,10 +310,10 @@ export default function InstantStartPage() {
                 )}
               </div>
 
-              <div className="flex flex-col justify-between rounded-2xl border border-indigo-200 bg-indigo-50 p-5 dark:border-indigo-900 dark:bg-indigo-950/40">
+              <div className="flex flex-col justify-between rounded-xl border border-indigo-200 bg-indigo-50 p-5 dark:border-indigo-900 dark:bg-indigo-950/40">
                 <div>
                   <div className="text-sm font-bold">Like this tailored resume?</div>
-                  <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
+                  <p className="mt-1 text-xs text-zinc-600 dark:text-zinc-300">
                     Create a free account to carry your CV straight into Resume Studio, edit inline, and download PDF,
                     DOCX &amp; Cover Letters.
                   </p>
@@ -333,7 +333,7 @@ export default function InstantStartPage() {
             </div>
 
             {/* Live 1-Page HTML Preview vs Side-by-Side Bullet Diffs */}
-            <div className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+            <div className="rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-[#111114]">
               <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <button
@@ -341,8 +341,8 @@ export default function InstantStartPage() {
                     onClick={() => setTab("preview")}
                     className={`inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold ${
                       tab === "preview"
-                        ? "bg-indigo-600 text-white"
-                        : "border border-slate-200 text-slate-600 dark:border-slate-700 dark:text-slate-300"
+                        ? "bg-zinc-950 text-white dark:bg-white dark:text-zinc-950"
+                        : "border border-zinc-200 text-zinc-600 dark:border-zinc-700 dark:text-zinc-300"
                     }`}
                   >
                     <Eye className="h-3.5 w-3.5" /> Live 1-Page Tailored Resume
@@ -352,8 +352,8 @@ export default function InstantStartPage() {
                     onClick={() => setTab("diff")}
                     className={`inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold ${
                       tab === "diff"
-                        ? "bg-indigo-600 text-white"
-                        : "border border-slate-200 text-slate-600 dark:border-slate-700 dark:text-slate-300"
+                        ? "bg-zinc-950 text-white dark:bg-white dark:text-zinc-950"
+                        : "border border-zinc-200 text-zinc-600 dark:border-zinc-700 dark:text-zinc-300"
                     }`}
                   >
                     <GitCompare className="h-3.5 w-3.5" /> Grounded Bullet Diff ({preview.tailored_diff_preview.length})
@@ -365,18 +365,18 @@ export default function InstantStartPage() {
                 <iframe
                   title="Live 1-Page Tailored Resume Preview"
                   srcDoc={preview.html_preview}
-                  className="h-[820px] w-full rounded-2xl border border-slate-200 bg-white"
+                  className="h-[820px] w-full rounded-xl border border-zinc-200 bg-white"
                 />
               ) : (
                 <div className="space-y-2.5">
                   {preview.tailored_diff_preview.map((d, i) => (
                     <div
                       key={i}
-                      className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs dark:border-slate-800 dark:bg-slate-950/60"
+                      className="rounded-xl border border-zinc-200 bg-zinc-50 p-3.5 text-xs dark:border-zinc-800 dark:bg-[#09090b]/70"
                     >
                       <div className="font-semibold text-indigo-600 dark:text-indigo-400">{d.citation_label}</div>
-                      {d.original_text && <p className="mt-1 text-slate-400 line-through">{d.original_text}</p>}
-                      <p className="mt-1 font-medium text-slate-800 dark:text-slate-100">
+                      {d.original_text && <p className="mt-1 text-zinc-400 line-through">{d.original_text}</p>}
+                      <p className="mt-1 font-medium text-zinc-900 dark:text-zinc-100">
                         {d.tailored_text.replace(/\*\*/g, "")}
                       </p>
                     </div>

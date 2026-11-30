@@ -406,14 +406,14 @@ export default function JobsPage() {
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Search Jobs</h1>
-          <p className="mt-1 text-sm text-slate-500">
+          <p className="mt-1 text-sm text-zinc-500">
             Click <strong>Tailor Resume</strong> on any role to generate &amp; preview a 1-page tailored resume right here.
           </p>
         </div>
         <button
           onClick={syncCompanyBoards}
           disabled={syncingBoards}
-          className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-600 transition hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
+          className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 bg-white px-3.5 py-1.5 text-xs font-medium text-zinc-600 transition hover:bg-zinc-50 dark:border-zinc-800 dark:bg-[#111114] dark:text-zinc-300 dark:hover:bg-zinc-800"
         >
           <RefreshCw className={`h-3.5 w-3.5 ${syncingBoards ? "animate-spin" : ""}`} />
           {syncingBoards ? "Refreshing..." : "Refresh Top Tech Boards"}
@@ -423,27 +423,27 @@ export default function JobsPage() {
       {/* Unified Split Pill Search Bar */}
       <form
         onSubmit={handleSearch}
-        className="flex flex-col gap-2 rounded-xl border border-slate-200 bg-white p-2 shadow-sm dark:border-slate-800 dark:bg-slate-900 md:flex-row md:items-center md:rounded-full"
+        className="flex flex-col gap-2 rounded-xl border border-zinc-200 bg-white p-2 shadow-sm dark:border-zinc-800 dark:bg-[#111114] md:flex-row md:items-center md:rounded-full"
       >
         <div className="flex flex-1 items-center gap-2.5 px-3.5 py-1.5">
-          <Search className="h-4 w-4 shrink-0 text-slate-400" />
+          <Search className="h-4 w-4 shrink-0 text-zinc-400" />
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Job title, keyword, or company (e.g. Software engineer intern)"
-            className="w-full bg-transparent text-sm outline-none placeholder:text-slate-400"
+            className="w-full bg-transparent text-sm outline-none placeholder:text-zinc-400"
           />
         </div>
 
-        <div className="hidden h-6 w-px bg-slate-200 dark:bg-slate-800 md:block" />
+        <div className="hidden h-6 w-px bg-slate-200 dark:bg-zinc-800 md:block" />
 
         <div className="flex items-center gap-2 px-3.5 py-1.5 md:w-64">
-          <MapPin className="h-4 w-4 shrink-0 text-slate-400" />
+          <MapPin className="h-4 w-4 shrink-0 text-zinc-400" />
           <input
             value={location}
             onChange={(e) => setLocation(e.target.value)}
             placeholder="City, country, or Remote"
-            className="w-full bg-transparent text-sm outline-none placeholder:text-slate-400"
+            className="w-full bg-transparent text-sm outline-none placeholder:text-zinc-400"
           />
         </div>
 
@@ -460,13 +460,13 @@ export default function JobsPage() {
       {/* Multi-Industry Quick Presets + Saved Searches */}
       <div className="space-y-2">
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-[11px] font-semibold uppercase text-slate-400">Quick Presets:</span>
+          <span className="text-[11px] font-semibold uppercase text-zinc-400">Quick Presets:</span>
           {INDUSTRY_PRESETS.map((p) => (
             <button
               key={p.label}
               type="button"
               onClick={() => setQuery(p.q)}
-              className="rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-medium text-slate-600 hover:border-indigo-400 hover:text-indigo-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
+              className="rounded-full border border-zinc-200 bg-white px-3 py-1 text-xs font-medium text-zinc-600 hover:border-indigo-400 hover:text-indigo-600 dark:border-zinc-800 dark:bg-[#111114] dark:text-zinc-300"
             >
               {p.label}
             </button>
@@ -486,7 +486,7 @@ export default function JobsPage() {
             className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold ${
               bookmarkedOnly
                 ? "bg-amber-500 text-white"
-                : "border border-slate-200 bg-white text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
+                : "border border-zinc-200 bg-white text-zinc-600 dark:border-zinc-800 dark:bg-[#111114] dark:text-zinc-300"
             }`}
           >
             <Star className="h-3 w-3" /> Saved Jobs
@@ -495,11 +495,11 @@ export default function JobsPage() {
 
         {savedSearches.length > 0 && (
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-[11px] font-semibold uppercase text-slate-400">Saved Searches:</span>
+            <span className="text-[11px] font-semibold uppercase text-zinc-400">Saved Searches:</span>
             {savedSearches.map((s) => (
               <span
                 key={s.id}
-                className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1 text-xs dark:bg-slate-800"
+                className="inline-flex items-center gap-1.5 rounded-full bg-zinc-100 px-3 py-1 text-xs dark:bg-zinc-800"
               >
                 <button
                   type="button"
@@ -514,7 +514,7 @@ export default function JobsPage() {
                 <button
                   type="button"
                   onClick={() => deleteSavedSearch(s.id)}
-                  className="text-slate-400 hover:text-rose-600"
+                  className="text-zinc-400 hover:text-rose-600"
                   aria-label="Delete saved search"
                 >
                   <X className="h-3 w-3" />
@@ -531,7 +531,7 @@ export default function JobsPage() {
           <select
             value={workMode}
             onChange={(e) => setWorkMode(e.target.value)}
-            className="rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-700 outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200"
+            className="rounded-full border border-zinc-200 bg-white px-3.5 py-1.5 text-xs font-medium text-zinc-700 outline-none dark:border-zinc-800 dark:bg-[#111114] dark:text-zinc-200"
           >
             <option value="">Work mode</option>
             <option value="remote">Remote</option>
@@ -542,7 +542,7 @@ export default function JobsPage() {
           <select
             value={skill}
             onChange={(e) => setSkill(e.target.value)}
-            className="rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-700 outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200"
+            className="rounded-full border border-zinc-200 bg-white px-3.5 py-1.5 text-xs font-medium text-zinc-700 outline-none dark:border-zinc-800 dark:bg-[#111114] dark:text-zinc-200"
           >
             <option value="">Skills</option>
             {uniqueSkills.map((sk) => (
@@ -555,7 +555,7 @@ export default function JobsPage() {
           <select
             value={company}
             onChange={(e) => setCompany(e.target.value)}
-            className="rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-700 outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200"
+            className="rounded-full border border-zinc-200 bg-white px-3.5 py-1.5 text-xs font-medium text-zinc-700 outline-none dark:border-zinc-800 dark:bg-[#111114] dark:text-zinc-200"
           >
             <option value="">Company</option>
             {uniqueCompanies.map((c) => (
@@ -568,7 +568,7 @@ export default function JobsPage() {
           <select
             value={seniority}
             onChange={(e) => setSeniority(e.target.value)}
-            className="rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-700 outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200"
+            className="rounded-full border border-zinc-200 bg-white px-3.5 py-1.5 text-xs font-medium text-zinc-700 outline-none dark:border-zinc-800 dark:bg-[#111114] dark:text-zinc-200"
           >
             <option value="">Seniority</option>
             <option value="intern">Intern / Co-op</option>
@@ -584,7 +584,7 @@ export default function JobsPage() {
             className={`rounded-full border px-3.5 py-1.5 text-xs font-medium transition ${
               hideFailed
                 ? "border-indigo-500 bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300"
-                : "border-slate-200 bg-white text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
+                : "border-zinc-200 bg-white text-zinc-600 dark:border-zinc-800 dark:bg-[#111114] dark:text-zinc-300"
             }`}
           >
             {hideFailed ? "✓ Only Passing Filters" : "Hide Blocked"}
@@ -613,7 +613,7 @@ export default function JobsPage() {
                   bookmarkedOnly: false,
                 }).catch(() => undefined);
               }}
-              className="text-xs font-medium text-slate-500 hover:text-indigo-600"
+              className="text-xs font-medium text-zinc-500 hover:text-indigo-600"
             >
               Reset
             </button>
@@ -623,7 +623,7 @@ export default function JobsPage() {
         <select
           value={sort}
           onChange={(e) => setSort(e.target.value as "relevant" | "newest" | "salary")}
-          className="rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-700 outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200"
+          className="rounded-full border border-zinc-200 bg-white px-3.5 py-1.5 text-xs font-medium text-zinc-700 outline-none dark:border-zinc-800 dark:bg-[#111114] dark:text-zinc-200"
         >
           <option value="relevant">Most Relevant</option>
           <option value="newest">Newest First</option>
@@ -632,7 +632,7 @@ export default function JobsPage() {
       </div>
 
       {toast && (
-        <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300">
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300">
           {toast}
         </div>
       )}
@@ -652,10 +652,10 @@ export default function JobsPage() {
                   setSelectedJob(job);
                   setDrawerTab(hasTailored ? "resume" : "details");
                 }}
-                className={`group flex cursor-pointer items-center justify-between gap-3 rounded-2xl border px-4 py-3.5 transition ${
+                className={`group flex cursor-pointer items-center justify-between gap-3 rounded-xl border px-4 py-3.5 transition ${
                   isSelected
                     ? "border-indigo-600 bg-indigo-50/50 shadow-xs dark:border-indigo-500 dark:bg-indigo-950/30"
-                    : "border-slate-200/80 bg-white hover:border-indigo-300 hover:shadow-sm dark:border-slate-800 dark:bg-slate-900/90 dark:hover:border-indigo-700"
+                    : "border-zinc-200/80 bg-white hover:border-indigo-300 hover:shadow-sm dark:border-zinc-800 dark:bg-[#111114]/90 dark:hover:border-indigo-700"
                 }`}
               >
                 <div className="flex min-w-0 items-center gap-3">
@@ -681,10 +681,10 @@ export default function JobsPage() {
                       >
                         <Star className={`h-3.5 w-3.5 ${job.is_bookmarked ? "fill-amber-400" : ""}`} />
                       </button>
-                      <ChevronRight className="h-4 w-4 shrink-0 text-slate-400 transition group-hover:translate-x-0.5" />
+                      <ChevronRight className="h-4 w-4 shrink-0 text-zinc-400 transition group-hover:translate-x-0.5" />
                     </div>
-                    <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500">
-                      <span className="font-medium text-slate-700 dark:text-slate-300">{job.company}</span>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-zinc-500">
+                      <span className="font-medium text-zinc-700 dark:text-zinc-300">{job.company}</span>
                       <span>·</span>
                       <span className="truncate">{job.location || job.work_mode}</span>
                       {job.salary_min && !selectedJob && (
@@ -712,7 +712,7 @@ export default function JobsPage() {
 
                 <div className="flex shrink-0 items-center gap-3">
                   {!selectedJob && (
-                    <span className="hidden text-xs text-slate-400 sm:inline">
+                    <span className="hidden text-xs text-zinc-400 sm:inline">
                       {relativeTime(job.posted_at)}
                     </span>
                   )}
@@ -740,7 +740,7 @@ export default function JobsPage() {
           })}
 
           {jobs.length === 0 && !searching && (
-            <div className="rounded-2xl border border-dashed border-slate-300 p-12 text-center text-sm text-slate-500 dark:border-slate-700">
+            <div className="rounded-xl border border-dashed border-zinc-300 p-12 text-center text-sm text-zinc-500 dark:border-zinc-700">
               Type a role (e.g. <strong>Software engineer intern</strong>) and location (e.g.{" "}
               <strong>Burnaby, Canada</strong>) above and click <strong>Search</strong> to pull live jobs immediately.
             </div>
@@ -749,25 +749,25 @@ export default function JobsPage() {
 
         {/* Responsive Job & Resume Pane: full-screen overlay sheet on mobile (< xl), sticky side-by-side right pane on desktop (xl+) */}
         {selectedJob && (
-          <div className="fixed inset-0 z-50 flex flex-col bg-white dark:bg-slate-950 xl:static xl:z-auto xl:col-span-7 xl:block xl:rounded-2xl xl:border xl:border-slate-200 xl:p-5 xl:shadow-lg xl:sticky xl:top-6 xl:dark:border-slate-800">
+          <div className="fixed inset-0 z-50 flex flex-col bg-white dark:bg-[#09090b] xl:static xl:z-auto xl:col-span-7 xl:block xl:rounded-xl xl:border xl:border-zinc-200 xl:p-5 xl:shadow-lg xl:sticky xl:top-6 xl:dark:border-zinc-800">
             {/* Mobile Sticky Back Bar */}
-            <div className="sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-slate-200 bg-white/95 px-4 py-3 backdrop-blur dark:border-slate-800 dark:bg-slate-950/95 xl:hidden">
+            <div className="sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-zinc-200 bg-white/95 px-4 py-3 backdrop-blur dark:border-zinc-800 dark:bg-[#09090b]/95 xl:hidden">
               <button
                 type="button"
                 onClick={() => setSelectedJob(null)}
-                className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-800 dark:bg-slate-800 dark:text-slate-100"
+                className="inline-flex items-center gap-1.5 rounded-full bg-zinc-100 px-3 py-1.5 text-xs font-semibold text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100"
               >
                 <ArrowLeft className="h-3.5 w-3.5" />
                 Back to Jobs
               </button>
-              <span className="truncate text-xs font-semibold text-slate-500">
+              <span className="truncate text-xs font-semibold text-zinc-500">
                 {selectedJob.company}
               </span>
               <button
                 type="button"
                 onClick={() => setSelectedJob(null)}
                 aria-label="Close panel"
-                className="rounded-full p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                className="rounded-full p-1.5 text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -781,29 +781,29 @@ export default function JobsPage() {
                   {selectedJob.company} · {selectedJob.ats_provider}
                 </div>
                 <h2 className="mt-1 text-base font-bold sm:text-lg">{selectedJob.role}</h2>
-                <div className="mt-0.5 text-xs text-slate-500">
+                <div className="mt-0.5 text-xs text-zinc-500">
                   {selectedJob.location} ({selectedJob.work_mode}) · {relativeTime(selectedJob.posted_at)}
                 </div>
               </div>
               <button
                 onClick={() => setSelectedJob(null)}
                 title="Close panel"
-                className="hidden rounded-full p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 xl:inline-flex"
+                className="hidden rounded-full p-1.5 text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 xl:inline-flex"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
 
             {/* Action Bar & Tabs */}
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3.5 dark:border-slate-800">
-              <div className="flex items-center gap-1 rounded-full bg-slate-100 p-1 dark:bg-slate-900">
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 pb-3.5 dark:border-zinc-800">
+              <div className="flex items-center gap-1 rounded-full bg-zinc-100 p-1 dark:bg-[#111114]">
                 <button
                   type="button"
                   onClick={() => setDrawerTab("details")}
                   className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
                     drawerTab === "details"
-                      ? "bg-white text-slate-900 shadow-xs dark:bg-slate-800 dark:text-white"
-                      : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+                      ? "bg-white text-zinc-950 shadow-xs dark:bg-zinc-800 dark:text-white"
+                      : "text-zinc-500 hover:text-zinc-900 dark:hover:text-slate-200"
                   }`}
                 >
                   Job &amp; Match ({selectedJob.overall_score}%)
@@ -813,8 +813,8 @@ export default function JobsPage() {
                   onClick={() => setDrawerTab("resume")}
                   className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold transition ${
                     drawerTab === "resume"
-                      ? "bg-indigo-600 text-white shadow-xs"
-                      : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+                      ? "bg-zinc-950 text-white dark:bg-white dark:text-zinc-950"
+                      : "text-zinc-500 hover:text-zinc-900 dark:hover:text-slate-200"
                   }`}
                 >
                   <FileText className="h-3.5 w-3.5" />
@@ -830,7 +830,7 @@ export default function JobsPage() {
                   className={`rounded-full px-2.5 py-1.5 text-[11px] font-semibold transition ${
                     tailorMode === "stretch"
                       ? "bg-amber-500 text-white"
-                      : "border border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                      : "border border-zinc-200 bg-zinc-50 text-zinc-600 dark:border-zinc-700 dark:bg-[#111114] dark:text-zinc-300"
                   }`}
                 >
                   {tailorMode === "stretch" ? "Mode: Stretch + Study" : "Mode: Grounded"}
@@ -856,7 +856,7 @@ export default function JobsPage() {
                   type="button"
                   onClick={() => queueForAutoApply(selectedJob)}
                   disabled={queuingId === selectedJob.job_id}
-                  className="inline-flex items-center gap-1 rounded-full border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-900"
+                  className="inline-flex items-center gap-1 rounded-full border border-zinc-300 px-3 py-1.5 text-xs font-semibold text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-900"
                 >
                   <Send className="h-3 w-3" />
                   {queuingId === selectedJob.job_id ? "Queuing..." : "Review Queue"}
@@ -865,7 +865,7 @@ export default function JobsPage() {
                   href={selectedJob.apply_url}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-1 rounded-full border border-slate-300 px-3 py-1.5 text-xs font-semibold hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-900"
+                  className="inline-flex items-center gap-1 rounded-full border border-zinc-300 px-3 py-1.5 text-xs font-semibold hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-900"
                 >
                   Listing <ExternalLink className="h-3 w-3" />
                 </a>
@@ -876,12 +876,12 @@ export default function JobsPage() {
             {drawerTab === "resume" ? (
               <div className="mt-4">
                 {tailoringId === selectedJob.job_id ? (
-                  <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-indigo-300 bg-indigo-50/40 py-20 text-center dark:border-indigo-900 dark:bg-indigo-950/20">
+                  <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-indigo-300 bg-indigo-50/40 py-20 text-center dark:border-indigo-900 dark:bg-indigo-950/20">
                     <Loader2 className="h-7 w-7 animate-spin text-indigo-600" />
                     <div className="mt-3 text-sm font-bold">
                       Tailoring your 1-page resume for {selectedJob.role} @ {selectedJob.company}...
                     </div>
-                    <p className="mt-1 text-xs text-slate-500">
+                    <p className="mt-1 text-xs text-zinc-500">
                       Matching verified ExperienceGraph projects &amp; skills with zero hallucinations.
                     </p>
                   </div>
@@ -923,10 +923,10 @@ export default function JobsPage() {
                     </div>
                   </div>
                 ) : (
-                  <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 py-16 text-center dark:border-slate-700">
+                  <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-zinc-300 py-16 text-center dark:border-zinc-700">
                     <Sparkles className="h-7 w-7 text-indigo-600" />
                     <div className="mt-2 text-sm font-bold">No tailored resume yet for this role</div>
-                    <p className="mt-1 max-w-sm text-xs text-slate-500">
+                    <p className="mt-1 max-w-sm text-xs text-zinc-500">
                       Click <strong>Tailor Resume</strong> above to build a fact-grounded 1-page resume and preview it
                       instantly here.
                     </p>
@@ -936,7 +936,7 @@ export default function JobsPage() {
             ) : (
               <div className="max-h-[720px] overflow-y-auto pr-1">
                 {/* Transparent Match Evidence Panel */}
-                <div className="mt-4 rounded-2xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-900">
+                <div className="mt-4 rounded-xl border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-800 dark:bg-[#111114]">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold uppercase tracking-wider text-indigo-600">
                       Match Evidence &amp; Hard-Filters
@@ -967,7 +967,7 @@ export default function JobsPage() {
 
                   {(selectedJob.evidence.matched_skills.length > 0 ||
                     selectedJob.evidence.missing_skills.length > 0) && (
-                    <div className="mt-3 flex flex-wrap gap-1.5 border-t border-slate-200 pt-3 dark:border-slate-800">
+                    <div className="mt-3 flex flex-wrap gap-1.5 border-t border-zinc-200 pt-3 dark:border-zinc-800">
                       {selectedJob.evidence.matched_skills.map((s) => (
                         <span
                           key={s}
@@ -990,10 +990,10 @@ export default function JobsPage() {
 
                 {/* Full Job Description */}
                 <div className="mt-5">
-                  <div className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                  <div className="text-xs font-bold uppercase tracking-wider text-zinc-500">
                     Job Description
                   </div>
-                  <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+                  <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-zinc-600 dark:text-zinc-300">
                     {selectedJob.description || "Open listing link above to view full job description."}
                   </p>
                 </div>

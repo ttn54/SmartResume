@@ -99,14 +99,14 @@ export default function ApplicationsKanbanPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold">Application Kanban Pipeline</h1>
-          <p className="text-sm text-slate-500">
+          <p className="text-sm text-zinc-500">
             Track stages, follow-up dates, notes, tailored PDFs, and export your full history anytime.
           </p>
         </div>
         <button
           type="button"
           onClick={exportCsv}
-          className="inline-flex items-center gap-1.5 rounded-full border border-slate-300 bg-white px-4 py-2 text-xs font-semibold hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900"
+          className="inline-flex items-center gap-1.5 rounded-full border border-zinc-300 bg-white px-4 py-2 text-xs font-semibold hover:bg-zinc-50 dark:border-zinc-700 dark:bg-[#111114]"
         >
           <Download className="h-3.5 w-3.5" /> Export CSV
         </button>
@@ -118,11 +118,11 @@ export default function ApplicationsKanbanPage() {
           return (
             <div
               key={col.title}
-              className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-900/50"
+              className="rounded-xl border border-zinc-200 bg-zinc-50/70 p-4 dark:border-zinc-800 dark:bg-[#111114]/50"
             >
               <div className="mb-3 flex items-center justify-between">
                 <h2 className="text-sm font-bold">{col.title}</h2>
-                <span className="rounded-full bg-white px-2.5 py-0.5 text-xs font-semibold dark:bg-slate-800">
+                <span className="rounded-full bg-white px-2.5 py-0.5 text-xs font-semibold dark:bg-zinc-800">
                   {cards.length}
                 </span>
               </div>
@@ -130,24 +130,24 @@ export default function ApplicationsKanbanPage() {
                 {cards.map((card) => (
                   <div
                     key={card.match_id}
-                    className="space-y-2 rounded-xl border border-slate-200 bg-white p-3.5 shadow-xs dark:border-slate-800 dark:bg-slate-950"
+                    className="space-y-2 rounded-xl border border-zinc-200 bg-white p-3.5 shadow-xs dark:border-zinc-800 dark:bg-[#09090b]"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <div className="truncate text-sm font-bold">{card.company}</div>
-                        <div className="truncate text-xs text-slate-600 dark:text-slate-300">{card.role}</div>
+                        <div className="truncate text-xs text-zinc-600 dark:text-zinc-300">{card.role}</div>
                       </div>
                       <button
                         type="button"
                         onClick={() => removeApp(card.match_id, card.company)}
                         title="Delete application"
-                        className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
+                        className="rounded p-1 text-zinc-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
                     </div>
 
-                    <div className="flex items-center justify-between text-[11px] text-slate-500">
+                    <div className="flex items-center justify-between text-[11px] text-zinc-500">
                       <span>{card.overall_score}/100 match</span>
                       <span className="uppercase">{card.ats_provider}</span>
                     </div>
@@ -159,7 +159,7 @@ export default function ApplicationsKanbanPage() {
                           href={card.apply_url}
                           target="_blank"
                           rel="noreferrer"
-                          className="inline-flex items-center gap-1 rounded-full border border-slate-200 px-2 py-0.5 font-medium hover:border-indigo-400 dark:border-slate-700"
+                          className="inline-flex items-center gap-1 rounded-full border border-zinc-200 px-2 py-0.5 font-medium hover:border-indigo-400 dark:border-zinc-700"
                         >
                           Portal <ExternalLink className="h-3 w-3" />
                         </a>
@@ -184,7 +184,7 @@ export default function ApplicationsKanbanPage() {
                             setFollowupDraft(card.next_followup_at ? card.next_followup_at.slice(0, 10) : "");
                           }
                         }}
-                        className="inline-flex items-center gap-1 rounded-full border border-slate-200 px-2 py-0.5 font-medium hover:border-indigo-400 dark:border-slate-700"
+                        className="inline-flex items-center gap-1 rounded-full border border-zinc-200 px-2 py-0.5 font-medium hover:border-indigo-400 dark:border-zinc-700"
                       >
                         <Calendar className="h-3 w-3" /> Notes
                       </button>
@@ -196,7 +196,7 @@ export default function ApplicationsKanbanPage() {
                       </div>
                     )}
                     {card.notes && editingId !== card.match_id && (
-                      <p className="rounded-lg bg-slate-50 p-2 text-[11px] text-slate-600 dark:bg-slate-900 dark:text-slate-300">
+                      <p className="rounded-lg bg-zinc-50 p-2 text-[11px] text-zinc-600 dark:bg-[#111114] dark:text-zinc-300">
                         {card.notes}
                       </p>
                     )}
@@ -207,19 +207,19 @@ export default function ApplicationsKanbanPage() {
                           type="date"
                           value={followupDraft}
                           onChange={(e) => setFollowupDraft(e.target.value)}
-                          className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs dark:border-slate-700 dark:bg-slate-900"
+                          className="w-full rounded border border-zinc-300 bg-white px-2 py-1 text-xs dark:border-zinc-700 dark:bg-[#111114]"
                         />
                         <textarea
                           rows={2}
                           value={noteDraft}
                           onChange={(e) => setNoteDraft(e.target.value)}
                           placeholder="Recruiter name, referral, interview notes..."
-                          className="w-full rounded border border-slate-300 bg-white p-1.5 text-xs dark:border-slate-700 dark:bg-slate-900"
+                          className="w-full rounded border border-zinc-300 bg-white p-1.5 text-xs dark:border-zinc-700 dark:bg-[#111114]"
                         />
                         <button
                           type="button"
                           onClick={() => saveDetails(card.match_id)}
-                          className="inline-flex items-center gap-1 rounded-full bg-indigo-600 px-3 py-1 text-[11px] font-semibold text-white"
+                          className="inline-flex items-center gap-1 rounded-full bg-zinc-950 px-3 py-1 text-[11px] font-medium text-white dark:bg-white dark:text-zinc-950"
                         >
                           <Save className="h-3 w-3" /> Save
                         </button>
@@ -229,7 +229,7 @@ export default function ApplicationsKanbanPage() {
                     <select
                       value={card.status}
                       onChange={(e) => changeStatus(card.match_id, e.target.value)}
-                      className="w-full rounded-lg border border-slate-200 bg-transparent px-2 py-1 text-xs dark:border-slate-700"
+                      className="w-full rounded-lg border border-zinc-200 bg-transparent px-2 py-1 text-xs dark:border-zinc-700"
                     >
                       {["MATCHED", "PENDING_REVIEW", "SUBMITTED", "ASSESSMENT", "INTERVIEW", "OFFER", "REJECTED", "NEEDS_USER_ACTION"].map(
                         (s) => (

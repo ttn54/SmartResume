@@ -148,11 +148,11 @@ export function ExperienceGraphEditor({ initialGraph, onSaved, onClose }: Props)
   };
 
   return (
-    <div className="mt-4 space-y-5 border-t border-slate-200 pt-4 dark:border-slate-800">
+    <div className="mt-4 space-y-5 border-t border-zinc-200 pt-4 dark:border-zinc-800">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h3 className="text-sm font-bold">Edit Master ExperienceGraph</h3>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-zinc-500">
             Fix any parsed detail, add skills, or reorder roles. All future tailored resumes pull strictly from this verified graph.
           </p>
         </div>
@@ -160,7 +160,7 @@ export function ExperienceGraphEditor({ initialGraph, onSaved, onClose }: Props)
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex items-center gap-1 rounded-full border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300"
+            className="inline-flex items-center gap-1 rounded-full border border-zinc-200 px-3 py-1.5 text-xs font-semibold text-zinc-600 hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-300"
           >
             <X className="h-3.5 w-3.5" /> Close
           </button>
@@ -184,33 +184,33 @@ export function ExperienceGraphEditor({ initialGraph, onSaved, onClose }: Props)
 
       {/* Summary */}
       <div>
-        <label className="text-xs font-bold uppercase tracking-wide text-slate-500">Professional Summary</label>
+        <label className="text-xs font-bold uppercase tracking-wide text-zinc-500">Professional Summary</label>
         <textarea
           rows={2}
           value={graph.summary}
           onChange={(e) => setGraph((prev) => ({ ...prev, summary: e.target.value }))}
           placeholder="Optional 1-2 sentence career summary..."
-          className="mt-1.5 w-full rounded-xl border border-slate-300 bg-transparent p-2.5 text-xs dark:border-slate-700"
+          className="mt-1.5 w-full rounded-xl border border-zinc-300 bg-transparent p-2.5 text-xs dark:border-zinc-700"
         />
       </div>
 
       {/* Verified Skills */}
       <div>
-        <label className="text-xs font-bold uppercase tracking-wide text-slate-500">
+        <label className="text-xs font-bold uppercase tracking-wide text-zinc-500">
           Verified Skills ({graph.skills.length})
         </label>
         <div className="mt-1.5 flex flex-wrap gap-1.5">
           {graph.skills.map((s) => (
             <span
               key={s.name}
-              className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium dark:bg-slate-800"
+              className="inline-flex items-center gap-1 rounded-full bg-zinc-100 px-2.5 py-1 text-xs font-medium dark:bg-zinc-800"
             >
               {s.name}
               <button
                 type="button"
                 onClick={() => removeSkill(s.name)}
                 aria-label={`Remove ${s.name}`}
-                className="text-slate-400 hover:text-rose-600"
+                className="text-zinc-400 hover:text-rose-600"
               >
                 <X className="h-3 w-3" />
               </button>
@@ -228,12 +228,12 @@ export function ExperienceGraphEditor({ initialGraph, onSaved, onClose }: Props)
               }
             }}
             placeholder="Add a verified skill (e.g. FastAPI, Inventory Management)..."
-            className="min-w-[220px] flex-1 rounded-xl border border-slate-300 bg-transparent px-3 py-1.5 text-xs dark:border-slate-700"
+            className="min-w-[220px] flex-1 rounded-xl border border-zinc-300 bg-transparent px-3 py-1.5 text-xs dark:border-zinc-700"
           />
           <select
             value={newSkillCat}
             onChange={(e) => setNewSkillCat(e.target.value)}
-            className="rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900"
+            className="rounded-xl border border-zinc-300 bg-white px-2.5 py-1.5 text-xs dark:border-zinc-700 dark:bg-[#111114]"
           >
             {SKILL_CATEGORIES.map((c) => (
               <option key={c} value={c}>
@@ -244,7 +244,7 @@ export function ExperienceGraphEditor({ initialGraph, onSaved, onClose }: Props)
           <button
             type="button"
             onClick={addSkill}
-            className="inline-flex items-center gap-1 rounded-full bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white dark:bg-indigo-600"
+            className="inline-flex items-center gap-1 rounded-full bg-zinc-950 px-3 py-1.5 text-xs font-medium text-white dark:bg-white dark:text-zinc-950"
           >
             <Plus className="h-3.5 w-3.5" /> Add
           </button>
@@ -254,7 +254,7 @@ export function ExperienceGraphEditor({ initialGraph, onSaved, onClose }: Props)
       {/* Work Experiences */}
       <div className="space-y-2.5">
         <div className="flex items-center justify-between">
-          <span className="text-xs font-bold uppercase tracking-wide text-slate-500">
+          <span className="text-xs font-bold uppercase tracking-wide text-zinc-500">
             Work Experience ({graph.work_experiences.length})
           </span>
           <button
@@ -268,13 +268,13 @@ export function ExperienceGraphEditor({ initialGraph, onSaved, onClose }: Props)
                 ],
               }))
             }
-            className="inline-flex items-center gap-1 rounded-full border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-indigo-600 hover:bg-indigo-50 dark:border-slate-700"
+            className="inline-flex items-center gap-1 rounded-full border border-zinc-200 px-2.5 py-1 text-[11px] font-semibold text-indigo-600 hover:bg-indigo-50 dark:border-zinc-700"
           >
             <Plus className="h-3 w-3" /> Add Role
           </button>
         </div>
         {graph.work_experiences.map((w, idx) => (
-          <div key={idx} className="space-y-2 rounded-xl border border-slate-200 p-3 dark:border-slate-800">
+          <div key={idx} className="space-y-2 rounded-xl border border-zinc-200 p-3 dark:border-zinc-800">
             <div className="flex items-center justify-between gap-2">
               <div className="grid flex-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
                 <input
@@ -287,7 +287,7 @@ export function ExperienceGraphEditor({ initialGraph, onSaved, onClose }: Props)
                     })
                   }
                   placeholder="Job Title"
-                  className="rounded-lg border border-slate-300 bg-transparent px-2.5 py-1 text-xs font-semibold dark:border-slate-700"
+                  className="rounded-lg border border-zinc-300 bg-transparent px-2.5 py-1 text-xs font-semibold dark:border-zinc-700"
                 />
                 <input
                   value={w.company}
@@ -299,7 +299,7 @@ export function ExperienceGraphEditor({ initialGraph, onSaved, onClose }: Props)
                     })
                   }
                   placeholder="Company"
-                  className="rounded-lg border border-slate-300 bg-transparent px-2.5 py-1 text-xs dark:border-slate-700"
+                  className="rounded-lg border border-zinc-300 bg-transparent px-2.5 py-1 text-xs dark:border-zinc-700"
                 />
                 <input
                   value={w.start_date}
@@ -311,7 +311,7 @@ export function ExperienceGraphEditor({ initialGraph, onSaved, onClose }: Props)
                     })
                   }
                   placeholder="Start (e.g. May 2024)"
-                  className="rounded-lg border border-slate-300 bg-transparent px-2.5 py-1 text-xs dark:border-slate-700"
+                  className="rounded-lg border border-zinc-300 bg-transparent px-2.5 py-1 text-xs dark:border-zinc-700"
                 />
                 <input
                   value={w.end_date}
@@ -323,7 +323,7 @@ export function ExperienceGraphEditor({ initialGraph, onSaved, onClose }: Props)
                     })
                   }
                   placeholder="End (e.g. Present)"
-                  className="rounded-lg border border-slate-300 bg-transparent px-2.5 py-1 text-xs dark:border-slate-700"
+                  className="rounded-lg border border-zinc-300 bg-transparent px-2.5 py-1 text-xs dark:border-zinc-700"
                 />
               </div>
               <div className="flex items-center gap-1">
@@ -331,7 +331,7 @@ export function ExperienceGraphEditor({ initialGraph, onSaved, onClose }: Props)
                   type="button"
                   onClick={() => moveWork(idx, -1)}
                   disabled={idx === 0}
-                  className="rounded p-1 text-slate-400 hover:bg-slate-100 disabled:opacity-30 dark:hover:bg-slate-800"
+                  className="rounded p-1 text-zinc-400 hover:bg-zinc-100 disabled:opacity-30 dark:hover:bg-zinc-800"
                 >
                   <ArrowUp className="h-3.5 w-3.5" />
                 </button>
@@ -339,7 +339,7 @@ export function ExperienceGraphEditor({ initialGraph, onSaved, onClose }: Props)
                   type="button"
                   onClick={() => moveWork(idx, 1)}
                   disabled={idx === graph.work_experiences.length - 1}
-                  className="rounded p-1 text-slate-400 hover:bg-slate-100 disabled:opacity-30 dark:hover:bg-slate-800"
+                  className="rounded p-1 text-zinc-400 hover:bg-zinc-100 disabled:opacity-30 dark:hover:bg-zinc-800"
                 >
                   <ArrowDown className="h-3.5 w-3.5" />
                 </button>
@@ -368,7 +368,7 @@ export function ExperienceGraphEditor({ initialGraph, onSaved, onClose }: Props)
                 })
               }
               placeholder="One bullet per line..."
-              className="w-full rounded-lg border border-slate-200 bg-slate-50/50 p-2 text-xs dark:border-slate-800 dark:bg-slate-950/40"
+              className="w-full rounded-lg border border-zinc-200 bg-zinc-50/50 p-2 text-xs dark:border-zinc-800 dark:bg-[#09090b]/40"
             />
           </div>
         ))}
@@ -377,7 +377,7 @@ export function ExperienceGraphEditor({ initialGraph, onSaved, onClose }: Props)
       {/* Projects */}
       <div className="space-y-2.5">
         <div className="flex items-center justify-between">
-          <span className="text-xs font-bold uppercase tracking-wide text-slate-500">
+          <span className="text-xs font-bold uppercase tracking-wide text-zinc-500">
             Projects ({graph.projects.length})
           </span>
           <button
@@ -391,13 +391,13 @@ export function ExperienceGraphEditor({ initialGraph, onSaved, onClose }: Props)
                 ],
               }))
             }
-            className="inline-flex items-center gap-1 rounded-full border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-indigo-600 hover:bg-indigo-50 dark:border-slate-700"
+            className="inline-flex items-center gap-1 rounded-full border border-zinc-200 px-2.5 py-1 text-[11px] font-semibold text-indigo-600 hover:bg-indigo-50 dark:border-zinc-700"
           >
             <Plus className="h-3 w-3" /> Add Project
           </button>
         </div>
         {graph.projects.map((p, idx) => (
-          <div key={idx} className="space-y-2 rounded-xl border border-slate-200 p-3 dark:border-slate-800">
+          <div key={idx} className="space-y-2 rounded-xl border border-zinc-200 p-3 dark:border-zinc-800">
             <div className="flex items-center justify-between gap-2">
               <div className="grid flex-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
                 <input
@@ -410,7 +410,7 @@ export function ExperienceGraphEditor({ initialGraph, onSaved, onClose }: Props)
                     })
                   }
                   placeholder="Project Name"
-                  className="rounded-lg border border-slate-300 bg-transparent px-2.5 py-1 text-xs font-semibold dark:border-slate-700"
+                  className="rounded-lg border border-zinc-300 bg-transparent px-2.5 py-1 text-xs font-semibold dark:border-zinc-700"
                 />
                 <input
                   value={p.date}
@@ -422,7 +422,7 @@ export function ExperienceGraphEditor({ initialGraph, onSaved, onClose }: Props)
                     })
                   }
                   placeholder="Date"
-                  className="rounded-lg border border-slate-300 bg-transparent px-2.5 py-1 text-xs dark:border-slate-700"
+                  className="rounded-lg border border-zinc-300 bg-transparent px-2.5 py-1 text-xs dark:border-zinc-700"
                 />
                 <input
                   value={p.url || ""}
@@ -434,7 +434,7 @@ export function ExperienceGraphEditor({ initialGraph, onSaved, onClose }: Props)
                     })
                   }
                   placeholder="URL (GitHub / Live)"
-                  className="rounded-lg border border-slate-300 bg-transparent px-2.5 py-1 text-xs dark:border-slate-700"
+                  className="rounded-lg border border-zinc-300 bg-transparent px-2.5 py-1 text-xs dark:border-zinc-700"
                 />
                 <input
                   value={p.tech_stack.join(", ")}
@@ -452,7 +452,7 @@ export function ExperienceGraphEditor({ initialGraph, onSaved, onClose }: Props)
                     })
                   }
                   placeholder="Tech (comma-separated)"
-                  className="rounded-lg border border-slate-300 bg-transparent px-2.5 py-1 text-xs dark:border-slate-700"
+                  className="rounded-lg border border-zinc-300 bg-transparent px-2.5 py-1 text-xs dark:border-zinc-700"
                 />
               </div>
               <button
@@ -479,7 +479,7 @@ export function ExperienceGraphEditor({ initialGraph, onSaved, onClose }: Props)
                 })
               }
               placeholder="One bullet per line..."
-              className="w-full rounded-lg border border-slate-200 bg-slate-50/50 p-2 text-xs dark:border-slate-800 dark:bg-slate-950/40"
+              className="w-full rounded-lg border border-zinc-200 bg-zinc-50/50 p-2 text-xs dark:border-zinc-800 dark:bg-[#09090b]/40"
             />
           </div>
         ))}
@@ -488,7 +488,7 @@ export function ExperienceGraphEditor({ initialGraph, onSaved, onClose }: Props)
       {/* Education */}
       <div className="space-y-2.5">
         <div className="flex items-center justify-between">
-          <span className="text-xs font-bold uppercase tracking-wide text-slate-500">
+          <span className="text-xs font-bold uppercase tracking-wide text-zinc-500">
             Education ({graph.educations.length})
           </span>
           <button
@@ -502,13 +502,13 @@ export function ExperienceGraphEditor({ initialGraph, onSaved, onClose }: Props)
                 ],
               }))
             }
-            className="inline-flex items-center gap-1 rounded-full border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-indigo-600 hover:bg-indigo-50 dark:border-slate-700"
+            className="inline-flex items-center gap-1 rounded-full border border-zinc-200 px-2.5 py-1 text-[11px] font-semibold text-indigo-600 hover:bg-indigo-50 dark:border-zinc-700"
           >
             <Plus className="h-3 w-3" /> Add Education
           </button>
         </div>
         {graph.educations.map((ed, idx) => (
-          <div key={idx} className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 p-3 dark:border-slate-800">
+          <div key={idx} className="flex flex-wrap items-center gap-2 rounded-xl border border-zinc-200 p-3 dark:border-zinc-800">
             <input
               value={ed.institution}
               onChange={(e) =>
@@ -519,7 +519,7 @@ export function ExperienceGraphEditor({ initialGraph, onSaved, onClose }: Props)
                 })
               }
               placeholder="Institution"
-              className="min-w-[160px] flex-1 rounded-lg border border-slate-300 bg-transparent px-2.5 py-1 text-xs font-semibold dark:border-slate-700"
+              className="min-w-[160px] flex-1 rounded-lg border border-zinc-300 bg-transparent px-2.5 py-1 text-xs font-semibold dark:border-zinc-700"
             />
             <input
               value={ed.degree}
@@ -531,7 +531,7 @@ export function ExperienceGraphEditor({ initialGraph, onSaved, onClose }: Props)
                 })
               }
               placeholder="Degree / Diploma"
-              className="min-w-[160px] flex-1 rounded-lg border border-slate-300 bg-transparent px-2.5 py-1 text-xs dark:border-slate-700"
+              className="min-w-[160px] flex-1 rounded-lg border border-zinc-300 bg-transparent px-2.5 py-1 text-xs dark:border-zinc-700"
             />
             <input
               value={ed.start_date}
@@ -543,7 +543,7 @@ export function ExperienceGraphEditor({ initialGraph, onSaved, onClose }: Props)
                 })
               }
               placeholder="Start"
-              className="w-24 rounded-lg border border-slate-300 bg-transparent px-2 py-1 text-xs dark:border-slate-700"
+              className="w-24 rounded-lg border border-zinc-300 bg-transparent px-2 py-1 text-xs dark:border-zinc-700"
             />
             <input
               value={ed.end_date}
@@ -555,7 +555,7 @@ export function ExperienceGraphEditor({ initialGraph, onSaved, onClose }: Props)
                 })
               }
               placeholder="End"
-              className="w-24 rounded-lg border border-slate-300 bg-transparent px-2 py-1 text-xs dark:border-slate-700"
+              className="w-24 rounded-lg border border-zinc-300 bg-transparent px-2 py-1 text-xs dark:border-zinc-700"
             />
             <input
               value={ed.gpa || ""}
@@ -567,7 +567,7 @@ export function ExperienceGraphEditor({ initialGraph, onSaved, onClose }: Props)
                 })
               }
               placeholder="GPA"
-              className="w-20 rounded-lg border border-slate-300 bg-transparent px-2 py-1 text-xs dark:border-slate-700"
+              className="w-20 rounded-lg border border-zinc-300 bg-transparent px-2 py-1 text-xs dark:border-zinc-700"
             />
             <button
               type="button"

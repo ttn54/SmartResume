@@ -58,14 +58,14 @@ export default function InboxPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold">Dedicated Smart Reply Inbox</h1>
-          <p className="text-sm text-slate-500">
+          <p className="text-sm text-zinc-500">
             Employer replies &amp; verification codes forward automatically to your email while AI updates your Kanban and drafts replies.
           </p>
         </div>
         <button
           type="button"
           onClick={() => setShowSandbox((v) => !v)}
-          className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+          className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 bg-white px-4 py-2 text-xs font-semibold text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-[#111114] dark:text-zinc-200"
         >
           Sandbox / Test Mode
           {showSandbox ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
@@ -73,7 +73,7 @@ export default function InboxPage() {
       </div>
 
       {data && (
-        <div className="rounded-2xl border border-indigo-200 bg-indigo-50/70 p-4 text-sm dark:border-indigo-900 dark:bg-indigo-950/30">
+        <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 p-4 text-sm dark:border-indigo-900 dark:bg-indigo-950/30">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 font-semibold">
               <Mail className="h-4 w-4 text-indigo-600" />
@@ -81,7 +81,7 @@ export default function InboxPage() {
               <button
                 type="button"
                 onClick={() => copyText("alias", data.inbox_alias)}
-                className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-semibold text-indigo-700 shadow-2xs dark:bg-slate-900 dark:text-indigo-300"
+                className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-semibold text-indigo-700 shadow-2xs dark:bg-[#111114] dark:text-indigo-300"
               >
                 {copiedId === "alias" ? "Copied ✓" : "Copy Alias"}
               </button>
@@ -96,7 +96,7 @@ export default function InboxPage() {
               {data.webhook_configured ? "Live Inbound Webhook Active" : "Inbound Webhook Ready (Configure Secret)"}
             </span>
           </div>
-          <div className="mt-1 text-xs text-slate-600 dark:text-slate-300">
+          <div className="mt-1 text-xs text-zinc-600 dark:text-zinc-300">
             Pass-through forwarding target → <strong>{data.forwards_to}</strong> · Endpoint:{" "}
             <code>POST /api/v1/inbox/webhook/inbound</code> (Cloudflare Email Routing / Resend Inbound + HMAC)
           </div>
@@ -104,7 +104,7 @@ export default function InboxPage() {
       )}
 
       {showSandbox && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-dashed border-amber-300 bg-amber-50/50 p-4 text-xs dark:border-amber-900 dark:bg-amber-950/20">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-amber-300 bg-amber-50/50 p-4 text-xs dark:border-amber-900 dark:bg-amber-950/20">
           <div>
             <strong>Sandbox Mode:</strong> Test AI classification, Kanban auto-sync, and AI reply drafting with a sample recruiter invite.
           </div>
@@ -124,7 +124,7 @@ export default function InboxPage() {
         {data?.messages.map((m) => (
           <div
             key={m.id}
-            className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900"
+            className="space-y-3 rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-[#111114]"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="font-bold">{m.subject}</div>
@@ -132,10 +132,10 @@ export default function InboxPage() {
                 {m.classification}
               </span>
             </div>
-            <div className="text-xs text-slate-500">
+            <div className="text-xs text-zinc-500">
               From: {m.sender} · {new Date(m.received_at).toLocaleString()} · Forwarded ✓
             </div>
-            <p className="text-sm text-slate-600 dark:text-slate-300">{m.body_snippet}</p>
+            <p className="text-sm text-zinc-600 dark:text-zinc-300">{m.body_snippet}</p>
 
             {m.draft_reply && (
               <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3.5 text-xs dark:border-emerald-900 dark:bg-emerald-950/20">
@@ -146,19 +146,19 @@ export default function InboxPage() {
                   <button
                     type="button"
                     onClick={() => copyText(m.id, m.draft_reply || "")}
-                    className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-1 text-[11px] font-semibold text-emerald-700 shadow-2xs dark:bg-slate-900 dark:text-emerald-300"
+                    className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-1 text-[11px] font-semibold text-emerald-700 shadow-2xs dark:bg-[#111114] dark:text-emerald-300"
                   >
                     {copiedId === m.id ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
                     {copiedId === m.id ? "Copied" : "Copy Reply"}
                   </button>
                 </div>
-                <pre className="whitespace-pre-wrap font-sans text-slate-700 dark:text-slate-200">{m.draft_reply}</pre>
+                <pre className="whitespace-pre-wrap font-sans text-zinc-700 dark:text-zinc-200">{m.draft_reply}</pre>
               </div>
             )}
           </div>
         ))}
         {data && data.messages.length === 0 && (
-          <div className="rounded-2xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500 dark:border-slate-700">
+          <div className="rounded-xl border border-dashed border-zinc-300 p-8 text-center text-sm text-zinc-500 dark:border-zinc-700">
             No employer replies yet. Use your Smart Inbox alias on job applications or open{" "}
             <strong>Sandbox / Test Mode</strong> above to test automatic triage and AI reply drafts.
           </div>
