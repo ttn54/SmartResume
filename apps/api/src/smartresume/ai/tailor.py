@@ -13,6 +13,7 @@ from smartresume.domain.experience import (
     ATSScanResult,
     CoverLetterOutput,
     ExperienceGraphData,
+    ProjectNode,
     ResumeDiffItem,
     StudySkillItem,
     TailoredBullet,
@@ -989,6 +990,44 @@ def validate_and_build_diff(
     return payload, diffs
 
 
+def _score_project_for_jd(
+    proj: ProjectNode,
+    jd_keywords: list[str],
+    jd_concept_words: set[str],
+) -> tuple[int, list[str]]:
+    """Score a project strictly by JD skill + conceptual relevance (zero position bias between CV & GitHub)."""
+    all_tech = _dedupe_subsumed_skills(list(dict.fromkeys([*proj.github_verified_tech, *proj.tech_stack])))
+    tech_blob = f"{proj.name} {' '.join(all_tech)}".lower()
+    full_blob = f"{tech_blob} {' '.join(proj.bullets)}".lower()
+
+    tech_overlap = [k for k in jd_keywords if k.lower() in tech_blob]
+    full_overlap = [k for k in jd_keywords if k.lower() in full_blob]
+    concept_hits = sum(1 for w in jd_concept_words if w in full_blob)
+    # Tech-stack matches count strongly (+6) plus bullet matches (+3) plus conceptual hits (+1)
+    score = (len(tech_overlap) * 6) + (len(full_overlap) * 3) + min(18, concept_hits) + (2 if len(proj.bullets) >= 2 else 0)
+    return score, full_overlap
+
+
+def _rank_projects_for_jd(
+    projects: list[ProjectNode],
+    job_description: str,
+    domain: str,
+) -> list[ProjectNode]:
+    if len(projects) <= 1 or not job_description.strip():
+        return list(projects)
+    jd_keywords = extract_jd_keywords(job_description, domain=domain)
+    jd_concept_words = {
+        w for w in re.findall(r"[a-z]{4,}", job_description.lower())
+        if w not in _NON_SKILL_STOPWORDS
+    }
+    scored = [
+        (_score_project_for_jd(p, jd_keywords, jd_concept_words)[0], p)
+        for p in projects
+    ]
+    scored.sort(key=lambda pair: pair[0], reverse=True)
+    return [p for _, p in scored]
+
+
 def _deterministic_tailor(
     graph: ExperienceGraphData,
     *,
@@ -1087,9 +1126,7 @@ def _deterministic_tailor(
     max_proj_bullets = 4 if not tailored_exps else (2 if len(tailored_exps) >= 3 else 3)
     for proj in graph.projects:
         all_tech = _dedupe_subsumed_skills(list(dict.fromkeys([*proj.github_verified_tech, *proj.tech_stack])))
-        proj_blob = f"{proj.name} {' '.join(all_tech)} {' '.join(proj.bullets)}".lower()
-        overlap = [k for k in jd_keywords if k.lower() in proj_blob]
-        concept_hits = sum(1 for w in jd_concept_words if w in proj_blob)
+        proj_score, overlap = _score_project_for_jd(proj, jd_keywords, jd_concept_words)
         # Rank bullets inside each project so the most JD-aligned bullet leads #1!
         ranked_p_bullets = sorted(
             proj.bullets,
@@ -1123,7 +1160,7 @@ def _deterministic_tailor(
                 url=proj.url,
                 tech_stack=all_tech[:6],
                 github_verified=bool(proj.github_verified_tech),
-                relevance_score=(len(overlap) * 4) + min(15, concept_hits) + (1 if proj.bullets else 0),
+                relevance_score=proj_score,
                 bullets=bullets,
             )
         )
@@ -1228,8 +1265,16 @@ class TailorEngine:
 
         has_work = len(graph.work_experiences) > 0
         is_tech = domain in _TECH_DOMAINS
+        # Pre-rank projects strictly by JD relevance before prompting so GitHub-verified repos compete equally with CV projects
+        ranked_projects = _rank_projects_for_jd(graph.projects, job_description, domain)
+        prompt_graph = graph.model_copy(update={"projects": ranked_projects})
         depth_rule = (
-            "- Keep 3–4 substantive bullets per project (aiming for ~480–620 words total so the final resume fills 90–96% of a crisp 1-page Letter sheet without spilling to page 2).\n"
+            (
+                "- PROJECT SELECTION & DEPTH (0 work roles): Evaluate ALL projects in the ExperienceGraph (already pre-sorted by JD relevance, including GitHub-verified repos) and select ONLY the **TOP 3 most JD-relevant projects** with 3–4 substantive bullets each — drop the 4th+ least-relevant project so the 1-page resume stays crisp and high-signal (~480–620 words total, 90–96% of 1 Letter page). "
+                "NEVER ignore a high-relevance Python/ML/Data/Backend/Testing project in favor of an unrelated 2D game or unrelated stack!\n"
+                if len(ranked_projects) >= 4
+                else "- Keep 3–4 substantive bullets per project (aiming for ~480–620 words total so the final resume fills 90–96% of a crisp 1-page Letter sheet without spilling to page 2).\n"
+            )
             if not has_work
             else "- Consolidate overlapping roles cleanly if the candidate has 4+ roles at the same employer, and keep 2–4 crisp, high-impact bullets per role + top 1–2 volunteer/project highlights (~450–600 words total to fit cleanly on 1 single Letter page).\n"
         )
@@ -1281,7 +1326,7 @@ class TailorEngine:
         user_prompt = (
             f"TARGET COMPANY: {company}\nTARGET ROLE: {role}\n\n"
             f"JOB DESCRIPTION:\n{job_description[:8000]}\n\n"
-            f"CANDIDATE EXPERIENCE GRAPH:\n{graph.model_dump_json()}"
+            f"CANDIDATE EXPERIENCE GRAPH (projects pre-sorted by relevance to this JD):\n{prompt_graph.model_dump_json()}"
         )
         model_used = "deterministic-offline"
         try:
@@ -1298,6 +1343,8 @@ class TailorEngine:
             payload = _deterministic_tailor(
                 graph, role=role, company=company, job_description=job_description
             )
+        if not has_work and len(payload.projects) > 3:
+            payload.projects = payload.projects[:3]
         cleaned, diffs = validate_and_build_diff(
             graph, payload, job_description=job_description, tailor_mode=tailor_mode
         )
