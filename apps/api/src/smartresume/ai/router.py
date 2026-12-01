@@ -19,10 +19,9 @@ logger = structlog.get_logger(__name__)
 T = TypeVar("T", bound=BaseModel)
 
 _GEMINI_FALLBACK_CASCADE = (
-    "gemini-2.5-flash-lite",
-    "gemini-2.5-flash",
-    "gemini-3.5-flash-lite",
     "gemini-3.5-flash",
+    "gemini-2.5-flash-lite",
+    "gemini-3.5-flash-lite",
     "gemini-3.8-flash",
     "gemma-4-31b-it",
 )
@@ -63,7 +62,7 @@ class ModelRouter:
 
             self._gemini_client = genai.Client(
                 api_key=self.cfg.gemini_api_key,
-                http_options=gtypes.HttpOptions(api_version="v1beta"),
+                http_options=gtypes.HttpOptions(api_version="v1beta", timeout=25_000),
             )
         return self._gemini_client
 
@@ -230,11 +229,14 @@ class ModelRouter:
                 cfg_kwargs["response_mime_type"] = "application/json"
             gen_cfg = gtypes.GenerateContentConfig(**cfg_kwargs)
             try:
-                resp = await asyncio.to_thread(
-                    client.models.generate_content,
-                    model=candidate,
-                    contents=prompt,
-                    config=gen_cfg,
+                resp = await asyncio.wait_for(
+                    asyncio.to_thread(
+                        client.models.generate_content,
+                        model=candidate,
+                        contents=prompt,
+                        config=gen_cfg,
+                    ),
+                    timeout=28.0,
                 )
                 raw = _strip_json_fences(resp.text or "")
                 parsed = response_model.model_validate_json(raw)
@@ -250,8 +252,12 @@ class ModelRouter:
             except Exception as exc:
                 last_err = exc
                 err_str = str(exc)
-                if "429" in err_str or "RESOURCE_EXHAUSTED" in err_str:
+                if "404" in err_str or "NOT_FOUND" in err_str:
+                    _RATE_LIMITED_UNTIL[candidate] = time.monotonic() + 3600.0
+                elif "429" in err_str or "RESOURCE_EXHAUSTED" in err_str:
                     _RATE_LIMITED_UNTIL[candidate] = time.monotonic() + 45.0
+                elif "503" in err_str or "UNAVAILABLE" in err_str:
+                    _RATE_LIMITED_UNTIL[candidate] = time.monotonic() + 30.0
                 logger.warning("gemini_cascade_fallback", model=candidate, error=err_str)
                 continue
 

@@ -87,7 +87,7 @@ class Settings(BaseSettings):
     openrouter_api_key: str = ""
     anthropic_api_key: str = ""
     default_fast_model: str = "gemini-2.5-flash-lite"
-    default_strong_model: str = "gemini-2.5-flash-lite"
+    default_strong_model: str = "gemini-3.5-flash"
     embedding_provider: Literal["gemini", "openai"] = "gemini"
     embedding_model: str = "gemini-embedding-001"
     embedding_dimensions: int = Field(default=768, ge=128, le=3072)
