@@ -21,7 +21,11 @@ from smartresume.domain.experience import (
     TailoredProjectOut,
     TailoredResumePayload,
 )
-from smartresume.integrations.enrichers import extract_known_skills, parse_cv_text_deterministic
+from smartresume.integrations.enrichers import (
+    extract_known_skills,
+    is_setup_instruction_bullet,
+    parse_cv_text_deterministic,
+)
 
 logger = structlog.get_logger(__name__)
 
@@ -707,7 +711,10 @@ def validate_and_build_diff(
             )
 
         jd_has_food = bool(re.search(r"\b(food|barista|cafe|coffee|restaurant|kitchen|beverage|hospitality|sanitation|hygiene)\b", jd_lower))
-        jd_has_ai = bool(re.search(r"\b(ai|llm|llms|rag|langchain|vector database|vector search|vector store|embeddings|machine learning|deep learning|nlp|generative|agent|agentic|openai|anthropic|claude|copilot)\b", jd_lower))
+        jd_has_ai = bool(re.search(
+            r"\b(ai|ml|llm|llms|rag|langchain|vector database|vector search|vector store|embeddings|machine learning|deep learning|nlp|generative|agent|agentic|openai|anthropic|claude|copilot|pytorch|tensorflow|scikit-learn|xgboost|inference|etl|data pipeline|data-intensive|model serving)\b",
+            jd_lower,
+        ))
         _FOOD_ONLY_SKILLS = {"barista & beverage preparation", "food safety & sanitation", "sanitation & hygiene", "food safety & hygiene", "waste & inventory control"}
 
         def _is_skill_relevant_or_defensible(sk: str, hint_cat: str = "") -> bool:
@@ -736,30 +743,66 @@ def validate_and_build_diff(
                 return True
             return False
 
-        def _add_skill(cat: str, skill_name: str, *, force: bool = False) -> None:
+        def _add_skill(
+            cat: str,
+            skill_name: str,
+            *,
+            force: bool = False,
+            max_per_cat: int | None = None,
+        ) -> bool:
             disp = _clean_skill_display(skill_name)
             if disp.lower() in _NOISY_OR_META_SKILLS:
-                return
+                return False
             if not force and not _is_skill_relevant_or_defensible(disp, hint_cat=cat):
-                return
+                return False
             norm_cat = _canonical_category_for(disp, cat, domain=domain)
             base = _skill_base_key(disp)
             if base in seen_base:
                 prev_cat, prev_idx = seen_base[base]
                 if len(disp) > len(cleaned_cats[prev_cat][prev_idx]):
                     cleaned_cats[prev_cat][prev_idx] = disp
-                return
+                return False
+            if max_per_cat is not None and len(cleaned_cats.get(norm_cat, [])) >= max_per_cat:
+                return False
             cleaned_cats.setdefault(norm_cat, [])
             seen_base[base] = (norm_cat, len(cleaned_cats[norm_cat]))
             cleaned_cats[norm_cat].append(disp)
+            return True
 
-        # First pass: keep JD-matching + resume-evidenced skills from payload & graph (capped at 18 sharp skills!)
+        # Unified candidate pool from payload, graph.skills, and selected projects' tech stacks so one large category
+        # (e.g. Cloud/Tools with 10+ items) never starves AI & Data or Backend & Full-Stack under the 18-skill cap.
+        skill_candidates: list[tuple[str, str, str]] = []
         for cat, sks in payload.skills_by_category.items():
             for s in sks:
+                if s.lower() in verified_skills or _skill_base_key(s) in verified_base_keys:
+                    skill_candidates.append((cat, s, "payload"))
+        for sk in graph.skills:
+            skill_candidates.append((sk.category, sk.name, sk.source))
+        for proj in payload.projects:
+            for t in proj.tech_stack:
+                if t.lower() in verified_skills or _skill_base_key(t) in verified_base_keys:
+                    skill_candidates.append(("", t, "project"))
+
+        skill_candidates.sort(
+            key=lambda item: (
+                not _matches_jd_skill(item[1]),
+                not _is_evidenced_on_resume(item[1]),
+                0 if item[2] in ("payload", "resume") else 1,
+            )
+        )
+
+        # Pass 1 (balanced): up to 4 per category first so all relevant categories get representation
+        for cat, skill_name, _src in skill_candidates:
+            if len(seen_base) >= 18:
+                break
+            _add_skill(cat, skill_name, max_per_cat=4)
+
+        # Pass 2 (top-up): fill remaining slots up to 18 sharp skills (max 7 per category)
+        if len(seen_base) < 18:
+            for cat, skill_name, _src in skill_candidates:
                 if len(seen_base) >= 18:
                     break
-                if s.lower() in verified_skills or _skill_base_key(s) in verified_base_keys:
-                    _add_skill(cat, s)
+                _add_skill(cat, skill_name, max_per_cat=7)
 
         prioritized_graph_skills = sorted(
             graph.skills,
@@ -769,10 +812,6 @@ def validate_and_build_diff(
                 sk.source != "resume",
             ),
         )
-        for sk in prioritized_graph_skills:
-            if len(seen_base) >= 18:
-                break
-            _add_skill(sk.category, sk.name)
 
         # Safety net: if aggressive pruning left < 6 skills (e.g. a resume with sparse bullet keywords like Consulting/Research),
         # backfill domain-appropriate verified resume skills up to 8 so the Skills section is never empty/thin.
@@ -879,6 +918,23 @@ def validate_and_build_diff(
             if not cleaned_cats[cat]:
                 del cleaned_cats[cat]
 
+        if domain in _TECH_DOMAINS and cleaned_cats:
+            preferred_order = [
+                "Languages",
+                "AI & Data",
+                "Backend & Full-Stack",
+                "Cloud, Databases & Tools",
+                "Hardware & Embedded",
+            ]
+            ordered_cats: dict[str, list[str]] = {}
+            for key in preferred_order:
+                if key in cleaned_cats:
+                    ordered_cats[key] = cleaned_cats[key]
+            for key, vals in cleaned_cats.items():
+                if key not in ordered_cats:
+                    ordered_cats[key] = vals
+            cleaned_cats = ordered_cats
+
         payload.skills_by_category = cleaned_cats
 
     # 2. Restore exact education metadata (GPA, coursework, dates, location) & project URLs/tech grounding
@@ -942,6 +998,8 @@ def validate_and_build_diff(
         for b in bullets:
             if any(ph in b.text.lower() for ph in _PLACEHOLDERS):
                 continue
+            if section == "project" and is_setup_instruction_bullet(b.text):
+                continue
             b.text = _clean_bolding(_polish_bullet(b.text))
             if jd_lower:
                 b.added_keywords = [k for k in b.added_keywords if _term_in_jd(k, jd_lower)]
@@ -967,6 +1025,16 @@ def validate_and_build_diff(
         exp.bullets = _clean_bullets("experience", exp.source_node_id, exp.bullets)
     for proj in payload.projects:
         proj.bullets = _clean_bullets("project", proj.source_node_id, proj.bullets)
+        if not proj.bullets:
+            fallback_txt = _fallback_project_bullet(proj.name, proj.tech_stack)
+            proj.bullets = [
+                TailoredBullet(
+                    text=fallback_txt,
+                    source_node_id=proj.source_node_id,
+                    original_text=fallback_txt,
+                    added_keywords=[],
+                )
+            ]
 
     # 4. Compute honest deterministic ATS scores instead of trusting hallucinated LLM numbers
     if jd_lower:
@@ -988,6 +1056,22 @@ def validate_and_build_diff(
         payload.ats_score_after = scan_after.score
 
     return payload, diffs
+
+
+def _fallback_project_bullet(name: str, tech_stack: list[str]) -> str:
+    clean_tech = [t.strip() for t in tech_stack if t and t.strip()][:5]
+    if clean_tech:
+        stack_str = clean_tech[0] if len(clean_tech) == 1 else f"{', '.join(clean_tech[:-1])}, and {clean_tech[-1]}"
+        return f"Engineered {name} using {stack_str}, structuring modular components and automated workflows for reliable execution."
+    return f"Designed and implemented {name} with modular architecture and maintainable software engineering practices."
+
+
+def _sanitize_project_bullets(proj: ProjectNode) -> list[str]:
+    clean = [b for b in proj.bullets if not is_setup_instruction_bullet(b)]
+    if clean:
+        return clean
+    all_tech = _dedupe_subsumed_skills(list(dict.fromkeys([*proj.github_verified_tech, *proj.tech_stack])))
+    return [_fallback_project_bullet(proj.name, all_tech)]
 
 
 def _score_project_for_jd(
@@ -1125,11 +1209,12 @@ def _deterministic_tailor(
     scored_projects: list[TailoredProjectOut] = []
     max_proj_bullets = 4 if not tailored_exps else (2 if len(tailored_exps) >= 3 else 3)
     for proj in graph.projects:
-        all_tech = _dedupe_subsumed_skills(list(dict.fromkeys([*proj.github_verified_tech, *proj.tech_stack])))
+        all_tech = _dedupe_subsumed_skills(list(dict.fromkeys([*proj.tech_stack, *proj.github_verified_tech])))
         proj_score, overlap = _score_project_for_jd(proj, jd_keywords, jd_concept_words)
-        # Rank bullets inside each project so the most JD-aligned bullet leads #1!
+        # Filter out any stale README setup/CLI lines and rank bullets so the most JD-aligned bullet leads #1!
+        valid_p_bullets = _sanitize_project_bullets(proj)
         ranked_p_bullets = sorted(
-            proj.bullets,
+            valid_p_bullets,
             key=lambda b: (
                 sum(3 for k in jd_lower_set if k in b.lower())
                 + sum(1 for w in jd_concept_words if w in b.lower())
@@ -1265,8 +1350,11 @@ class TailorEngine:
 
         has_work = len(graph.work_experiences) > 0
         is_tech = domain in _TECH_DOMAINS
-        # Pre-rank projects strictly by JD relevance before prompting so GitHub-verified repos compete equally with CV projects
-        ranked_projects = _rank_projects_for_jd(graph.projects, job_description, domain)
+        # Pre-rank projects strictly by JD relevance and sanitize any stale README setup lines before prompting
+        ranked_projects = [
+            p.model_copy(update={"bullets": _sanitize_project_bullets(p)})
+            for p in _rank_projects_for_jd(graph.projects, job_description, domain)
+        ]
         prompt_graph = graph.model_copy(update={"projects": ranked_projects})
         depth_rule = (
             (

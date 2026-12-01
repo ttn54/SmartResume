@@ -35,7 +35,7 @@ def _clean_url_display(url: str) -> tuple[str, str]:
 def _contact_items(contact: dict[str, str]) -> list[tuple[str, str | None]]:
     """Build contact bar items in exact order: Location | Phone | Email | LinkedIn | GitHub | Portfolio."""
     items: list[tuple[str, str | None]] = []
-    loc = (contact.get("location") or "").strip()
+    loc = re.sub(r",(?=[A-Za-z])", ", ", (contact.get("location") or "").strip())
     phone = (contact.get("phone") or "").strip()
     email = (contact.get("email") or "").strip()
     if loc:
