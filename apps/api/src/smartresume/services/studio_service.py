@@ -47,6 +47,7 @@ from smartresume.integrations.enrichers import (
     fetch_github_projects,
     image_mime_type,
     is_image_resume,
+    is_setup_instruction_bullet,
 )
 from smartresume.integrations.storage import StorageBackend
 
@@ -80,10 +81,7 @@ def _merge_projects(primary: list[ProjectNode], secondary: list[ProjectNode]) ->
     def _is_placeholder_github_bullets(bullets: list[str]) -> bool:
         if not bullets:
             return True
-        return all(
-            b.strip().lower().startswith(("built with ", "public github repository:"))
-            for b in bullets
-        )
+        return any(is_setup_instruction_bullet(b) for b in bullets)
 
     for proj in secondary:
         key = _proj_key(proj.name)
@@ -317,8 +315,18 @@ class StudioService:
         return replaced
 
     async def enrich_github(self, user_id: uuid.UUID, github_username_or_url: str) -> ExperienceGraphData:
-        gh_projects = await fetch_github_projects(github_username_or_url, router=self.router)
         existing = await self.get_graph(user_id)
+        # Skip redundant LLM calls for repos that already have rich hand-written CV bullets (prevents rate-limit bursts!)
+        existing_cv_keys = {
+            _proj_key(p.name)
+            for p in existing.projects
+            if p.source != "github" and len(p.bullets) >= 2 and not any(is_setup_instruction_bullet(b) for b in p.bullets)
+        }
+        gh_projects = await fetch_github_projects(
+            github_username_or_url,
+            router=self.router,
+            existing_cv_keys=existing_cv_keys,
+        )
 
         merged_projects = _merge_projects(existing.projects, gh_projects)
 

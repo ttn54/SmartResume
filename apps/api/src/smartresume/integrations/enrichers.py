@@ -1124,6 +1124,56 @@ def _humanize_repo_name(slug: str) -> str:
     return " ".join(words)[:90]
 
 
+_SETUP_BULLET_MARKERS = (
+    "pip install",
+    "npm install",
+    "git clone",
+    "docker compose run",
+    "docker compose build",
+    "python3 -m venv",
+    "source venv",
+    "http://localhost",
+    "copy .env",
+    "jump straight to",
+    "is already committed",
+    "gitignored",
+    "named e.g.",
+    "from scratch",
+    "directly inside the container",
+    "e0.csv",
+)
+
+
+def is_setup_instruction_bullet(text: str) -> bool:
+    """Detect README installation/download/CLI instructions that should NEVER appear on a resume."""
+    s = (text or "").strip()
+    if not s:
+        return True
+    low = s.lower()
+    if s.endswith((":", ":.")) or low.startswith(
+        (
+            "download ",
+            "or run ",
+            "to rebuild ",
+            "to run ",
+            "to install ",
+            "to start ",
+            "clone ",
+            "run ",
+            "build the image",
+            "option ",
+            "step ",
+            "note:",
+            "warning:",
+            "todo",
+            "built with ",
+            "public github repository:",
+        )
+    ):
+        return True
+    return any(m in low for m in _SETUP_BULLET_MARKERS)
+
+
 def _extract_readme_bullets(
     readme_text: str,
     description: str,
@@ -1131,35 +1181,40 @@ def _extract_readme_bullets(
     verified_tech: list[str],
     root_files: list[str],
 ) -> list[str]:
-    """Deterministically extract crisp factual project bullets from a GitHub README (zero hallucinations)."""
+    """Deterministically extract crisp factual project bullets from a GitHub README (zero setup commands, zero hallucinations)."""
     bullets: list[str] = []
     seen_low: set[str] = set()
 
     def _add(line: str) -> None:
-        s = re.sub(r"\s+", " ", line).strip(" -*•\t")
-        s = re.sub(r"`([^`]+)`", r"\1", s)
+        raw_clean = re.sub(r"\s+", " ", line).strip(" -*•\t")
+        # Reject markdown code-block lead-ins ending in ':' BEFORE formatting
+        if not raw_clean or raw_clean.endswith(":"):
+            return
+        s = re.sub(r"`([^`]+)`", r"\1", raw_clean)
         s = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", s)
         s = re.sub(r"\*\*([^*]+)\*\*", r"\1", s)
         s = re.sub(r"\*([^*]+)\*", r"\1", s)
+        # Clean leading script names like "models.py tunes and trains..." -> "Tuned and trained..." / "Engineered models.py that..."
+        s = re.sub(r"^[a-zA-Z0-9_]+\.(?:py|ts|tsx|js|java|go|rs)\s+(?=[a-z])", "", s).strip()
+        if s and s[0].islower():
+            s = s[0].upper() + s[1:]
         s = s.strip()
-        if len(s) < 35 or len(s) > 260:
+        if len(s) < 40 or len(s) > 260:
             return
         low = s.lower()
-        # Skip install/setup/author/license boilerplate
-        skip_markers = (
-            "pip install", "npm install", "git clone", "docker compose run", "docker compose build",
-            "python3 -m venv", "source venv", "group ", "author", "license", "table of contents",
-            "http://localhost", "copy .env", "prerequisites", "getting started", "jump straight to",
-            "is already committed", "mit license", "contributing", "screenshots", "demo video",
-        )
-        if any(m in low for m in skip_markers):
+        if is_setup_instruction_bullet(s):
             return
-        if low.startswith(("option ", "step ", "note:", "warning:", "todo", "run ", "build the image")):
+        extra_skip = (
+            "group ", "author", "license", "table of contents", "prerequisites",
+            "getting started", "mit license", "contributing", "screenshots", "demo video",
+            "section 3", "see below", "pass --", "into data/",
+        )
+        if any(m in low for m in extra_skip):
             return
         if low in seen_low:
             return
         seen_low.add(low)
-        if not s.endswith("."):
+        if not s.endswith((".", "!", "?")):
             s += "."
         bullets.append(s)
 
@@ -1167,7 +1222,7 @@ def _extract_readme_bullets(
         _add(description)
 
     if readme_text:
-        # Strip fenced code blocks, HTML tags/badges, markdown tables
+        # Strip fenced code blocks, HTML tags/badges, markdown images
         stripped = re.sub(r"```.*?```", "\n", readme_text, flags=re.S)
         stripped = re.sub(r"!\[[^\]]*\]\([^)]+\)", "", stripped)
         stripped = re.sub(r"<[^>]+>", " ", stripped)
@@ -1181,17 +1236,31 @@ def _extract_readme_bullets(
                 h_low = ln.lstrip("#").strip().lower()
                 skip_section = any(
                     k in h_low
-                    for k in ("setup", "install", "getting started", "environment", "prerequisites", "license", "acknowledg", "author", "team", "usage", "quick start", "running")
+                    for k in (
+                        "setup",
+                        "install",
+                        "getting started",
+                        "environment",
+                        "data preparation",
+                        "prerequisites",
+                        "license",
+                        "acknowledg",
+                        "author",
+                        "team",
+                        "usage",
+                        "quick start",
+                        "running",
+                        "repository overview",
+                        "how to",
+                    )
                 )
                 continue
             if skip_section:
                 continue
-            # Prefer clean prose sentences or descriptive bullet lines
             if ln.startswith(("-", "*", "•", "1.", "2.", "3.", "4.")):
                 candidate = re.sub(r"^(?:[-*•]|\d+\.)\s+", "", ln)
                 _add(candidate)
             else:
-                # Split paragraph into clean sentences
                 for sent in re.split(r"(?<=[.!?])\s+(?=[A-Z])", ln):
                     _add(sent)
             if len(bullets) >= 3:
@@ -1209,6 +1278,21 @@ def _extract_readme_bullets(
             bullets.append(f"Developed {_humanize_repo_name(repo_name)} using {tech_str}.")
 
     return bullets[:3]
+
+
+def _strip_setup_sections_for_llm(readme_text: str) -> str:
+    """Trim installation/setup boilerplate so the LLM focuses on architecture, modeling, and results."""
+    stripped = re.sub(r"```.*?```", "\n", readme_text, flags=re.S)
+    out: list[str] = []
+    skip = False
+    for ln in stripped.splitlines():
+        s = ln.strip()
+        if s.startswith("#"):
+            h_low = s.lstrip("#").strip().lower()
+            skip = any(k in h_low for k in ("environment setup", "installation", "prerequisites", "getting started", "license"))
+        if not skip:
+            out.append(ln)
+    return "\n".join(out)[:5500]
 
 
 def _format_repo_date(created_at: str, pushed_at: str) -> str:
@@ -1237,6 +1321,8 @@ async def _fetch_single_repo_details(
     owner: str,
     repo: dict[str, Any],
     router: Any = None,
+    llm_sem: asyncio.Semaphore | None = None,
+    skip_llm: bool = False,
 ) -> ProjectNode:
     slug = str(repo.get("name") or "")
     desc = (repo.get("description") or "").strip()
@@ -1319,34 +1405,50 @@ async def _fetch_single_repo_details(
             if cfg.primary_llm_provider == "openrouter"
             else (cfg.openai_api_key if cfg.primary_llm_provider == "openai" else cfg.gemini_api_key)
         )
-    if has_live_llm and (len(readme_text) >= 120 or len(manifest_text) >= 40 or len(desc) >= 40):
+    if (
+        not skip_llm
+        and has_live_llm
+        and (len(readme_text) >= 120 or len(manifest_text) >= 40 or len(desc) >= 40)
+    ):
         try:
-            synth, _ = await router.generate_structured(
-                system_prompt=(
-                    "You are an elite technical resume writer extracting 3 crisp, recruiter-ready resume bullets "
-                    "from a candidate's real GitHub repository.\n"
-                    "STRICT GROUNDING RULES:\n"
-                    "- Use ONLY facts, algorithms, datasets, frameworks, tools, and numbers explicitly present in "
-                    "the provided README, dependency manifest, languages, or file list.\n"
-                    "- NEVER invent metrics, user counts, latency gains, or tools not in the source.\n"
-                    "- Start each bullet with a strong past-tense action verb (Engineered, Architected, Built, Implemented, Evaluated, Containerized).\n"
-                    "- Keep each bullet concise (18-32 words), technical, and free of setup/installation instructions or author lists.\n"
-                    "- Set `display_name` to a clean professional project title (no course codes like 'CMPT 310 Project' unless helpful; e.g. 'Premier League Forecast Engine')."
-                ),
-                user_prompt=(
-                    f"REPO SLUG: {slug}\n"
-                    f"DESCRIPTION: {desc or '(none)'}\n"
-                    f"VERIFIED TECH: {', '.join(verified_tech)}\n"
-                    f"ROOT FILES: {', '.join(root_files[:25])}\n"
-                    f"DEPENDENCIES:\n{manifest_text[:2000] or '(none)'}\n\n"
-                    f"README:\n{readme_text[:4500]}"
-                ),
-                response_model=_GitHubBulletsOutput,
-                tier="fast",
-                temperature=0.2,
-            )
+            focused_readme = _strip_setup_sections_for_llm(readme_text)
+            async def _call_synth():
+                return await router.generate_structured(
+                    system_prompt=(
+                        "You are an elite technical resume writer extracting 3 crisp, recruiter-ready resume bullets "
+                        "from a candidate's real GitHub repository.\n"
+                        "STRICT GROUNDING RULES:\n"
+                        "- Use ONLY facts, algorithms, datasets, frameworks, tools, and numbers explicitly present in "
+                        "the provided README, dependency manifest, languages, or file list.\n"
+                        "- NEVER invent metrics, user counts, latency gains, or tools not in the source.\n"
+                        "- Start each bullet with a strong past-tense action verb (Engineered, Architected, Built, Implemented, Evaluated, Containerized).\n"
+                        "- Keep each bullet concise (18-32 words), technical, and free of setup/installation/download instructions or author lists.\n"
+                        "- Set `display_name` to a clean professional project title (no course codes like 'CMPT 310 Project'; e.g. 'Premier League Forecast Engine')."
+                    ),
+                    user_prompt=(
+                        f"REPO SLUG: {slug}\n"
+                        f"DESCRIPTION: {desc or '(none)'}\n"
+                        f"VERIFIED TECH: {', '.join(verified_tech)}\n"
+                        f"ROOT FILES: {', '.join(root_files[:25])}\n"
+                        f"DEPENDENCIES:\n{manifest_text[:2000] or '(none)'}\n\n"
+                        f"README:\n{focused_readme}"
+                    ),
+                    response_model=_GitHubBulletsOutput,
+                    tier="fast",
+                    temperature=0.2,
+                )
+
+            if llm_sem is not None:
+                async with llm_sem:
+                    synth, _ = await _call_synth()
+            else:
+                synth, _ = await _call_synth()
             if synth.bullets:
-                clean_llm_bullets = [b.strip().lstrip("•-* ").strip() for b in synth.bullets if len(b.strip()) >= 25]
+                clean_llm_bullets = [
+                    b.strip().lstrip("•-* ").strip()
+                    for b in synth.bullets
+                    if len(b.strip()) >= 25 and not is_setup_instruction_bullet(b)
+                ]
                 if clean_llm_bullets:
                     bullets = clean_llm_bullets[:3]
             if synth.display_name and len(synth.display_name.strip()) >= 3:
@@ -1369,12 +1471,15 @@ async def fetch_github_projects(
     username_or_url: str,
     max_repos: int = 8,
     router: Any = None,
+    existing_cv_keys: set[str] | None = None,
 ) -> list[ProjectNode]:
     """Async GitHub repo, README, language & dependency verifier (strictly fact-grounded)."""
     username = re.sub(r"^(?:https?://)?github\.com/", "", username_or_url.strip()).strip("/")
     if not username or "/" in username:
         return []
 
+    cv_keys = existing_cv_keys or set()
+    llm_sem = asyncio.Semaphore(2)
     headers = {
         "Accept": "application/vnd.github+json",
         "User-Agent": "SmartResume/1.0",
@@ -1391,8 +1496,24 @@ async def fetch_github_projects(
         if not selected:
             return []
 
+        def _already_on_cv(repo_slug: str) -> bool:
+            norm = re.sub(r"[^a-z0-9]+", "", (repo_slug or "").lower())
+            if not norm:
+                return False
+            return any(len(k) >= 4 and (norm in k or k in norm) for k in cv_keys)
+
         results = await asyncio.gather(
-            *[_fetch_single_repo_details(client, username, repo, router=router) for repo in selected],
+            *[
+                _fetch_single_repo_details(
+                    client,
+                    username,
+                    repo,
+                    router=router,
+                    llm_sem=llm_sem,
+                    skip_llm=_already_on_cv(str(repo.get("name") or "")),
+                )
+                for repo in selected
+            ],
             return_exceptions=True,
         )
         return [p for p in results if isinstance(p, ProjectNode)]
