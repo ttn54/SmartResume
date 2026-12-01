@@ -902,7 +902,12 @@ export default function JobsPage() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setDrawerTab("resume")}
+                  onClick={() => {
+                    setDrawerTab("resume");
+                    if (activeKit && (activeKit.payload?.tailor_mode || "grounded") !== tailorMode) {
+                      void tailorForJob(null, selectedJob, true, tailorMode);
+                    }
+                  }}
                   className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold transition ${
                     drawerTab === "resume"
                       ? "bg-zinc-950 text-white dark:bg-white dark:text-zinc-950"
@@ -995,6 +1000,20 @@ export default function JobsPage() {
                           for (const key of Object.keys(updated)) {
                             if (updated[key].id === kitId) {
                               updated[key] = { ...updated[key], template_name: nextTpl };
+                            }
+                          }
+                          return updated;
+                        });
+                      }}
+                      onKitUpdated={(updatedKit) => {
+                        if (updatedKit.payload?.tailor_mode) {
+                          setTailorMode(updatedKit.payload.tailor_mode);
+                        }
+                        setKitsByJobId((prev) => {
+                          const updated = { ...prev };
+                          for (const key of Object.keys(updated)) {
+                            if (updated[key].id === updatedKit.id) {
+                              updated[key] = updatedKit;
                             }
                           }
                           return updated;

@@ -291,7 +291,10 @@ export function ResumePreviewPane({
   // Hosted live link state
   const [hosted, setHosted] = useState<HostedMeta | null>(null);
   const [showHostPanel, setShowHostPanel] = useState(false);
-  const [showStudyChecklist, setShowStudyChecklist] = useState(false);
+  const [showStudyChecklist, setShowStudyChecklist] = useState(
+    kit.payload?.tailor_mode === "stretch" && Boolean(kit.payload?.study_checklist?.length)
+  );
+  const [retailoringMode, setRetailoringMode] = useState(false);
   const [customSlug, setCustomSlug] = useState("");
   const [hostBusy, setHostBusy] = useState(false);
   const [hostError, setHostError] = useState("");
@@ -333,6 +336,9 @@ export function ResumePreviewPane({
     setLocalMatchedSkills(kit.matched_skills || []);
     setShowSummary(kit.style_options?.show_summary !== false);
     setAccentColor(kit.style_options?.accent_color || "");
+    setShowStudyChecklist(
+      kit.payload?.tailor_mode === "stretch" && Boolean(kit.payload?.study_checklist?.length)
+    );
     setRewriteVariants({});
     setEditMsg("");
     setEditIsError(false);
@@ -386,6 +392,30 @@ export function ResumePreviewPane({
       // Preview still works via template query override
     } finally {
       setSwitchingTpl(false);
+    }
+  };
+
+  const handleToggleTailorMode = async () => {
+    const currentMode = editPayload?.tailor_mode || "grounded";
+    const nextMode: "grounded" | "stretch" = currentMode === "stretch" ? "grounded" : "stretch";
+    setRetailoringMode(true);
+    setActionError("");
+    try {
+      const updated = await apiFetch<KitSummary>(`/api/v1/kits/${kit.id}/retailor`, {
+        method: "POST",
+        body: JSON.stringify({ tailor_mode: nextMode }),
+      });
+      setEditPayload(updated.payload);
+      setLocalMatchedSkills(updated.matched_skills || []);
+      setShowStudyChecklist(
+        nextMode === "stretch" && Boolean(updated.payload?.study_checklist?.length)
+      );
+      setPreviewRev((r) => r + 1);
+      onKitUpdated?.(updated);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Failed to switch tailoring mode");
+    } finally {
+      setRetailoringMode(false);
     }
   };
 
@@ -722,9 +752,30 @@ export function ResumePreviewPane({
             <span className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-mono-code text-[11px] font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">
               ATS {editPayload?.ats_score_before ?? 0} → {editPayload?.ats_score_after ?? 0}
             </span>
-            {editPayload?.tailor_mode === "stretch" && (
-              <span className="rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
-                Stretch + Study
+            <button
+              type="button"
+              onClick={handleToggleTailorMode}
+              disabled={retailoringMode}
+              title="Click to re-tailor this resume between 100% Grounded and Stretch + Study Guide mode"
+              className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium transition disabled:opacity-60 ${
+                editPayload?.tailor_mode === "stretch"
+                  ? "border-amber-500/40 bg-amber-500/15 text-amber-700 hover:bg-amber-500/25 dark:text-amber-300"
+                  : "border-zinc-200 bg-zinc-50 text-zinc-600 hover:border-amber-400/50 hover:text-amber-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:text-amber-300"
+              }`}
+            >
+              {retailoringMode && <Loader2 className="h-3 w-3 animate-spin" />}
+              {retailoringMode
+                ? "Re-tailoring..."
+                : editPayload?.tailor_mode === "stretch"
+                  ? "Stretch + Study"
+                  : "Grounded (Enable Stretch)"}
+            </button>
+            {kit.ai_powered === false && (
+              <span
+                title="AI provider was unavailable or rate-limited; deterministic fallback was used."
+                className="rounded-md border border-rose-500/30 bg-rose-500/10 px-2 py-0.5 text-[10px] font-medium text-rose-700 dark:text-rose-300"
+              >
+                Offline fallback
               </span>
             )}
           </div>
@@ -798,9 +849,9 @@ export function ResumePreviewPane({
         </div>
       </div>
 
-      {/* Study Before Interview Checklist — Compact Collapsible Bar (collapsed by default so Resume stays hero!) */}
-      {editPayload?.study_checklist && editPayload.study_checklist.length > 0 && (
-        <div className="rounded-xl border border-zinc-200 bg-zinc-50/70 px-3.5 py-2.5 text-xs dark:border-zinc-800 dark:bg-zinc-900/50">
+      {/* Study Before Interview Checklist — Auto-expanded in Stretch Mode! */}
+      {editPayload?.study_checklist && editPayload.study_checklist.length > 0 ? (
+        <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 px-3.5 py-2.5 text-xs dark:border-amber-500/20 dark:bg-amber-950/15">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 font-medium text-zinc-800 dark:text-zinc-200">
               <BookOpen className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
@@ -853,7 +904,12 @@ export function ResumePreviewPane({
             </div>
           )}
         </div>
-      )}
+      ) : editPayload?.tailor_mode === "stretch" ? (
+        <div className="flex items-center gap-2 rounded-xl border border-amber-500/25 bg-amber-500/5 px-3.5 py-2 text-xs text-amber-800 dark:text-amber-300">
+          <BookOpen className="h-3.5 w-3.5 shrink-0" />
+          <span>Stretch + Study mode active — your verified profile already covers all detected JD keywords for this role.</span>
+        </div>
+      ) : null}
 
       {actionError && (
         <div className="rounded-xl bg-rose-50 px-3.5 py-2 text-xs font-medium text-rose-700 dark:bg-rose-950/50 dark:text-rose-300">

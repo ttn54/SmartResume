@@ -62,6 +62,7 @@ export default function ResumesStudioPage() {
   const [statusMsg, setStatusMsg] = useState("");
   const [isError, setIsError] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [removingAll, setRemovingAll] = useState(false);
 
   const extractJobUrl = async (overrideUrl?: string) => {
     const targetUrl = (overrideUrl ?? jobUrl).trim();
@@ -259,6 +260,32 @@ export default function ResumesStudioPage() {
     } catch (err) {
       setIsError(true);
       setStatusMsg(err instanceof Error ? err.message : "Failed to delete resume");
+    }
+  };
+
+  const deleteAllKits = async () => {
+    if (kits.length === 0) return;
+    if (
+      !window.confirm(
+        `Remove all ${kits.length} tailored resumes and their hosted links? Your Master CV will stay intact. This cannot be undone.`
+      )
+    ) {
+      return;
+    }
+    setRemovingAll(true);
+    setIsError(false);
+    try {
+      const res = await apiFetch<{ deleted: number }>("/api/v1/kits", { method: "DELETE" });
+      setKits([]);
+      setSelectedKitId(null);
+      setKitFilter("");
+      setMobilePreviewOpen(false);
+      setStatusMsg(`Removed all ${res.deleted} tailored resumes.`);
+    } catch (err) {
+      setIsError(true);
+      setStatusMsg(err instanceof Error ? err.message : "Failed to remove all resumes");
+    } finally {
+      setRemovingAll(false);
     }
   };
 
@@ -645,9 +672,20 @@ export default function ResumesStudioPage() {
           <div className="lg:col-span-4">
             <div className="overflow-hidden rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#111114]">
               <div className="border-b border-zinc-200/80 p-3 dark:border-zinc-800">
-                <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
-                  <span>Tailored Resumes</span>
-                  <span className="font-mono-code tabular-nums">{filteredKits.length}</span>
+                <div className="flex items-center justify-between gap-2 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+                  <div className="flex items-center gap-1.5">
+                    <span>Tailored Resumes</span>
+                    <span className="font-mono-code tabular-nums text-zinc-400">({filteredKits.length})</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={deleteAllKits}
+                    disabled={removingAll || kits.length === 0}
+                    className="inline-flex items-center gap-1 rounded-md border border-zinc-200 bg-white px-2 py-0.5 text-[10px] font-medium normal-case tracking-normal text-zinc-500 transition hover:border-rose-300 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400 dark:hover:border-rose-900 dark:hover:bg-rose-950/40 dark:hover:text-rose-400"
+                  >
+                    {removingAll ? <Loader2 className="h-3 w-3 animate-spin" /> : <Trash2 className="h-3 w-3" />}
+                    {removingAll ? "Removing..." : "Remove All"}
+                  </button>
                 </div>
                 {kits.length > 4 && (
                   <input
