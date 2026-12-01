@@ -415,7 +415,7 @@ class ModelRouter:
             "1. Preserve section headings on their own lines (e.g., EDUCATION, EXPERIENCE, LEADERSHIP, SKILLS).\n"
             "2. Preserve every employer, job title, location, date range, GPA, degree, school, contact detail, and skill.\n"
             "3. Prefix every bullet point with '• ' on its own line (join wrapped bullet lines onto the same bullet line).\n"
-            "4. Output ONLY the transcribed resume text — no markdown code fences, no commentary."
+            "4. Output ONLY the transcribed resume text - no markdown code fences, no commentary."
         )
 
         # Prefer OpenAI/OpenRouter if configured as primary, otherwise Gemini with automatic fallback to OpenAI if available.

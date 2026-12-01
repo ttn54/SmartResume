@@ -192,10 +192,10 @@ def scan_resume_ats(resume_text: str, job_description: str, domain: str = "gener
     issues: list[str] = []
     recs: list[str] = []
     if word_count < 180:
-        issues.append("Resume is very short (<180 words) — ATS parsers may under-index your experience.")
+        issues.append("Resume is very short (<180 words) - ATS parsers may under-index your experience.")
         recs.append("Expand experience and project bullets using concrete XYZ impact statements.")
     elif word_count > 950:
-        issues.append("Resume exceeds ~950 words — risks spilling past 1 page for early/mid roles.")
+        issues.append("Resume exceeds ~950 words - risks spilling past 1 page for early/mid roles.")
         recs.append("Trim less relevant bullets and prioritize top role-aligned achievements.")
 
     if not re.search(r"\d+[%xX+]|\$\d+|\d+\s*(?:ms|s|users|requests|clients|patients|students|residents|lbs|pounds|families)", resume_text, re.I):
@@ -612,8 +612,14 @@ def _synthesize_clean_summary(
     return "Motivated professional with strong execution, structured problem-solving, and cross-functional collaboration skills."
 
 
+def _scrub_em_dash(text: str) -> str:
+    if "\u2014" not in (text or ""):
+        return text
+    return re.sub(r"\s*\u2014\s*", " - ", text).strip()
+
+
 def _polish_bullet(text: str) -> str:
-    clean = re.sub(r"^[•\-\*]\s*", "", (text or "").strip())
+    clean = re.sub(r"^[•\-\*]\s*", "", _scrub_em_dash(text or "").strip())
     # Fix PDF hyphen-wrap spacing glitches even on previously-stored ExperienceGraphs ("6- developer" -> "6-developer")
     clean = re.sub(r"(?<=\w)-\s+(?=[a-z])", "-", clean)
     # Soften recruiter red-flag or overly passive phrases while staying 100% truthful to the underlying work
@@ -677,7 +683,9 @@ def validate_and_build_diff(
     domain = payload.domain_detected or "general"
     payload.tailor_mode = tailor_mode
 
-    # Scrub informal raw personal intros if leaked into summary
+    # Scrub informal raw personal intros and any em-dashes from summary
+    if payload.tailored_summary:
+        payload.tailored_summary = _scrub_em_dash(payload.tailored_summary)
     if payload.tailored_summary and _INFORMAL_SUMMARY_RE.search(payload.tailored_summary):
         jd_kws = extract_jd_keywords(job_description) if job_description else []
         matched = [k for k in jd_kws if k.lower() in verified_skills]
@@ -910,9 +918,9 @@ def validate_and_build_diff(
                             prev_it.why_needed
                             if prev_it and prev_it.why_needed
                             else (
-                                f"Short-hop adjacent to your verified stack — added to {norm_cat}. Review before interviewing."
+                                f"Short-hop adjacent to your verified stack - added to {norm_cat}. Review before interviewing."
                                 if include_on_pdf
-                                else "Requested in the JD — kept OFF your PDF by default until you study or add it."
+                                else "Requested in the JD - kept OFF your PDF by default until you study or add it."
                             )
                         ),
                         study_focus=(prev_it.study_focus if prev_it and prev_it.study_focus else _study_focus_for(miss_sk)),
@@ -1447,7 +1455,7 @@ class TailorEngine:
         prompt_graph = graph.model_copy(update={"projects": ranked_projects})
         depth_rule = (
             (
-                "- PROJECT SELECTION & DEPTH (0 work roles): Evaluate ALL projects in the ExperienceGraph (already pre-sorted by JD relevance, including GitHub-verified repos) and select ONLY the **TOP 3 most JD-relevant projects** with 3–4 substantive bullets each — drop the 4th+ least-relevant project so the 1-page resume stays crisp and high-signal (~480–620 words total, 90–96% of 1 Letter page). "
+                "- PROJECT SELECTION & DEPTH (0 work roles): Evaluate ALL projects in the ExperienceGraph (already pre-sorted by JD relevance, including GitHub-verified repos) and select ONLY the **TOP 3 most JD-relevant projects** with 3–4 substantive bullets each - drop the 4th+ least-relevant project so the 1-page resume stays crisp and high-signal (~480–620 words total, 90–96% of 1 Letter page). "
                 "NEVER ignore a high-relevance Python/ML/Data/Backend/Testing project in favor of an unrelated 2D game or unrelated stack!\n"
                 if len(ranked_projects) >= 4
                 else "- Keep 3–4 substantive bullets per project (aiming for ~480–620 words total so the final resume fills 90–96% of a crisp 1-page Letter sheet without spilling to page 2).\n"
@@ -1469,36 +1477,36 @@ class TailorEngine:
             "- Organize into AT MOST 4 clean categories: `Languages`, `Backend & Full-Stack`, `AI & Data`, `Cloud, Databases & Tools` (never duplicate subsumed variants like 'FAISS' alongside 'Vector Databases (FAISS/ChromaDB)'). Put JD-matching skills FIRST."
             if is_tech
             else "- PRUNE DEAD-WEIGHT SKILLS: Include ONLY 8–16 sharp, domain-relevant skills backed by the candidate's real experience/projects (never dump unrelated programming languages like Haskell/Hadoop onto a Marketing resume or HTML/CSS onto a Finance resume!).\n"
-            "- Organize into 3–4 clean, domain-appropriate categories (e.g. `Financial Modeling & FP&A`, `Laboratory & Research Techniques`, `Clinical & Patient Care`, `Operations & Inventory`, `Customer Experience & Sales`, `Systems & Tools`, `Languages` — NEVER use IT categories like 'Backend & Full-Stack' for non-IT roles!). Put JD-matching skills FIRST."
+            "- Organize into 3–4 clean, domain-appropriate categories (e.g. `Financial Modeling & FP&A`, `Laboratory & Research Techniques`, `Clinical & Patient Care`, `Operations & Inventory`, `Customer Experience & Sales`, `Systems & Tools`, `Languages` - NEVER use IT categories like 'Backend & Full-Stack' for non-IT roles!). Put JD-matching skills FIRST."
         )
         mode_rule = (
-            "RULE 0 — STRETCH / ADJACENT UPSKILL MODE (USER OPT-IN):\n"
+            "RULE 0 - STRETCH / ADJACENT UPSKILL MODE (USER OPT-IN):\n"
             "- NEVER invent fake employers, fake degrees, fake dates, fake years of employment, OR stuff an entire unrelated corporate framework stack into the candidate's core skills.\n"
             "- Keep the candidate's core skills and project bullets 100% truthful while framing their REAL projects using the JD's engineering/domain vocabulary.\n"
             "- Do NOT claim unverified frameworks in `tailored_summary` or project bullets. Put missing JD skills into `study_checklist` with concrete `study_focus` drills; the validator will add AT MOST 1–2 genuinely adjacent short-hop skills into their normal skill categories.\n"
             "- Proofread and polish grammar/spelling cleanly.\n\n"
             if tailor_mode == "stretch"
-            else "RULE 0 — ZERO HALLUCINATIONS (ABSOLUTE):\n"
+            else "RULE 0 - ZERO HALLUCINATIONS (ABSOLUTE):\n"
             "- Every fact, metric, tool, employer, school, GPA, and date MUST trace directly to the candidate's ExperienceGraph JSON.\n"
             "- NEVER invent unverified skills, certifications, or employers not present in the ExperienceGraph.\n"
-            "- NEVER list vague adjectives/words like 'confident', 'access', 'energetic', 'coachable', 'cameras' in `missing_skills` — ONLY concrete hard skills, certifications, tools, or job-specific requirements actually required by the JD.\n"
+            "- NEVER list vague adjectives/words like 'confident', 'access', 'energetic', 'coachable', 'cameras' in `missing_skills` - ONLY concrete hard skills, certifications, tools, or job-specific requirements actually required by the JD.\n"
             "- Proofread and polish grammar/spelling cleanly (fix typos from the candidate's raw resume while staying 100% truthful!).\n\n"
         )
         system_prompt = (
             f"You are SmartResume's Elite Multi-Industry ATS Resume Tailor (detected domain: {domain}, mode: {tailor_mode}).\n\n"
             + mode_rule
-            + "RULE 1 — GENUINE TAILORING & HUMAN VOICE:\n"
+            + "RULE 1 - GENUINE TAILORING & HUMAN VOICE:\n"
             f"- Set `domain_detected` to `{domain}` and `tailor_mode` to `{tailor_mode}`.\n"
             "- `tailored_summary`: Write 1–2 concise, natural human sentences highlighting the candidate's real background and substantive strengths relevant to this role. NEVER spotlight commodity tools like 'Git', 'HTML/CSS', or 'Microsoft Office' as headline strengths, NEVER sound robotic ('targeting X at Y, combining...'), and NEVER copy-paste JD marketing text.\n"
             "- RANKING & FOCUS RULE: Order projects, work roles, and bullets inside each entry by conceptual relevance to THIS specific JD (e.g., for developer-tooling/code-intelligence roles, rank AST parser / AI validation projects above a 2D game; lead with validation/architecture/CI-CD bullets, and reframe edgy phrases like 'anti-bot evasion' into professional engineering language like 'rate-limited data ingestion'). Give 3–4 rich bullets to directly relevant roles and compress unrelated part-time roles (e.g. retail associate when applying to Marketing or Engineering) to 1–2 concise transferable bullets.\n"
             + depth_rule
             + "- ACTIVELY REWRITE AT LEAST 75% OF BULLETS FOR THIS SPECIFIC JD (NEVER return lazy verbatim copies of raw bullets that read identically across every job!): Keep every real metric, tool, and fact 100% grounded, but reframe each bullet's opening verb, technical angle, and engineering vocabulary to mirror THIS role's exact priorities (e.g., highlight DBMS/schema design, automated testing, CI/CD deployments, and production troubleshooting for an Enterprise SWE/DevOps JD; highlight ETL ingestion, LLM inference, and model evaluation for an AI/Data JD; highlight API contracts and TypeScript UI workflows for a Full-Stack JD):\n"
             + rewrite_example
-            + "- STRICTLY FORBIDDEN AI-SLOP FILLER: Never append hollow participial fluff like ', showcasing strong teamwork' or ', ensuring robust operational practices'. End every bullet on a real fact or concrete metric.\n"
+            + "- STRICTLY FORBIDDEN AI-SLOP FILLER: Never append hollow participial fluff like ', showcasing strong teamwork' or ', ensuring robust operational practices', and NEVER use em-dashes (U+2014) anywhere (use commas, colons, or standard hyphens instead). End every bullet on a real fact or concrete metric.\n"
             "- BOLDING RULE: Wrap ONLY 5–8 concrete JD-relevant skills/responsibilities (or real metrics like **50%**, **10%**, **75+ lbs**, **10x**) in **double asterisks**. Never bold random filler words.\n"
             "- Every TailoredBullet MUST cite the exact `source_node_id`, include verbatim `original_text`, and list in `added_keywords` ONLY concrete skills/requirements present in the JOB DESCRIPTION.\n"
             "- Preserve exact dates, URLs, titles, companies, GPA, and complete coursework.\n\n"
-            "RULE 2 — CLEAN DOMAIN-APPROPRIATE SKILLS:\n"
+            "RULE 2 - CLEAN DOMAIN-APPROPRIATE SKILLS:\n"
             + skills_rule
         )
         user_prompt = (
@@ -1674,17 +1682,18 @@ class TailorEngine:
             "using the candidate's TAILORED RESUME FOR THIS JOB (backed strictly by their verified ExperienceGraph).\n\n"
             "EXACT REQUIRED FORMAT (output this exact structure in `body`, plain text, NO markdown asterisks):\n"
             f"{formal_header}\n\n"
-            "[Paragraph 1 — Mission Hook & Positioning (3–4 sentences): Open directly with genuine enthusiasm for the company's specific mission/work from the JD. Introduce the candidate's degree/background (including GPA if present) and core strengths, and state excitement for the exact role.]\n\n"
-            "[Paragraph 2 — Deep Dive on Top Experience or Project #1 (4–5 sentences): Start with what the employer values from the JD, then dive into the #1 most relevant role or project from the TAILORED RESUME by name, citing concrete work, tools/methods, and measurable outcomes.]\n\n"
-            "[Paragraph 3 — Second Experience / Collaboration & Adaptability (3–4 sentences): Connect a second JD priority to a second role, clinical/lab experience, leadership activity, or project from the TAILORED RESUME.]\n\n"
-            "[Paragraph 4 — Closing & Call to Action (2–3 sentences): Tie back to the employer's culture/team, summarize why the candidate is a strong fit, state availability for an interview, and thank them for their time and consideration.]\n\n"
+            "[Paragraph 1 - Mission Hook & Positioning (3–4 sentences): Open directly with genuine enthusiasm for the company's specific mission/work from the JD. Introduce the candidate's degree/background (including GPA if present) and core strengths, and state excitement for the exact role.]\n\n"
+            "[Paragraph 2 - Deep Dive on Top Experience or Project #1 (4–5 sentences): Start with what the employer values from the JD, then dive into the #1 most relevant role or project from the TAILORED RESUME by name, citing concrete work, tools/methods, and measurable outcomes.]\n\n"
+            "[Paragraph 3 - Second Experience / Collaboration & Adaptability (3–4 sentences): Connect a second JD priority to a second role, clinical/lab experience, leadership activity, or project from the TAILORED RESUME.]\n\n"
+            "[Paragraph 4 - Closing & Call to Action (2–3 sentences): Tie back to the employer's culture/team, summarize why the candidate is a strong fit, state availability for an interview, and thank them for their time and consideration.]\n\n"
             "Sincerely,\n\n"
             f"{candidate_name or 'Candidate'}\n\n"
             "STRICT RULES:\n"
             "1. ZERO HALLUCINATIONS: Every role, project name, metric, skill, GPA, and school MUST come directly from the TAILORED RESUME or ExperienceGraph. Never invent facts not present.\n"
             "2. Keep total body length ~300–370 words so it fits cleanly on 1 single Letter page.\n"
-            "3. Zero markdown (`**`, `#`, `-` bullets) — write clean prose paragraphs only.\n"
+            "3. Zero markdown (`**`, `#`, `-` bullets) - write clean prose paragraphs only.\n"
             "4. Never open Paragraph 1 with 'I am writing to express my interest in...'.\n"
+            "5. NEVER use em-dashes (U+2014) anywhere; use commas, colons, or standard hyphens (-) instead.\n"
             + coop_note
         )
         tailored_section = (
@@ -1707,9 +1716,9 @@ class TailorEngine:
                 temperature=0.3,
             )
             out.tone = tone
-            out.subject_line = f"Re: {role}"
-            # Strip any stray markdown bolding
-            out.body = re.sub(r"\*\*(.*?)\*\*", r"\1", out.body).strip()
+            out.subject_line = _scrub_em_dash(f"Re: {role}")
+            # Strip any stray markdown bolding and em-dashes
+            out.body = _scrub_em_dash(re.sub(r"\*\*(.*?)\*\*", r"\1", out.body)).strip()
             return out
         except Exception as exc:
             logger.warning("cover_letter_llm_fallback", error=str(exc))
@@ -1753,8 +1762,8 @@ class TailorEngine:
                     "You are an expert executive resume writer. Rewrite the SINGLE candidate resume bullet into "
                     "3 distinct, truthful variations.\n"
                     "STRICT RULES:\n"
-                    "1. ZERO hallucination — keep every metric, tool, and claim 100% grounded in the original bullet.\n"
-                    "2. Each variation must be 1 strong line (14-28 words), starting with a strong action verb.\n"
+                    "1. ZERO hallucination - keep every metric, tool, and claim 100% grounded in the original bullet.\n"
+                    "2. Each variation must be 1 strong line (14-28 words), starting with a strong action verb, with ZERO em-dashes (U+2014).\n"
                     "3. Bold (**term**) ONLY verified terms that appear in the target JD or concrete metrics."
                 )
                 user_prompt = (
@@ -1771,7 +1780,7 @@ class TailorEngine:
                     tier="fast",
                     temperature=0.45,
                 )
-                variants = [str(v).strip() for v in parsed.variants if str(v).strip()]
+                variants = [_scrub_em_dash(str(v).strip()) for v in parsed.variants if str(v).strip()]
                 if len(variants) >= 2:
                     return variants[:3]
             except Exception:
@@ -1788,6 +1797,6 @@ class TailorEngine:
         v1 = highlighted if highlighted != base else f"Delivered measurable impact: {body_lower}"
         v2 = re.sub(r"^(Built|Developed|Created|Worked on|Helped with)\b", "Engineered", base, flags=re.I)
         if v2 == base:
-            v2 = f"Executed end-to-end delivery — {body_lower}"
+            v2 = f"Executed end-to-end delivery - {body_lower}"
         v3 = f"Partnered cross-functionally to drive {role} outcomes; {body_lower}"
         return [v1, v2, v3]

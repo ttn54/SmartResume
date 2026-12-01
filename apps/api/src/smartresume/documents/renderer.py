@@ -17,8 +17,14 @@ from smartresume.domain.experience import TailoredResumePayload
 _MD_BOLD_RE = re.compile(r"\*\*(.+?)\*\*")
 
 
+def _scrub_em_dash(text: str) -> str:
+    if "\u2014" not in (text or ""):
+        return text
+    return re.sub(r"\s*\u2014\s*", " - ", text)
+
+
 def _mdbold_html(text: str) -> Markup:
-    escaped = str(escape(text))
+    escaped = str(escape(_scrub_em_dash(text)))
     return Markup(_MD_BOLD_RE.sub(r"<strong>\1</strong>", escaped))
 
 
@@ -184,7 +190,7 @@ _RESUME_HTML_TEMPLATE = """<!DOCTYPE html>
 <head>
 <meta charset="UTF-8" />
 <meta name="color-scheme" content="light" />
-<title>{{ contact.full_name or 'Resume' }} — SmartResume</title>
+<title>{{ contact.full_name or 'Resume' }} - SmartResume</title>
 <style>
   @page { size: letter; margin: 0.42in 0.48in; }
   * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -260,7 +266,7 @@ _RESUME_HTML_TEMPLATE = """<!DOCTYPE html>
     {% for edu in resume.educations %}
     <div class="entry">
       <div class="entry-head"><span>{{ edu.institution }}</span><span class="date">{{ edu.start_date }}{% if edu.end_date %} – {{ edu.end_date }}{% endif %}</span></div>
-      <div class="entry-sub"><span>{{ edu.degree }}{% if edu.gpa %} — {{ edu.gpa | fmtgpa }}{% endif %}</span><span>{{ edu.location }}</span></div>
+      <div class="entry-sub"><span>{{ edu.degree }}{% if edu.gpa %} - {{ edu.gpa | fmtgpa }}{% endif %}</span><span>{{ edu.location }}</span></div>
       {% if edu.coursework %}
       <ul><li><strong>Relevant Coursework:</strong> {{ edu.coursework | join(', ') }}</li></ul>
       {% endif %}
@@ -299,7 +305,7 @@ _RESUME_HTML_TEMPLATE = """<!DOCTYPE html>
     {% for proj in resume.projects %}
     <div class="entry">
       <div class="entry-head">
-        <span>{{ proj.name }}{% if proj.url %} <span class="meta">{% set disp_url = 'GitHub' if 'github.com/' in proj.url.lower() else proj.url.replace('https://', '').replace('http://', '') %}{% if '(' in proj.name %}— <a href="{{ proj.url if proj.url.startswith('http') else 'https://' + proj.url }}" target="_blank" rel="noopener noreferrer" style="color:inherit;text-decoration:none;">{{ disp_url }}</a>{% else %}(<a href="{{ proj.url if proj.url.startswith('http') else 'https://' + proj.url }}" target="_blank" rel="noopener noreferrer" style="color:inherit;text-decoration:none;">{{ disp_url }}</a>){% endif %}</span>{% endif %}{% if proj.tech_stack and is_tech_domain %} | <span class="meta">{{ proj.tech_stack | join(', ') }}</span>{% endif %}</span>
+        <span>{{ proj.name }}{% if proj.url %} <span class="meta">{% set disp_url = 'GitHub' if 'github.com/' in proj.url.lower() else proj.url.replace('https://', '').replace('http://', '') %}{% if '(' in proj.name %}- <a href="{{ proj.url if proj.url.startswith('http') else 'https://' + proj.url }}" target="_blank" rel="noopener noreferrer" style="color:inherit;text-decoration:none;">{{ disp_url }}</a>{% else %}(<a href="{{ proj.url if proj.url.startswith('http') else 'https://' + proj.url }}" target="_blank" rel="noopener noreferrer" style="color:inherit;text-decoration:none;">{{ disp_url }}</a>){% endif %}</span>{% endif %}{% if proj.tech_stack and is_tech_domain %} | <span class="meta">{{ proj.tech_stack | join(', ') }}</span>{% endif %}</span>
         <span class="date">{{ proj.date }}</span>
       </div>
       <ul>
@@ -316,7 +322,7 @@ _RESUME_HTML_TEMPLATE = """<!DOCTYPE html>
     {% for edu in resume.educations %}
     <div class="entry">
       <div class="entry-head"><span>{{ edu.institution }}</span><span class="date">{{ edu.start_date }}{% if edu.end_date %} – {{ edu.end_date }}{% endif %}</span></div>
-      <div class="entry-sub"><span>{{ edu.degree }}{% if edu.gpa %} — {{ edu.gpa | fmtgpa }}{% endif %}</span><span>{{ edu.location }}</span></div>
+      <div class="entry-sub"><span>{{ edu.degree }}{% if edu.gpa %} - {{ edu.gpa | fmtgpa }}{% endif %}</span><span>{{ edu.location }}</span></div>
       {% if edu.coursework %}
       <ul><li><strong>Relevant Coursework:</strong> {{ edu.coursework | join(', ') }}</li></ul>
       {% endif %}
@@ -375,18 +381,20 @@ def render_resume_html(
     contact_items = _contact_items(contact)
     headings = _section_titles(effective_resume.domain_detected)
     tpl = _jinja.from_string(_RESUME_HTML_TEMPLATE)
-    return tpl.render(
-        contact=contact,
-        contact_items=contact_items,
-        resume=effective_resume,
-        style=style,
-        headings=headings,
-        is_tech_domain=(effective_resume.domain_detected in {"swe", "data_ml", "hardware_ce"}),
+    return _scrub_em_dash(
+        tpl.render(
+            contact=contact,
+            contact_items=contact_items,
+            resume=effective_resume,
+            style=style,
+            headings=headings,
+            is_tech_domain=(effective_resume.domain_detected in {"swe", "data_ml", "hardware_ce"}),
+        )
     )
 
 
 def _strip_md(text: str) -> str:
-    return _MD_BOLD_RE.sub(r"\1", text)
+    return _scrub_em_dash(_MD_BOLD_RE.sub(r"\1", text))
 
 
 def render_resume_txt(contact: dict[str, str], resume: TailoredResumePayload) -> bytes:
@@ -404,7 +412,7 @@ def render_resume_txt(contact: dict[str, str], resume: TailoredResumePayload) ->
             lines.append("EDUCATION")
             for edu in resume.educations:
                 gpa = f" | {_format_gpa(edu.gpa)}" if edu.gpa else ""
-                lines.append(f"{edu.institution} — {edu.degree}{gpa} ({edu.start_date} - {edu.end_date})")
+                lines.append(f"{edu.institution} - {edu.degree}{gpa} ({edu.start_date} - {edu.end_date})")
                 if edu.coursework:
                     lines.append(f"  - Relevant Coursework: {', '.join(edu.coursework)}")
             lines.append("")
@@ -421,7 +429,7 @@ def render_resume_txt(contact: dict[str, str], resume: TailoredResumePayload) ->
     if resume.experiences:
         lines.append(headings["experience"].upper())
         for exp in resume.experiences:
-            lines.append(f"{exp.title} — {exp.company} ({exp.start_date} - {exp.end_date})")
+            lines.append(f"{exp.title} - {exp.company} ({exp.start_date} - {exp.end_date})")
             for b in exp.bullets:
                 lines.append(f"  - {_strip_md(b.text)}")
             lines.append("")
@@ -438,7 +446,7 @@ def render_resume_txt(contact: dict[str, str], resume: TailoredResumePayload) ->
     if resume.experiences:
         _emit_edu()
 
-    return "\n".join(lines).encode("utf-8")
+    return _scrub_em_dash("\n".join(lines)).encode("utf-8")
 
 
 def render_resume_docx(contact: dict[str, str], resume: TailoredResumePayload) -> bytes:
@@ -461,8 +469,8 @@ def render_resume_docx(contact: dict[str, str], resume: TailoredResumePayload) -
         if resume.educations:
             doc.add_heading("Education", level=1)
             for edu in resume.educations:
-                gpa = f" — {_format_gpa(edu.gpa)}" if edu.gpa else ""
-                doc.add_paragraph(f"{edu.institution} — {edu.degree}{gpa} ({edu.start_date} – {edu.end_date})")
+                gpa = f" - {_format_gpa(edu.gpa)}" if edu.gpa else ""
+                doc.add_paragraph(f"{edu.institution} - {edu.degree}{gpa} ({edu.start_date} – {edu.end_date})")
                 if edu.coursework:
                     doc.add_paragraph(f"Relevant Coursework: {', '.join(edu.coursework)}", style="List Bullet")
 
@@ -481,7 +489,7 @@ def render_resume_docx(contact: dict[str, str], resume: TailoredResumePayload) -
         doc.add_heading(headings["experience"], level=1)
         for exp in resume.experiences:
             p = doc.add_paragraph()
-            r = p.add_run(f"{exp.title} — {exp.company}  ({exp.start_date} – {exp.end_date})")
+            r = p.add_run(_scrub_em_dash(f"{exp.title} - {exp.company}  ({exp.start_date} – {exp.end_date})"))
             r.bold = True
             for b in exp.bullets:
                 doc.add_paragraph(_strip_md(b.text), style="List Bullet")
@@ -491,7 +499,7 @@ def render_resume_docx(contact: dict[str, str], resume: TailoredResumePayload) -
         for proj in resume.projects:
             p = doc.add_paragraph()
             tech = f" | {', '.join(proj.tech_stack)}" if (proj.tech_stack and resume.domain_detected in {"swe", "data_ml", "hardware_ce"}) else ""
-            r = p.add_run(f"{_format_project_title(proj.name, proj.url)}{tech}  ({proj.date})")
+            r = p.add_run(_scrub_em_dash(f"{_format_project_title(proj.name, proj.url)}{tech}  ({proj.date})"))
             r.bold = True
             for b in proj.bullets:
                 doc.add_paragraph(_strip_md(b.text), style="List Bullet")
@@ -875,7 +883,7 @@ _COVER_LETTER_HTML_TEMPLATE = """<!DOCTYPE html>
 <head>
 <meta charset="UTF-8" />
 <meta name="color-scheme" content="light" />
-<title>Cover Letter — {{ role }} at {{ company }}</title>
+<title>Cover Letter - {{ role }} at {{ company }}</title>
 <style>
   @page { size: letter; margin: 0.85in 0.9in; }
   * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -919,9 +927,10 @@ _COVER_LETTER_HTML_TEMPLATE = """<!DOCTYPE html>
 
 
 def render_cover_letter_html(body: str, role: str = "", company: str = "") -> str:
-    blocks = [b.strip() for b in re.split(r"\n\s*\n", body.strip()) if b.strip()]
+    clean_body = _scrub_em_dash(body)
+    blocks = [b.strip() for b in re.split(r"\n\s*\n", clean_body.strip()) if b.strip()]
     tpl = _jinja.from_string(_COVER_LETTER_HTML_TEMPLATE)
-    return tpl.render(blocks=blocks, role=role, company=company)
+    return _scrub_em_dash(tpl.render(blocks=blocks, role=role, company=company))
 
 
 def render_cover_letter_docx(body: str) -> bytes:
@@ -931,7 +940,8 @@ def render_cover_letter_docx(body: str) -> bytes:
         sec.bottom_margin = Inches(0.75)
         sec.left_margin = Inches(0.85)
         sec.right_margin = Inches(0.85)
-    blocks = [b.strip() for b in re.split(r"\n\s*\n", body.strip()) if b.strip()]
+    clean_body = _scrub_em_dash(body)
+    blocks = [b.strip() for b in re.split(r"\n\s*\n", clean_body.strip()) if b.strip()]
     for block in blocks:
         p = doc.add_paragraph(block)
         p.paragraph_format.space_before = Pt(0)
