@@ -49,6 +49,9 @@ async def test_model_router_gemini_fallback_cascade() -> None:
         app_env="test",
         primary_llm_provider="gemini",
         gemini_api_key="fake-key",
+        gemini_api_key_2="",
+        gemini_api_key_3="",
+        gemini_api_keys="",
         default_fast_model="gemini-2.5-flash-lite",
     )
     router = ModelRouter(cfg)
@@ -80,3 +83,53 @@ async def test_model_router_gemini_fallback_cascade() -> None:
     assert meta.model_name == calls[1]
     assert meta.prompt_tokens == 120
     assert meta.completion_tokens == 30
+
+
+@pytest.mark.asyncio
+async def test_model_router_multi_key_round_robin_and_429_failover() -> None:
+    from smartresume.ai.router import _RATE_LIMITED_UNTIL
+
+    _RATE_LIMITED_UNTIL.clear()
+    cfg = Settings(
+        app_env="test",
+        primary_llm_provider="gemini",
+        gemini_api_key="key-one",
+        gemini_api_key_2="key-two",
+        gemini_api_key_3="key-three",
+        gemini_api_keys="key-two, key-four",
+        default_strong_model="gemini-3.5-flash",
+    )
+    assert cfg.all_gemini_api_keys == ["key-one", "key-two", "key-three", "key-four"]
+
+    router = ModelRouter(cfg)
+    used_pairs: list[tuple[str, str]] = []
+
+    def _make_client(key_name: str):
+        class _FakeModels:
+            def generate_content(self, *, model: str, contents: str, config: object):
+                used_pairs.append((key_name, model))
+                # First attempted key returns 429; router must fail over to next key on the SAME model!
+                if len(used_pairs) == 1:
+                    raise RuntimeError("429 RESOURCE_EXHAUSTED")
+                return SimpleNamespace(
+                    text='{"score": 98, "summary": "Failover succeeded"}',
+                    usage_metadata=SimpleNamespace(prompt_token_count=50, candidates_token_count=20),
+                )
+
+        return SimpleNamespace(models=_FakeModels())
+
+    for k in cfg.all_gemini_api_keys:
+        router._gemini_clients[k] = _make_client(k)
+
+    parsed, meta = await router.generate_structured(
+        system_prompt="Score",
+        user_prompt="JD",
+        response_model=_DummyOutput,
+        tier="strong",
+    )
+    assert parsed.score == 98
+    assert meta.model_name == "gemini-3.5-flash"
+    assert len(used_pairs) == 2
+    assert used_pairs[0][0] != used_pairs[1][0]
+    assert used_pairs[0][1] == used_pairs[1][1] == "gemini-3.5-flash"
+    _RATE_LIMITED_UNTIL.clear()
