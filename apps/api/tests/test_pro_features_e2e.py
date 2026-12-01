@@ -390,7 +390,12 @@ async def test_pro_5_unlimited_mock_interviews_scorecard_and_credits(client: Asy
     final_sess = ans.json()["session"]
     assert final_sess["is_completed"] is True
     assert final_sess["answered_count"] == 4
-    assert final_sess["summary"]["verdict"] in {"Strong Hire", "Hire Ready", "Close — Polish Metrics", "Needs STAR Practice"}
+    assert final_sess["summary"]["verdict"] in {
+        "Strong Hire",
+        "Hire Ready",
+        "Close - Polish Metrics",
+        "Needs STAR Practice",
+    }
     assert set(final_sess["summary"]["star_averages"].keys()) == {"situation", "task", "action", "result"}
 
     # Generate Thank-You email
@@ -766,3 +771,54 @@ async def test_retailor_stretch_in_place_and_delete_all_kits(client) -> None:
 
     listed_after = await client.get("/api/v1/kits")
     assert listed_after.json() == []
+
+
+def test_zero_em_dashes_across_app_and_renderers() -> None:
+    from pathlib import Path
+
+    from smartresume.ai.tailor import _polish_bullet, _scrub_em_dash
+    from smartresume.documents.renderer import (
+        render_cover_letter_html,
+        render_resume_html,
+        render_resume_txt,
+    )
+    from smartresume.domain.experience import (
+        TailoredBullet,
+        TailoredProjectOut,
+        TailoredResumePayload,
+    )
+
+    repo_root = Path(__file__).resolve().parents[3]
+    for sub in ("apps/api/src", "apps/web/src"):
+        base = repo_root / sub
+        if not base.exists():
+            continue
+        for p in base.rglob("*"):
+            if p.is_file() and p.suffix in {".py", ".ts", ".tsx", ".css", ".html"} and "__pycache__" not in p.parts:
+                assert "\u2014" not in p.read_text(encoding="utf-8", errors="ignore"), f"Em-dash found in {p}"
+
+    assert "\u2014" not in _scrub_em_dash("Built platform \u2014 zero errors")
+    assert "\u2014" not in _polish_bullet("Engineered RAG pipeline \u2014 fast and grounded.")
+
+    payload = TailoredResumePayload(
+        domain_detected="swe",
+        tailored_summary="CS student \u2014 Python developer.",
+        skills_by_category={"Languages": ["Python"]},
+        projects=[
+            TailoredProjectOut(
+                source_node_id="p1",
+                name="TitanSwarm \u2014 AI",
+                date="2026",
+                url="https://smartresume.dev",
+                tech_stack=["Python"],
+                bullets=[TailoredBullet(text="Built API \u2014 10x faster.", source_node_id="p1", original_text="Built API")],
+            )
+        ],
+    )
+    contact = {"full_name": "Zen Nguyen", "location": "Vancouver, BC", "email": "zen@sfu.ca"}
+    html = render_resume_html(contact, payload)
+    txt = render_resume_txt(contact, payload).decode("utf-8")
+    cl_html = render_cover_letter_html("Dear Hiring Team,\n\nExcited about this role \u2014 thank you.", "SWE", "Acme")
+    assert "\u2014" not in html
+    assert "\u2014" not in txt
+    assert "\u2014" not in cl_html
