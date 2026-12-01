@@ -307,7 +307,7 @@ class ApplyService:
             run.error_code = "EXTENSION_HANDOFF_REQUIRED"
             run.error_message = (
                 f"{job.ats_provider.title()} requires candidate-owned login/CAPTCHA. "
-                "Queued for 1-click SmartResume Chrome Extension autofill — credit refunded."
+                "Queued for 1-click SmartResume Chrome Extension autofill - credit refunded."
             )
             run.finished_at = datetime.now(UTC)
             match.status = ApplicationStatus.NEEDS_USER_ACTION.value
@@ -332,7 +332,7 @@ class ApplyService:
         if simulate_failure or not job.is_active:
             run.status = ApplicationStatus.FAILED_REFUNDED.value
             run.error_code = "ATS_SUBMISSION_FAILED"
-            run.error_message = "Posting closed or ATS rejected submission — credit automatically refunded."
+            run.error_message = "Posting closed or ATS rejected submission - credit automatically refunded."
             run.finished_at = datetime.now(UTC)
             match.status = ApplicationStatus.FAILED_REFUNDED.value
             await self.session.commit()
@@ -352,7 +352,7 @@ class ApplyService:
                 "message": run.error_message,
             }
 
-        # In production without configured direct ATS API credentials, never fabricate an external receipt —
+        # In production without configured direct ATS API credentials, never fabricate an external receipt -
         # hand off transparently to Guided 1-Click Apply + Chrome Extension and refund the credit!
         if self.studio.router.cfg.app_env == "production":
             run.status = ApplicationStatus.NEEDS_USER_ACTION.value
@@ -360,7 +360,7 @@ class ApplyService:
             run.error_code = "GUIDED_APPLY_REQUIRED"
             run.error_message = (
                 f"Direct ATS submission is not enabled for {job.company}. "
-                "Use Guided 1-Click Apply (download your tailored packet + autofill with Chrome Extension) and click Mark Applied — credit refunded."
+                "Use Guided 1-Click Apply (download your tailored packet + autofill with Chrome Extension) and click Mark Applied - credit refunded."
             )
             run.finished_at = datetime.now(UTC)
             match.status = ApplicationStatus.NEEDS_USER_ACTION.value

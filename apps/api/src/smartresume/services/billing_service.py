@@ -81,7 +81,7 @@ PRICING_CATALOG: list[PlanDefinition] = [
             "Production Chrome Extension unlimited Workday/Greenhouse autofill",
             "Dedicated Smart Reply Inbox with automatic forwarding & AI drafts",
             "250 non-expiring credits / month + Remote MCP Server access",
-            "One-click self-serve cancel — permanent read/export access forever",
+            "One-click self-serve cancel - permanent read/export access forever",
         ],
     ),
 ]

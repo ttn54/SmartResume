@@ -27,7 +27,7 @@ class InboundEmailWebhookPayload(BaseModel):
 
 class SimulateReplyRequest(BaseModel):
     sender: str = Field(default="recruiting@stripe.com")
-    subject: str = Field(default="Interview Invitation — Backend Software Engineer at Stripe")
+    subject: str = Field(default="Interview Invitation - Backend Software Engineer at Stripe")
     body: str = Field(
         default="Hi! The hiring manager loved your background and would like to schedule a 45-minute technical interview next week."
     )

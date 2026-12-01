@@ -691,8 +691,8 @@ def _split_role_header(header_lines: list[str]) -> tuple[str, str, str, str, str
             if len(parts) == 2 or any(any(h in p.lower() for h in org_hints) for p in parts):
                 return (parts[1][:100], parts[0][:100], location, start_d, end_d)
             return (line0[:100], "", location, start_d, end_d)
-        if " - " in line0 or " — " in line0 or " – " in line0:
-            sp = re.split(r"\s*(?:—|–|-)\s*", line0, maxsplit=1)
+        if " - " in line0 or " \u2014 " in line0 or " – " in line0:
+            sp = re.split(r"\s*(?:\u2014|–|-)\s*", line0, maxsplit=1)
             return (sp[0][:100], sp[1][:100], location, start_d, end_d)
         return (line0[:100], "", location, start_d, end_d)
 
@@ -1018,7 +1018,7 @@ def parse_cv_text_deterministic(raw_text: str) -> ExperienceGraphData:
     for title, company, _loc, sd, ed, bullets in _parse_role_blocks(sec_lines["projects"], fallback_title="Project"):
         if not bullets and not title:
             continue
-        proj_name = f"{title} — {company}" if (company and company.lower() not in title.lower()) else title
+        proj_name = f"{title} - {company}" if (company and company.lower() not in title.lower()) else title
         date_str = f"{sd} - {ed}".strip(" -") if (sd or ed) else ""
         url_m = re.search(r"([a-z0-9-]+\.(?:dev|me|io|com|org|app)(?:/[\w-]+)?)", f"{proj_name} {' '.join(bullets)}", re.I)
         extracted_url = url_m.group(1) if url_m else ""

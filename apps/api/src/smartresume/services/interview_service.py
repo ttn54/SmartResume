@@ -46,7 +46,7 @@ def _deterministic_questions(role: str, company: str, graph: ExperienceGraphData
     top_skill = graph.skills[0].name if graph.skills else "your core expertise"
     return [
         f"Walk me through {anchor} and the hardest decision or trade-off you had to make.",
-        "Tell me about a time an unexpected setback or tight deadline threatened a key goal — what did you do and what was the outcome?",
+        "Tell me about a time an unexpected setback or tight deadline threatened a key goal - what did you do and what was the outcome?",
         f"For the {role} role at {company}, how would you apply {top_skill} in your first 90 days to create measurable impact?",
         "Describe a disagreement with a teammate, manager, or stakeholder and how you reached alignment.",
     ]
@@ -132,7 +132,7 @@ def _compute_session_summary(turns: list[dict], scores: list[int], total_questio
     elif avg >= 75:
         verdict = "Hire Ready"
     elif avg >= 62:
-        verdict = "Close — Polish Metrics"
+        verdict = "Close - Polish Metrics"
     else:
         verdict = "Needs STAR Practice"
     return {
@@ -271,7 +271,7 @@ class InterviewService:
                 out, _ = await self.router.generate_structured(
                     system_prompt=(
                         "Write a concise, genuine post-interview thank-you email (120-180 words) grounded strictly in "
-                        "the interview transcript. Never invent facts not stated by the candidate."
+                        "the interview transcript. Never invent facts not stated by the candidate, and never use em-dashes (U+2014)."
                     ),
                     user_prompt=(
                         f"CANDIDATE: {candidate_name or 'Candidate'}\n"
@@ -283,7 +283,10 @@ class InterviewService:
                     tier="fast",
                     temperature=0.35,
                 )
-                return out.model_dump()
+                return {
+                    "subject": re.sub(r"\s*\u2014\s*", " - ", out.subject),
+                    "body": re.sub(r"\s*\u2014\s*", " - ", out.body),
+                }
             except Exception as exc:
                 logger.warning("thank_you_llm_fallback", error=str(exc))
 
@@ -292,12 +295,12 @@ class InterviewService:
             if candidate_turns
             else f"how my background aligns with the {role} role"
         )
-        subject = f"Thank you — {role} interview at {company}"
+        subject = f"Thank you - {role} interview at {company}"
         body = (
             f"Hi {interviewer_name},\n\n"
             f"Thank you for taking the time to speak with me about the {role} position at {company}. "
             f"I really enjoyed our conversation and learning more about the team's priorities.\n\n"
-            f"Reflecting on our discussion — especially regarding {highlight} — made me even more excited about "
+            f"Reflecting on our discussion - especially regarding {highlight} - made me even more excited about "
             f"contributing directly to {company}.\n\n"
             f"Please let me know if I can share any additional details or work samples. I look forward to next steps!\n\n"
             f"Warm regards,\n{candidate_name or 'Candidate'}"

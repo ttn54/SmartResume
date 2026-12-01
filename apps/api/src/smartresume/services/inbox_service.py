@@ -89,7 +89,7 @@ def _build_draft_reply(
     if classification == EmailClassification.FOLLOW_UP:
         return (
             f"Hi there,\n\n"
-            f"Thanks for following up on {subject}. Happy to share any additional details you need — please let me know if a quick call would be helpful.\n\n"
+            f"Thanks for following up on {subject}. Happy to share any additional details you need - please let me know if a quick call would be helpful.\n\n"
             f"Best regards,\n{signoff}"
         )
     return ""

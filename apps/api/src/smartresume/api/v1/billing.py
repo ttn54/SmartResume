@@ -33,13 +33,13 @@ class PurchasePackRequest(BaseModel):
 
 @router.get("/pricing")
 async def public_pricing() -> dict:
-    """100% transparent public pricing — never hidden behind a quiz or login wall."""
+    """100% transparent public pricing - never hidden behind a quiz or login wall."""
     return {
         "currency": "USD",
         "guarantees": [
             "Non-expiring credits",
             "Automatic +1 credit refund on failed or closed submissions",
-            "One-click self-serve cancel — permanent free read & export access to your history",
+            "One-click self-serve cancel - permanent free read & export access to your history",
         ],
         "plans": [asdict(p) for p in PRICING_CATALOG],
         "credit_packs": [

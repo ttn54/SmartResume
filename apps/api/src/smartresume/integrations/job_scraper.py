@@ -229,12 +229,12 @@ def parse_job_html(html_text: str, url: str) -> ExtractedJobPosting:
 
     title = raw_title
     company = og_site or _company_from_url(url)
-    for sep in (" at ", " @ ", " | ", " - ", " — "):
+    for sep in (" at ", " @ ", " | ", " - ", " \u2014 "):
         if sep in raw_title:
             left, right = raw_title.split(sep, 1)
             if len(left.strip()) >= 3 and len(right.strip()) >= 2:
                 title = left.strip()
-                candidate_co = right.split("|")[0].split("-")[0].split("—")[0].strip()
+                candidate_co = right.split("|")[0].split("-")[0].split("\u2014")[0].strip()
                 if candidate_co and candidate_co.lower() not in {"jobs", "careers", "linkedin", "indeed"}:
                     company = candidate_co
                 break
@@ -251,7 +251,7 @@ def parse_job_html(html_text: str, url: str) -> ExtractedJobPosting:
     if _looks_like_bot_wall(visible) or (raw_title and _looks_like_bot_wall(raw_title)):
         raise ValueError(
             "This job board blocks automated page reads (login or anti-bot gate). "
-            "Copy and paste the job description text below — tailoring works identically!"
+            "Copy and paste the job description text below - tailoring works identically!"
         )
     if len(visible) < 40:
         raise ValueError(
@@ -470,7 +470,7 @@ async def fetch_and_extract_job_url(url: str) -> ExtractedJobPosting:
         if resp.status_code in {401, 403, 429}:
             raise ValueError(
                 f"This site returned HTTP {resp.status_code} (login or bot protection). "
-                "Copy and paste the job description text below — SmartResume will tailor it identically!"
+                "Copy and paste the job description text below - SmartResume will tailor it identically!"
             )
         resp.raise_for_status()
         body = resp.content[:_MAX_BODY_BYTES].decode("utf-8", errors="replace")

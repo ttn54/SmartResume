@@ -182,7 +182,7 @@ def evaluate_match(
         if us_only and not mentions_canada:
             failed.append("Location / Work-auth risk: posting appears US-only or no sponsorship (verify Canada eligibility)")
 
-    # Stage 2 — Hybrid pgvector cosine similarity + verified skill & role overlap scoring
+    # Stage 2 - Hybrid pgvector cosine similarity + verified skill & role overlap scoring
     verified = graph.all_verified_skills_lower()
     req_skills = job.required_skills or [s for s, _ in extract_known_skills(job.description)]
     matched = [s for s in req_skills if s.lower() in verified]
@@ -409,14 +409,14 @@ class JobCatalogService:
                 ats_provider=ATSProvider.GREENHOUSE.value,
                 ats_external_id="700101",
                 company="Stripe",
-                role="Backend Software Engineer — Billing Infrastructure",
+                role="Backend Software Engineer - Billing Infrastructure",
                 description=(
                     "Build high-throughput distributed billing APIs in Python, Go, FastAPI, and PostgreSQL. "
                     "Design idempotent double-entry ledgers with Redis queues, Docker, and Kubernetes. "
                     "Compensation: $155,000 - $215,000 USD annually. Remote (US / Canada)."
                 ),
                 apply_url="https://boards.greenhouse.io/stripe/jobs/700101",
-                location="Remote — North America",
+                location="Remote - North America",
                 country_code="US",
                 work_mode=WorkMode.REMOTE.value,
                 required_skills=["Python", "Go", "FastAPI", "PostgreSQL", "Redis", "Docker", "Kubernetes"],
@@ -443,7 +443,7 @@ class JobCatalogService:
                     "Salary: $150,000 - $195,000 USD."
                 ),
                 apply_url="https://jobs.lever.co/vercel/882310",
-                location="Remote — Global",
+                location="Remote - Global",
                 country_code="REMOTE",
                 work_mode=WorkMode.REMOTE.value,
                 required_skills=["React", "Next.js", "TypeScript", "Tailwind CSS", "Node.js", "PostgreSQL", "OpenAI"],
@@ -462,7 +462,7 @@ class JobCatalogService:
                 ats_provider=ATSProvider.GREENHOUSE.value,
                 ats_external_id="441209",
                 company="Anthropic",
-                role="Applied AI Engineer — Developer Tools & MCP",
+                role="Applied AI Engineer - Developer Tools & MCP",
                 description=(
                     "Design agentic workflows, Model Context Protocol servers, Python async services, FastAPI, "
                     "PostgreSQL, pgvector, and TypeScript SDKs. Compensation: $190,000 - $275,000 USD."
@@ -486,7 +486,7 @@ class JobCatalogService:
                 ats_provider=ATSProvider.LEVER.value,
                 ats_external_id="991044",
                 company="Shopify",
-                role="Software Engineer — Distributed Data & Search",
+                role="Software Engineer - Distributed Data & Search",
                 description=(
                     "Build scalable search pipelines in Python, Go, PostgreSQL, Redis, GraphQL, and Docker. "
                     "Remote across Canada. CA$135,000 - CA$175,000 annually."

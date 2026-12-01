@@ -39,7 +39,7 @@ async def send_daily_job_digests(session: AsyncSession, cfg: Settings) -> int:
         html = (
             f"<h3>Daily Job Digest: {search.name}</h3>"
             f"<p>Top {len(matches)} matching openings:</p>"
-            f"<ul>{''.join(f'<li><strong>{j.role}</strong> — {j.company} ({j.location or j.work_mode})</li>' for j in matches)}</ul>"
+            f"<ul>{''.join(f'<li><strong>{j.role}</strong> - {j.company} ({j.location or j.work_mode})</li>' for j in matches)}</ul>"
             f'<p><a href="{cfg.app_base_url.rstrip("/")}/app/jobs">Open SmartResume Job Search →</a></p>'
         )
         await send_email(

@@ -626,7 +626,7 @@ class StudioService:
         )
         answers = list(ans_res.scalars().all())
         answer_lines = [
-            f"APPLICATION PACKET — {role} at {company}",
+            f"APPLICATION PACKET - {role} at {company}",
             f"Candidate: {contact.get('full_name', '')} | {contact.get('email', '')} | {contact.get('phone', '')}",
             f"Location: {contact.get('location', '')}",
             f"LinkedIn: {contact.get('linkedin_url', '')} | GitHub: {contact.get('github_url', '')}",
