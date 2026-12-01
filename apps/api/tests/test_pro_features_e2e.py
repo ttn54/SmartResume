@@ -636,3 +636,64 @@ def test_setup_bullet_filter_brave_skills_and_contact_spacing() -> None:
             assert not is_setup_instruction_bullet(b.text)
             assert "E0.csv" not in b.text
             assert "directly inside the container" not in b.text
+
+
+def test_project_ranking_word_boundary_and_capability_clusters() -> None:
+    from smartresume.ai.tailor import _rank_projects_for_jd, detect_domain
+    from smartresume.domain.experience import ProjectNode
+
+    projects = [
+        ProjectNode(
+            name="Casino Run (2D Arcade Engine)",
+            tech_stack=["Java", "JUnit", "Maven"],
+            bullets=[
+                "Managed project build automation using Apache Maven and validated core engine logic with JUnit testing.",
+                "Architected a custom 2D grid-based arcade game engine in Java with 60-FPS rendering and MVC architecture.",
+            ],
+        ),
+        ProjectNode(
+            name="TitanSwarm (Autonomous AI Co-Pilot)",
+            url="https://smartresume.dev",
+            tech_stack=["Python", "Docker", "GitHub Actions", "CI/CD", "Nginx", "PostgreSQL"],
+            bullets=[
+                "Architected an autonomous AI Co-Pilot in Python with PostgreSQL and automated pytest testing.",
+                "Containerized with Docker Compose and deployed with Nginx reverse proxy and GitHub Actions CI/CD.",
+            ],
+        ),
+        ProjectNode(
+            name="SFU Course Tracker",
+            url="https://sfucourseplanner.me",
+            tech_stack=["TypeScript", "Python", "JavaScript", "FastAPI", "Node.js", "Docker"],
+            bullets=[
+                "Migrated full-stack web platform from Azure to AWS (EC2) using Docker container orchestration.",
+                "Designed a normalized database schema using SQLModel for fast relational queries.",
+            ],
+        ),
+        ProjectNode(
+            name="Premier League Forecast Engine",
+            url="https://github.com/ttn54/premier-league-forecast-engine",
+            tech_stack=["Python", "Docker", "pytest", "PyTorch", "scikit-learn", "XGBoost"],
+            bullets=[
+                "Engineered an end-to-end Python machine learning pipeline using PyTorch, scikit-learn, and XGBoost.",
+                "Ran 10,000-iteration Monte Carlo simulations with automated pytest leakage tests in Docker.",
+            ],
+        ),
+    ]
+
+    enterprise_jd = """
+    Intern Software Engineering Developer
+    Contribute to software applications, services, automated test cases, deployments, and DevOps practices.
+    Good knowledge of Java and Python. Basic knowledge of Database Management System (DBMS), Spring Boot,
+    Continuous Integration Principles (DevOps), production support, Python Notebooks, and front-end web development.
+    """
+    ranked_ent = _rank_projects_for_jd(projects, enterprise_jd, detect_domain("Intern SWE", enterprise_jd))
+    assert ranked_ent[0].name.startswith("TitanSwarm")
+    assert ranked_ent[1].name == "SFU Course Tracker"
+    assert not ranked_ent[0].name.startswith("Casino Run")
+
+    game_jd = """
+    Gameplay Software Engineer Intern
+    Build 2D and 3D game engine systems in Java or C++, rendering loops, pathfinding, and JUnit tests.
+    """
+    ranked_game = _rank_projects_for_jd(projects, game_jd, detect_domain("Gameplay Intern", game_jd))
+    assert ranked_game[0].name.startswith("Casino Run")
