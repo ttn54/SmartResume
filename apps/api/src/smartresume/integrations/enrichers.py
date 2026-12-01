@@ -118,6 +118,8 @@ _CANONICAL_TECH: list[tuple[str, str, str]] = [
     ("github", "GitHub", "Cloud, Databases & Tools"),
     ("git", "Git", "Cloud, Databases & Tools"),
     ("ci/cd", "CI/CD", "Cloud, Databases & Tools"),
+    ("continuous integration", "CI/CD", "Cloud, Databases & Tools"),
+    ("continuous delivery", "CI/CD", "Cloud, Databases & Tools"),
     ("linux", "Linux", "Cloud, Databases & Tools"),
     ("nginx", "Nginx", "Cloud, Databases & Tools"),
     ("playwright", "Playwright", "Cloud, Databases & Tools"),

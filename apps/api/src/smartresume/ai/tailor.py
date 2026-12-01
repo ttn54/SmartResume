@@ -1074,21 +1074,101 @@ def _sanitize_project_bullets(proj: ProjectNode) -> list[str]:
     return [_fallback_project_bullet(proj.name, all_tech)]
 
 
+_PROJECT_FILLER_WORDS: set[str] = {
+    "with", "that", "this", "from", "have", "will", "your", "their", "they", "more",
+    "into", "also", "such", "other", "about", "through", "across", "within", "using",
+    "while", "including", "work", "working", "team", "members", "role", "help", "make",
+    "been", "were", "what", "when", "where", "which", "good", "basic", "knowledge",
+    "strong", "ability", "experience", "skills", "projects", "project", "real", "gain",
+    "learn", "learning", "develop", "developer", "development", "software", "solutions",
+    "applications", "application", "technology", "technologies", "practices", "modern",
+    "industry", "standard", "support", "assist", "ensure", "user", "users", "part",
+    "under", "guidance", "various", "new", "existing", "build", "time", "business",
+    "customer", "needs", "tools", "code", "system", "systems",
+}
+
+# Semantic engineering capability clusters: (jd_regex, project_regex, weight)
+_JD_CAPABILITY_CLUSTERS: tuple[tuple[re.Pattern[str], re.Pattern[str], int], ...] = (
+    (
+        re.compile(r"\b(dbms|database|databases|relational|sql|data\s+model|schema|persistence)\b", re.I),
+        re.compile(r"\b(postgresql|postgres|sqlite|mysql|sql|sqlmodel|sqlalchemy|mongodb|redis|schema|database|dbms)\b", re.I),
+        6,
+    ),
+    (
+        re.compile(r"\b(continuous\s+integration|ci/cd|devops|deployments?|software\s+delivery|container|docker|kubernetes|cloud|infrastructure|production\s+(?:support|environments?))\b", re.I),
+        re.compile(r"\b(ci/cd|github\s+actions|docker|kubernetes|aws|azure|gcp|nginx|digitalocean|deploy(?:ed|ments?)|containeriz(?:ed|ation))\b", re.I),
+        6,
+    ),
+    (
+        re.compile(r"\b(front-?end|web|full-?stack|services|apis?|rest|restful|user\s+interface|backend)\b", re.I),
+        re.compile(r"\b(react|next\.js|typescript|javascript|fastapi|node\.js|express|streamlit|html|css|restful|rest\s+api|full-?stack|web\s+app)\b", re.I),
+        5,
+    ),
+    (
+        re.compile(r"\b(automated\b.*\btest|test\s+cases|unit\s+test|testing|quality\s+engineer|qa)\b", re.I),
+        re.compile(r"\b(pytest|junit|playwright|jest|cypress|unit\s+test|testing)\b", re.I),
+        4,
+    ),
+    (
+        re.compile(r"\b(machine\s+learning|artificial\s+intelligence|ai|llm|rag|etl|data\s+pipeline|python\s+notebooks?|jupyter|pytorch|scikit-learn|xgboost|inference|forecast|analytics)\b", re.I),
+        re.compile(r"\b(pytorch|scikit-learn|xgboost|langchain|openai|faiss|rag|machine\s+learning|monte\s+carlo|scraping\s+pipeline|data\s+processing)\b", re.I),
+        5,
+    ),
+)
+
+_GAME_PROJECT_RE = re.compile(r"\b(arcade|2d\s+(?:grid|arcade|game)|game\s+engine|gameplay|fog-of-war|hitscan)\b", re.I)
+_GAME_JD_RE = re.compile(r"\b(game|gaming|gameplay|unity|unreal|graphics|opengl|vulkan|directx|shader|arcade|3d\s+engine)\b", re.I)
+_PROD_JD_RE = re.compile(r"\b(production|deployments?|web|services|devops|software\s+delivery|full-?stack)\b", re.I)
+
+
+def _extract_project_concept_words(job_description: str) -> set[str]:
+    return {
+        w
+        for w in re.findall(r"[a-z]{4,}", (job_description or "").lower())
+        if w not in _NON_SKILL_STOPWORDS and w not in _PROJECT_FILLER_WORDS
+    }
+
+
 def _score_project_for_jd(
     proj: ProjectNode,
     jd_keywords: list[str],
     jd_concept_words: set[str],
+    jd_lower: str = "",
 ) -> tuple[int, list[str]]:
-    """Score a project strictly by JD skill + conceptual relevance (zero position bias between CV & GitHub)."""
-    all_tech = _dedupe_subsumed_skills(list(dict.fromkeys([*proj.github_verified_tech, *proj.tech_stack])))
+    """Score a project strictly by word-boundary JD skills + engineering capability clusters (zero position bias)."""
+    all_tech = _dedupe_subsumed_skills(list(dict.fromkeys([*proj.tech_stack, *proj.github_verified_tech])))
     tech_blob = f"{proj.name} {' '.join(all_tech)}".lower()
     full_blob = f"{tech_blob} {' '.join(proj.bullets)}".lower()
 
-    tech_overlap = [k for k in jd_keywords if k.lower() in tech_blob]
-    full_overlap = [k for k in jd_keywords if k.lower() in full_blob]
-    concept_hits = sum(1 for w in jd_concept_words if w in full_blob)
-    # Tech-stack matches count strongly (+6) plus bullet matches (+3) plus conceptual hits (+1)
-    score = (len(tech_overlap) * 6) + (len(full_overlap) * 3) + min(18, concept_hits) + (2 if len(proj.bullets) >= 2 else 0)
+    # Exact word-boundary matching prevents false positives like "java" matching "javascript"
+    tech_overlap = [k for k in jd_keywords if _term_in_jd(k, tech_blob)]
+    full_overlap = [k for k in jd_keywords if _term_in_jd(k, full_blob)]
+
+    # Token-level intersection avoids substring double-counting (e.g. "develop"+"developer" on "6-developer")
+    proj_tokens = set(re.findall(r"[a-z]{4,}", full_blob))
+    concept_hits = len(jd_concept_words & proj_tokens)
+
+    # Capability-cluster alignment (DBMS, CI/CD & DevOps, Web/Full-Stack, Automated Testing, AI/ML/Data)
+    cluster_score = 0
+    if jd_lower:
+        for jd_pat, proj_pat, weight in _JD_CAPABILITY_CLUSTERS:
+            if jd_pat.search(jd_lower) and proj_pat.search(full_blob):
+                cluster_score += weight
+        # Live production URL (non-GitHub domain) bonus for production/web/DevOps roles
+        url_low = (proj.url or "").lower()
+        if url_low and "github.com" not in url_low and _PROD_JD_RE.search(jd_lower):
+            cluster_score += 4
+        # Mild domain adjustment: a 2D arcade/game project shouldn't outrank production web/DBMS/DevOps systems on non-gaming JDs
+        if _GAME_PROJECT_RE.search(full_blob) and not _GAME_JD_RE.search(jd_lower):
+            cluster_score -= 5
+
+    score = (
+        (len(tech_overlap) * 6)
+        + (len(full_overlap) * 3)
+        + cluster_score
+        + min(10, concept_hits)
+        + (2 if len(proj.bullets) >= 2 else 0)
+    )
     return score, full_overlap
 
 
@@ -1099,13 +1179,11 @@ def _rank_projects_for_jd(
 ) -> list[ProjectNode]:
     if len(projects) <= 1 or not job_description.strip():
         return list(projects)
+    jd_lower = job_description.lower()
     jd_keywords = extract_jd_keywords(job_description, domain=domain)
-    jd_concept_words = {
-        w for w in re.findall(r"[a-z]{4,}", job_description.lower())
-        if w not in _NON_SKILL_STOPWORDS
-    }
+    jd_concept_words = _extract_project_concept_words(job_description)
     scored = [
-        (_score_project_for_jd(p, jd_keywords, jd_concept_words)[0], p)
+        (_score_project_for_jd(p, jd_keywords, jd_concept_words, jd_lower=jd_lower)[0], p)
         for p in projects
     ]
     scored.sort(key=lambda pair: pair[0], reverse=True)
@@ -1143,14 +1221,8 @@ def _deterministic_tailor(
     missing = [kw for kw in jd_keywords if kw.lower() not in verified_skills][:10]
 
     # Extract conceptual JD words (for semantic ranking of projects, experiences, and individual bullets!)
-    jd_concept_words = {
-        w for w in re.findall(r"[a-z]{4,}", (job_description or "").lower())
-        if w not in _NON_SKILL_STOPWORDS and w not in {
-            "with", "that", "this", "from", "have", "will", "your", "their", "they", "more",
-            "into", "also", "such", "other", "about", "through", "across", "within", "using",
-            "build", "help", "make", "been", "were", "what", "when", "where", "which",
-        }
-    }
+    jd_lower = (job_description or "").lower()
+    jd_concept_words = _extract_project_concept_words(job_description)
 
     # Score & rank work experiences by JD skill + conceptual + title overlap (preserving recency tie-break)
     exp_scored: list[tuple[int, int, TailoredExperienceOut]] = []
@@ -1210,7 +1282,7 @@ def _deterministic_tailor(
     max_proj_bullets = 4 if not tailored_exps else (2 if len(tailored_exps) >= 3 else 3)
     for proj in graph.projects:
         all_tech = _dedupe_subsumed_skills(list(dict.fromkeys([*proj.tech_stack, *proj.github_verified_tech])))
-        proj_score, overlap = _score_project_for_jd(proj, jd_keywords, jd_concept_words)
+        proj_score, overlap = _score_project_for_jd(proj, jd_keywords, jd_concept_words, jd_lower=jd_lower)
         # Filter out any stale README setup/CLI lines and rank bullets so the most JD-aligned bullet leads #1!
         valid_p_bullets = _sanitize_project_bullets(proj)
         ranked_p_bullets = sorted(
