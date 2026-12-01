@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import itertools
 import re
 import time
 from dataclasses import dataclass
@@ -20,14 +21,15 @@ T = TypeVar("T", bound=BaseModel)
 
 _GEMINI_FALLBACK_CASCADE = (
     "gemini-3.5-flash",
-    "gemini-2.5-flash-lite",
     "gemini-3.5-flash-lite",
+    "gemini-2.5-flash-lite",
     "gemini-3.8-flash",
     "gemma-4-31b-it",
 )
 
-# Process-wide cooldown for models returning 429 RESOURCE_EXHAUSTED
-_RATE_LIMITED_UNTIL: dict[str, float] = {}
+# Process-wide cooldown keyed by (key_idx, model_name) so a 429/404 on one key instantly fails over to other keys
+_RATE_LIMITED_UNTIL: dict[tuple[int, str], float] = {}
+_GEMINI_RR_COUNTER = itertools.count()
 
 
 @dataclass(frozen=True)
@@ -50,21 +52,56 @@ class ModelRouter:
     def __init__(self, cfg: Settings | None = None) -> None:
         self.cfg = cfg or settings
         self._gemini_client = None
+        self._gemini_clients: dict[str, object] = {}
         self._openai_client = None
         self._openrouter_client = None
 
-    def _get_gemini(self):
-        if self._gemini_client is None:
-            if not self.cfg.gemini_api_key:
-                raise RuntimeError("GEMINI_API_KEY is not configured.")
+    def _get_gemini(self, api_key: str | None = None):
+        if self._gemini_client is not None and api_key in (None, self.cfg.gemini_api_key):
+            return self._gemini_client
+        keys = self.cfg.all_gemini_api_keys
+        chosen_key = (api_key or (keys[0] if keys else "")).strip()
+        if not chosen_key:
+            raise RuntimeError("GEMINI_API_KEY is not configured.")
+        client = self._gemini_clients.get(chosen_key)
+        if client is None:
             from google import genai
             from google.genai import types as gtypes
 
-            self._gemini_client = genai.Client(
-                api_key=self.cfg.gemini_api_key,
+            client = genai.Client(
+                api_key=chosen_key,
                 http_options=gtypes.HttpOptions(api_version="v1beta", timeout=25_000),
             )
-        return self._gemini_client
+            self._gemini_clients[chosen_key] = client
+        return client
+
+    def _iter_gemini_attempts(self, models: list[str]) -> list[tuple[int, str, str]]:
+        """Build round-robin (key_idx, api_key, model) attempts, trying all healthy keys per model before downgrading."""
+        keys = self.cfg.all_gemini_api_keys
+        if not keys:
+            raise RuntimeError("GEMINI_API_KEY is not configured.")
+        start_idx = next(_GEMINI_RR_COUNTER) % len(keys)
+        key_order = [(start_idx + offset) % len(keys) for offset in range(len(keys))]
+        now = time.monotonic()
+
+        all_pairs: list[tuple[int, str, str]] = [
+            (key_idx, keys[key_idx], model_name)
+            for model_name in models
+            for key_idx in key_order
+        ]
+        active = [
+            pair for pair in all_pairs if _RATE_LIMITED_UNTIL.get((pair[0], pair[2]), 0.0) <= now
+        ]
+        return active or all_pairs
+
+    @staticmethod
+    def _record_gemini_error_cooldown(key_idx: int, model_name: str, err_str: str) -> None:
+        if "404" in err_str or "NOT_FOUND" in err_str:
+            _RATE_LIMITED_UNTIL[(key_idx, model_name)] = time.monotonic() + 3600.0
+        elif "429" in err_str or "RESOURCE_EXHAUSTED" in err_str:
+            _RATE_LIMITED_UNTIL[(key_idx, model_name)] = time.monotonic() + 45.0
+        elif "503" in err_str or "UNAVAILABLE" in err_str:
+            _RATE_LIMITED_UNTIL[(key_idx, model_name)] = time.monotonic() + 30.0
 
     def _get_openai(self):
         if self._openai_client is None:
@@ -210,7 +247,6 @@ class ModelRouter:
     ) -> tuple[T, LLMCallMetadata]:
         from google.genai import types as gtypes
 
-        client = self._get_gemini()
         schema_json = response_model.model_json_schema()
         prompt = (
             f"{system_prompt}\n\n{user_prompt}\n\n"
@@ -219,11 +255,11 @@ class ModelRouter:
 
         seen: set[str] = set()
         cascade = [m for m in (model, *_GEMINI_FALLBACK_CASCADE) if not (m in seen or seen.add(m))]
-        now = time.monotonic()
-        active_cascade = [m for m in cascade if _RATE_LIMITED_UNTIL.get(m, 0.0) <= now] or cascade
+        attempts = self._iter_gemini_attempts(cascade)
 
         last_err: Exception | None = None
-        for candidate in active_cascade:
+        for key_idx, api_key, candidate in attempts:
+            client = self._get_gemini(api_key)
             cfg_kwargs: dict[str, object] = {"temperature": temperature}
             if "gemini" in candidate:
                 cfg_kwargs["response_mime_type"] = "application/json"
@@ -252,13 +288,8 @@ class ModelRouter:
             except Exception as exc:
                 last_err = exc
                 err_str = str(exc)
-                if "404" in err_str or "NOT_FOUND" in err_str:
-                    _RATE_LIMITED_UNTIL[candidate] = time.monotonic() + 3600.0
-                elif "429" in err_str or "RESOURCE_EXHAUSTED" in err_str:
-                    _RATE_LIMITED_UNTIL[candidate] = time.monotonic() + 45.0
-                elif "503" in err_str or "UNAVAILABLE" in err_str:
-                    _RATE_LIMITED_UNTIL[candidate] = time.monotonic() + 30.0
-                logger.warning("gemini_cascade_fallback", model=candidate, error=err_str)
+                self._record_gemini_error_cooldown(key_idx, candidate, err_str)
+                logger.warning("gemini_cascade_fallback", key_slot=key_idx + 1, model=candidate, error=err_str)
                 continue
 
         assert last_err is not None
@@ -351,16 +382,30 @@ class ModelRouter:
 
         from google.genai import types as gtypes
 
-        client = self._get_gemini()
-        resp = await asyncio.to_thread(
-            client.models.embed_content,
-            model=self.cfg.embedding_model,
-            contents=texts,
-            config=gtypes.EmbedContentConfig(
-                output_dimensionality=self.cfg.embedding_dimensions,
-            ),
-        )
-        return [list(emb.values) for emb in resp.embeddings]
+        attempts = self._iter_gemini_attempts([self.cfg.embedding_model])
+        last_err: Exception | None = None
+        for key_idx, api_key, emb_model in attempts:
+            client = self._get_gemini(api_key)
+            try:
+                resp = await asyncio.wait_for(
+                    asyncio.to_thread(
+                        client.models.embed_content,
+                        model=emb_model,
+                        contents=texts,
+                        config=gtypes.EmbedContentConfig(
+                            output_dimensionality=self.cfg.embedding_dimensions,
+                        ),
+                    ),
+                    timeout=25.0,
+                )
+                return [list(emb.values) for emb in resp.embeddings]
+            except Exception as exc:
+                last_err = exc
+                self._record_gemini_error_cooldown(key_idx, emb_model, str(exc))
+                logger.warning("gemini_embed_fallback", key_slot=key_idx + 1, model=emb_model, error=str(exc))
+                continue
+        assert last_err is not None
+        raise last_err
 
     async def extract_text_from_image(self, data: bytes, mime_type: str = "image/jpeg") -> str:
         """Transcribe a resume image (.jpg/.png/.webp) into clean structured plain text via multimodal LLM."""
@@ -377,34 +422,35 @@ class ModelRouter:
         async def _via_gemini() -> str:
             from google.genai import types as gtypes
 
-            client = self._get_gemini()
             seen: set[str] = set()
             cascade = [
                 m
                 for m in (self.select_model("fast"), *_GEMINI_FALLBACK_CASCADE)
                 if "gemini" in m and not (m in seen or seen.add(m))
             ]
-            now = time.monotonic()
-            active = [m for m in cascade if _RATE_LIMITED_UNTIL.get(m, 0.0) <= now] or cascade
+            attempts = self._iter_gemini_attempts(cascade)
             last_err: Exception | None = None
-            for candidate in active:
+            for key_idx, api_key, candidate in attempts:
+                client = self._get_gemini(api_key)
                 try:
-                    resp = await asyncio.to_thread(
-                        client.models.generate_content,
-                        model=candidate,
-                        contents=[
-                            gtypes.Part.from_bytes(data=data, mime_type=mime_type),
-                            prompt,
-                        ],
+                    resp = await asyncio.wait_for(
+                        asyncio.to_thread(
+                            client.models.generate_content,
+                            model=candidate,
+                            contents=[
+                                gtypes.Part.from_bytes(data=data, mime_type=mime_type),
+                                prompt,
+                            ],
+                        ),
+                        timeout=28.0,
                     )
                     txt = (resp.text or "").strip()
                     if txt:
                         return txt
                 except Exception as exc:
                     last_err = exc
-                    if "429" in str(exc) or "RESOURCE_EXHAUSTED" in str(exc):
-                        _RATE_LIMITED_UNTIL[candidate] = time.monotonic() + 300.0
-                    logger.warning("gemini_vision_fallback", model=candidate, error=str(exc))
+                    self._record_gemini_error_cooldown(key_idx, candidate, str(exc))
+                    logger.warning("gemini_vision_fallback", key_slot=key_idx + 1, model=candidate, error=str(exc))
             if last_err:
                 raise last_err
             return ""

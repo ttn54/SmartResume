@@ -82,11 +82,14 @@ class Settings(BaseSettings):
     # ── AI ModelRouter ───────────────────────────────────────────────────────
     primary_llm_provider: Literal["gemini", "openai", "openrouter"] = "gemini"
     gemini_api_key: str = ""
+    gemini_api_key_2: str = ""
+    gemini_api_key_3: str = ""
+    gemini_api_keys: str = ""
     openai_api_key: str = ""
     openai_base_url: str = ""
     openrouter_api_key: str = ""
     anthropic_api_key: str = ""
-    default_fast_model: str = "gemini-2.5-flash-lite"
+    default_fast_model: str = "gemini-3.5-flash-lite"
     default_strong_model: str = "gemini-3.5-flash"
     embedding_provider: Literal["gemini", "openai"] = "gemini"
     embedding_model: str = "gemini-embedding-001"
@@ -116,7 +119,31 @@ class Settings(BaseSettings):
                 )
         elif not key:
             self.jwt_secret_key = secrets.token_hex(32)
+        keys = self.all_gemini_api_keys
+        if keys and not self.gemini_api_key:
+            self.gemini_api_key = keys[0]
         return self
+
+    @property
+    def all_gemini_api_keys(self) -> list[str]:
+        """Return deduplicated list of all configured Gemini API keys (primary + numbered + comma-separated)."""
+        raw_items: list[str] = [
+            self.gemini_api_key,
+            self.gemini_api_key_2,
+            self.gemini_api_key_3,
+        ]
+        if self.gemini_api_keys:
+            raw_items.extend(
+                part for chunk in self.gemini_api_keys.splitlines() for part in chunk.split(",")
+            )
+        seen: set[str] = set()
+        out: list[str] = []
+        for item in raw_items:
+            cleaned = (item or "").strip()
+            if cleaned and cleaned not in seen:
+                seen.add(cleaned)
+                out.append(cleaned)
+        return out
 
     @property
     def cors_origin_list(self) -> list[str]:
