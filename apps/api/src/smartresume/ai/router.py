@@ -20,7 +20,9 @@ T = TypeVar("T", bound=BaseModel)
 
 _GEMINI_FALLBACK_CASCADE = (
     "gemini-2.5-flash-lite",
+    "gemini-2.5-flash",
     "gemini-3.5-flash-lite",
+    "gemini-3.5-flash",
     "gemini-3.8-flash",
     "gemma-4-31b-it",
 )
@@ -249,7 +251,7 @@ class ModelRouter:
                 last_err = exc
                 err_str = str(exc)
                 if "429" in err_str or "RESOURCE_EXHAUSTED" in err_str:
-                    _RATE_LIMITED_UNTIL[candidate] = time.monotonic() + 300.0
+                    _RATE_LIMITED_UNTIL[candidate] = time.monotonic() + 45.0
                 logger.warning("gemini_cascade_fallback", model=candidate, error=err_str)
                 continue
 
