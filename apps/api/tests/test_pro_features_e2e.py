@@ -697,3 +697,72 @@ def test_project_ranking_word_boundary_and_capability_clusters() -> None:
     """
     ranked_game = _rank_projects_for_jd(projects, game_jd, detect_domain("Gameplay Intern", game_jd))
     assert ranked_game[0].name.startswith("Casino Run")
+
+
+@pytest.mark.asyncio
+async def test_retailor_stretch_in_place_and_delete_all_kits(client) -> None:
+    await _register_pro_user(client, "stretch_bulk@example.com")
+    cv_txt = (
+        "Zen Nguyen\nVancouver, BC | zen@sfu.ca\n\n"
+        "EDUCATION\nSimon Fraser University — BSc Computing Science\n\n"
+        "SKILLS\nLanguages: Python, Java, SQL\nCloud & Tools: Docker, PostgreSQL, Git, GitHub Actions, JUnit, Maven\n\n"
+        "PROJECTS\nTitanSwarm | Python, Docker, PostgreSQL\n"
+        "- Built an autonomous workflow engine in Python with PostgreSQL and Docker Compose.\n"
+    ).encode()
+    up = await client.post(
+        "/api/v1/experience-graph/upload-cv",
+        files={"file": ("cv.txt", cv_txt, "text/plain")},
+    )
+    assert up.status_code == 200
+
+    jd = (
+        "Software Engineer Intern: Build backend services in Java and Spring Boot with Python, PostgreSQL, "
+        "Redis, Kubernetes, Docker, and CI/CD pipelines."
+    )
+    k1 = await client.post(
+        "/api/v1/kits/tailor",
+        json={
+            "role": "Software Engineer Intern",
+            "company": "Acme Corp",
+            "job_description": jd,
+            "tailor_mode": "grounded",
+        },
+    )
+    assert k1.status_code == 201
+    kit1 = k1.json()
+    assert kit1["payload"]["tailor_mode"] == "grounded"
+    assert kit1["payload"]["study_checklist"] == []
+
+    # Re-tailor the existing kit in place to stretch mode (should NOT create a duplicate kit)
+    rt = await client.post(
+        f"/api/v1/kits/{kit1['id']}/retailor",
+        json={"tailor_mode": "stretch"},
+    )
+    assert rt.status_code == 200
+    rt_kit = rt.json()
+    assert rt_kit["id"] == kit1["id"]
+    assert rt_kit["payload"]["tailor_mode"] == "stretch"
+    assert len(rt_kit["payload"]["study_checklist"]) >= 1
+    assert any(it["included_on_resume"] for it in rt_kit["payload"]["study_checklist"])
+
+    # Create a second kit and verify DELETE /api/v1/kits removes all kits cleanly
+    k2 = await client.post(
+        "/api/v1/kits/tailor",
+        json={
+            "role": "Backend Intern",
+            "company": "Beta Inc",
+            "job_description": jd,
+            "tailor_mode": "grounded",
+        },
+    )
+    assert k2.status_code == 201
+
+    listed_before = await client.get("/api/v1/kits")
+    assert len(listed_before.json()) == 2
+
+    del_all = await client.delete("/api/v1/kits")
+    assert del_all.status_code == 200
+    assert del_all.json()["deleted"] == 2
+
+    listed_after = await client.get("/api/v1/kits")
+    assert listed_after.json() == []
