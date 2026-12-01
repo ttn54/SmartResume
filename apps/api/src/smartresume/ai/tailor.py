@@ -486,19 +486,36 @@ _STUDY_HINTS: dict[str, str] = {
 _ADJACENT_SKILL_PREREQS: dict[str, set[str]] = {
     "sql server": {"sql", "postgresql", "mysql", "sqlite"},
     "postgresql": {"sql", "mysql", "sql server", "sqlite"},
-    "mysql": {"sql", "postgresql", "sql server"},
+    "mysql": {"sql", "postgresql", "sql server", "sqlite"},
+    "mongodb": {"postgresql", "sql", "sqlite", "node.js", "python"},
     "nosql": {"mongodb", "redis", "postgresql", "sql"},
     "redis": {"postgresql", "mongodb", "docker", "fastapi", "node.js"},
     "spring boot": {"java", "maven", "junit"},
     "django": {"python", "fastapi", "flask"},
     "flask": {"python", "fastapi", "django"},
     "fastapi": {"python", "django", "flask"},
+    "express.js": {"node.js", "javascript", "typescript", "fastapi"},
+    "graphql": {"restful apis", "fastapi", "node.js", "typescript", "react"},
     "next.js": {"react", "typescript", "javascript"},
     "react": {"typescript", "javascript", "next.js", "vue.js"},
+    "vue.js": {"react", "typescript", "javascript"},
+    "tailwind css": {"html/css", "react", "typescript", "javascript"},
     "kubernetes": {"docker", "aws", "azure", "gcp"},
+    "terraform": {"docker", "aws", "azure", "gcp", "ci/cd"},
     "azure": {"aws", "gcp", "docker"},
     "gcp": {"aws", "azure", "docker"},
+    "aws": {"azure", "gcp", "docker"},
+    "docker": {"linux", "ci/cd", "github actions", "aws", "azure"},
+    "linux": {"docker", "git", "bash", "aws", "ci/cd"},
     "ci/cd": {"github actions", "git", "docker"},
+    "apache kafka": {"docker", "postgresql", "fastapi", "node.js", "python", "java"},
+    "pytest": {"python", "junit"},
+    "junit": {"java", "pytest"},
+    "playwright": {"typescript", "javascript", "python", "pytest"},
+    "tensorflow": {"pytorch", "scikit-learn", "python"},
+    "xgboost": {"scikit-learn", "pytorch", "python"},
+    "pandas": {"python", "sql", "scikit-learn"},
+    "numpy": {"python", "pytorch", "scikit-learn"},
     "distributed systems": {"grpc", "restful apis", "docker", "aws", "fastapi", "node.js"},
     "microservices": {"docker", "restful apis", "grpc", "fastapi", "node.js", "spring boot"},
     "application resiliency": {"docker", "ci/cd", "aws", "restful apis", "junit", "pytest"},
@@ -1439,8 +1456,9 @@ class TailorEngine:
             else "- Consolidate overlapping roles cleanly if the candidate has 4+ roles at the same employer, and keep 2–4 crisp, high-impact bullets per role + top 1–2 volunteer/project highlights (~450–600 words total to fit cleanly on 1 single Letter page).\n"
         )
         rewrite_example = (
-            "  Original: 'Engineered a scraping pipeline using Asyncio and HTTPX with semaphore-based rate limiting, increasing data throughput by 10x while respecting server constraints.'\n"
-            "  Tailored: 'Engineered an asynchronous **Python** **data processing** and **API** **automation** pipeline using Asyncio and HTTPX with semaphore-based rate limiting, increasing throughput by **10x** while enforcing server rate limits.'\n"
+            "  Original: 'Built an ingestion service with Redis queues and PostgreSQL to process webhook events faster.'\n"
+            "  Tailored (for a Backend/DevOps JD): 'Engineered an asynchronous **PostgreSQL** and Redis webhook **data pipeline** with automated retries and **CI/CD** health checks, improving event throughput while ensuring **production** reliability.'\n"
+            "  Tailored (for a Data/ETL JD): 'Architected a high-throughput **ETL** ingestion workflow backed by Redis and **PostgreSQL** schemas to normalize real-time event payloads for downstream analytics.'\n"
             if is_tech
             else "  Original: 'Responsible for physically assisting with the movement of goods between the stock area and the sales area. Weekend 12-hour shift worker who can carry over 75 pounds.'\n"
             "  Tailored: 'Executed high-volume **inventory** replenishment between stockroom and sales floor during 12-hour shifts, safely lifting **75+ lbs** to keep shelves customer-ready.'\n"
@@ -1474,7 +1492,7 @@ class TailorEngine:
             "- `tailored_summary`: Write 1–2 concise, natural human sentences highlighting the candidate's real background and substantive strengths relevant to this role. NEVER spotlight commodity tools like 'Git', 'HTML/CSS', or 'Microsoft Office' as headline strengths, NEVER sound robotic ('targeting X at Y, combining...'), and NEVER copy-paste JD marketing text.\n"
             "- RANKING & FOCUS RULE: Order projects, work roles, and bullets inside each entry by conceptual relevance to THIS specific JD (e.g., for developer-tooling/code-intelligence roles, rank AST parser / AI validation projects above a 2D game; lead with validation/architecture/CI-CD bullets, and reframe edgy phrases like 'anti-bot evasion' into professional engineering language like 'rate-limited data ingestion'). Give 3–4 rich bullets to directly relevant roles and compress unrelated part-time roles (e.g. retail associate when applying to Marketing or Engineering) to 1–2 concise transferable bullets.\n"
             + depth_rule
-            + "- ACTIVELY REWRITE bullets (NOT verbatim copies!) so each bullet fixes grammar, leads with a strong action verb, and connects the candidate's real work to this JD's priorities while keeping every true number/metric:\n"
+            + "- ACTIVELY REWRITE AT LEAST 75% OF BULLETS FOR THIS SPECIFIC JD (NEVER return lazy verbatim copies of raw bullets that read identically across every job!): Keep every real metric, tool, and fact 100% grounded, but reframe each bullet's opening verb, technical angle, and engineering vocabulary to mirror THIS role's exact priorities (e.g., highlight DBMS/schema design, automated testing, CI/CD deployments, and production troubleshooting for an Enterprise SWE/DevOps JD; highlight ETL ingestion, LLM inference, and model evaluation for an AI/Data JD; highlight API contracts and TypeScript UI workflows for a Full-Stack JD):\n"
             + rewrite_example
             + "- STRICTLY FORBIDDEN AI-SLOP FILLER: Never append hollow participial fluff like ', showcasing strong teamwork' or ', ensuring robust operational practices'. End every bullet on a real fact or concrete metric.\n"
             "- BOLDING RULE: Wrap ONLY 5–8 concrete JD-relevant skills/responsibilities (or real metrics like **50%**, **10%**, **75+ lbs**, **10x**) in **double asterisks**. Never bold random filler words.\n"
@@ -1495,7 +1513,7 @@ class TailorEngine:
                 user_prompt=user_prompt,
                 response_model=TailoredResumePayload,
                 tier="strong",
-                temperature=0.25,
+                temperature=0.35,
             )
             model_used = meta.model_name
         except Exception as exc:
