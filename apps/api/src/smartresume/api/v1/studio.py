@@ -74,6 +74,10 @@ class UpdateTemplateRequest(BaseModel):
     template_name: Literal["latex_swe", "harvard", "modern", "classic"]
 
 
+class RetailorKitRequest(BaseModel):
+    tailor_mode: Literal["grounded", "stretch"] = "stretch"
+
+
 class UpdatePayloadRequest(BaseModel):
     payload: TailoredResumePayload
     style_options: dict[str, object] | None = None
@@ -256,6 +260,17 @@ async def list_kits(
     return [_serialize_kit(k, jd_by_match.get(k.match_id, "") if k.match_id else "") for k in kits]
 
 
+@router.delete("/kits")
+async def delete_all_kits(
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    storage: StorageBackend = Depends(get_storage),
+    router_ai: ModelRouter = Depends(get_model_router),
+) -> dict:
+    deleted = await StudioService(session, storage, router_ai).delete_all_kits(current_user.id)
+    return {"deleted": deleted}
+
+
 @router.get("/kits/{kit_id}")
 async def get_kit(
     kit_id: uuid.UUID,
@@ -271,6 +286,31 @@ async def get_kit(
     if kit is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Application kit not found.")
     return _serialize_kit(kit)
+
+
+@router.post("/kits/{kit_id}/retailor")
+async def retailor_kit(
+    kit_id: uuid.UUID,
+    payload: RetailorKitRequest,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    storage: StorageBackend = Depends(get_storage),
+    router_ai: ModelRouter = Depends(get_model_router),
+) -> dict:
+    res = await session.execute(
+        select(ApplicationKit).where(
+            ApplicationKit.id == kit_id, ApplicationKit.user_id == current_user.id
+        )
+    )
+    kit = res.scalar_one_or_none()
+    if kit is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Application kit not found.")
+    updated = await StudioService(session, storage, router_ai).retailor_kit(
+        user=current_user,
+        kit=kit,
+        tailor_mode=payload.tailor_mode,
+    )
+    return _serialize_kit(updated)
 
 
 @router.delete("/kits/{kit_id}", status_code=status.HTTP_204_NO_CONTENT)

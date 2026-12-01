@@ -439,6 +439,62 @@ class StudioService:
         await self.session.refresh(kit)
         return kit
 
+    async def retailor_kit(
+        self,
+        *,
+        user: User,
+        kit: ApplicationKit,
+        tailor_mode: Literal["grounded", "stretch"],
+    ) -> ApplicationKit:
+        """Re-tailor an existing ApplicationKit in place (e.g. toggling Grounded <-> Stretch + Study)."""
+        graph = await self.get_graph(user.id)
+        role = (kit.ai_json or {}).get("role") or "Target Role"
+        company = (kit.ai_json or {}).get("company") or "Company"
+        jd = await self.resolve_kit_job_description(kit)
+        if len(jd.strip()) < 10:
+            jd = f"{role} at {company}."
+
+        payload, diffs, model_used = await self.tailor.tailor_resume(
+            graph=graph,
+            role=role,
+            company=company,
+            job_description=jd,
+            tailor_mode=tailor_mode,
+        )
+        contact = await self._contact_dict(user, graph)
+        style_options = (kit.ai_json or {}).get("style_options") or {}
+        pdf_bytes = render_resume_pdf(contact, payload, template_name=kit.template_name, style_options=style_options)
+        docx_bytes = render_resume_docx(contact, payload)
+
+        pdf_key = kit.resume_pdf_r2_key or f"users/{user.id}/kits/{kit.id}/resume.pdf"
+        docx_key = kit.resume_docx_r2_key or f"users/{user.id}/kits/{kit.id}/resume.docx"
+        await self.storage.put_bytes(pdf_key, pdf_bytes, content_type="application/pdf")
+        await self.storage.put_bytes(
+            docx_key,
+            docx_bytes,
+            content_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        )
+
+        updated_ai = dict(kit.ai_json or {})
+        updated_ai.update(
+            {
+                "role": role,
+                "company": company,
+                "job_description": jd[:12000],
+                "model_used": model_used,
+                "ai_powered": model_used != "deterministic-offline",
+                "payload": payload.model_dump(),
+                "contact": contact,
+            }
+        )
+        kit.ai_json = updated_ai
+        kit.diff_json = {"items": [d.model_dump() for d in diffs]}
+        kit.resume_pdf_r2_key = pdf_key
+        kit.resume_docx_r2_key = docx_key
+        await self.session.commit()
+        await self.session.refresh(kit)
+        return kit
+
     async def update_kit_template(
         self,
         kit: ApplicationKit,
@@ -720,6 +776,30 @@ class StudioService:
                 await self.storage.delete(key)
             except Exception:
                 pass
+
+    async def delete_all_kits(self, user_id: uuid.UUID) -> int:
+        res = await self.session.execute(
+            select(ApplicationKit).where(ApplicationKit.user_id == user_id)
+        )
+        kits = list(res.scalars().all())
+        if not kits:
+            return 0
+        kit_ids = [k.id for k in kits]
+        keys = [
+            key
+            for kit in kits
+            for key in (kit.resume_pdf_r2_key, kit.resume_docx_r2_key, kit.cover_letter_pdf_r2_key)
+            if key
+        ]
+        await self.session.execute(delete(HostedResume).where(HostedResume.kit_id.in_(kit_ids)))
+        await self.session.execute(delete(ApplicationKit).where(ApplicationKit.user_id == user_id))
+        await self.session.commit()
+        for key in keys:
+            try:
+                await self.storage.delete(key)
+            except Exception:
+                pass
+        return len(kits)
 
     async def save_cover_letter_text(self, kit: ApplicationKit, body: str) -> str:
         kit.cover_letter_text = body.strip()
