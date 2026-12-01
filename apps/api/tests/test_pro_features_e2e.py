@@ -455,3 +455,184 @@ def test_github_readme_extractor_and_stale_placeholder_refresh() -> None:
     assert merged[1].name == "Premier League Forecast Engine"
     assert len(merged[1].bullets) == 3
     assert "Built with Python" not in merged[1].bullets[0]
+
+
+def test_setup_bullet_filter_brave_skills_and_contact_spacing() -> None:
+    from smartresume.ai.tailor import _deterministic_tailor, validate_and_build_diff
+    from smartresume.documents.renderer import _contact_items
+    from smartresume.domain.experience import (
+        EducationNode,
+        ExperienceGraphData,
+        ProjectNode,
+        VerifiedSkill,
+    )
+    from smartresume.integrations.enrichers import (
+        _extract_readme_bullets,
+        is_setup_instruction_bullet,
+    )
+    from smartresume.services.studio_service import _merge_projects
+
+    # 1. Contact location normalization ("Vancouver,BC" -> "Vancouver, BC")
+    contact = _contact_items({"location": "Vancouver,BC", "email": "zen@sfu.ca"})
+    assert contact[0][0] == "Vancouver, BC"
+
+    # 2. Setup/CLI instruction detector catches broken README fragments & keeps real bullets
+    assert is_setup_instruction_bullet(
+        "Download the Premier League (E0.csv) files for seasons 2006/07–2025/26 from Football-Data.co.uk into data/ (data/ is gitignored)."
+    )
+    assert is_setup_instruction_bullet("Or run any single command directly inside the container:.")
+    assert is_setup_instruction_bullet("To rebuild merged_premier_league_data.csv from scratch:.")
+    assert not is_setup_instruction_bullet(
+        "Engineered a PyTorch MatchNN and HistGradientBoosting match-outcome pipeline evaluated via 10,000-iteration Monte Carlo simulations."
+    )
+
+    # 3. Offline README extractor skips ## 1. Environment Setup and ## 2. Data Preparation completely
+    tricky_readme = """
+    # Premier League Forecast Engine
+
+    ## 1. Environment Setup
+    Or run any single command directly inside the container:
+    ```bash
+    docker compose run --rm forecast python models.py
+    ```
+
+    ## 2. Data Preparation
+    Download the Premier League (E0.csv) files for seasons 2006/07-2025/26 from Football-Data.co.uk into data/ (data/ is gitignored).
+    To rebuild merged_premier_league_data.csv from scratch:
+    ```bash
+    python clean_data.py
+    ```
+
+    ## 3. Core Pipeline
+    - `elo.py` computes strictly pre-match Elo ratings with inter-season mean regression across 20 Premier League seasons.
+    - `models.py` trains and tunes Random Forest, HistGradientBoosting, and PyTorch MatchNN classifiers evaluated against Bet365 odds.
+    - `simulation.py` executes 10,000-iteration retrospective Monte Carlo season simulations with strict temporal cutoff leakage prevention and Brier score tracking.
+    """
+    extracted = _extract_readme_bullets(
+        tricky_readme,
+        "",
+        "premier-league-forecast-engine",
+        ["Python", "Docker", "PyTorch", "scikit-learn", "XGBoost"],
+        ["elo.py", "models.py", "simulation.py"],
+    )
+    assert len(extracted) == 3
+    assert all(not is_setup_instruction_bullet(b) for b in extracted)
+    assert any("Monte Carlo" in b for b in extracted)
+    assert any("PyTorch" in b or "HistGradientBoosting" in b for b in extracted)
+
+    # 4. _merge_projects replaces stale setup-command bullets on re-verify
+    stale_pl = ProjectNode(
+        name="Premier League Forecast Engine",
+        url="https://github.com/ttn54/premier-league-forecast-engine",
+        tech_stack=["Python", "Docker", "PyTorch"],
+        bullets=[
+            "Download the Premier League (E0.csv) files for seasons 2006/07-2025/26 from Football-Data.co.uk into data/.",
+            "Or run any single command directly inside the container:.",
+            "To rebuild merged_premier_league_data.csv from scratch:.",
+        ],
+        source="github",
+    )
+    fresh_pl = ProjectNode(
+        name="Premier League Forecast Engine",
+        url="https://github.com/ttn54/premier-league-forecast-engine",
+        tech_stack=["Python", "Docker", "pytest", "PyTorch", "scikit-learn", "XGBoost"],
+        github_verified_tech=["Python", "Docker", "pytest", "PyTorch", "scikit-learn", "XGBoost"],
+        bullets=extracted,
+        source="github",
+    )
+    refreshed = _merge_projects([stale_pl], [fresh_pl])
+    assert len(refreshed) == 1
+    assert all(not is_setup_instruction_bullet(b) for b in refreshed[0].bullets)
+
+    # 5. Brave JD tailoring: preserves AI & Data + Backend & Full-Stack skills AND scrubs stale setup bullets
+    brave_jd = """
+    Software Development Interns - Waterloo University (Remote)
+    Build and maintain ETL pipelines for ingesting, transforming, and loading structured and unstructured data.
+    Develop backend services and tooling in Python and TypeScript to support data processing workflows and API integrations.
+    Integrate and optimize LLM inference pipelines, including prompt engineering, model serving, and evaluation.
+    Deploy and manage containerized workloads on Kubernetes.
+    Prototype privacy-enhancing features in C++ or Rust, HTML, CSS, JavaScript using Git and GitHub.
+    """
+    graph = ExperienceGraphData(
+        full_name="Zen Nguyen",
+        location="Vancouver,BC",
+        educations=[EducationNode(institution="Simon Fraser University", degree="BSc Computing Science", gpa="3.79/4.33")],
+        skills=[
+            VerifiedSkill(name=n, category=c, source="resume")
+            for n, c in [
+                ("Python", "Languages"),
+                ("TypeScript", "Languages"),
+                ("JavaScript", "Languages"),
+                ("C++", "Languages"),
+                ("HTML/CSS", "Languages"),
+                ("Java", "Languages"),
+                ("SQL", "Languages"),
+                ("Git", "Cloud, Databases & Tools"),
+                ("Kubernetes", "Cloud, Databases & Tools"),
+                ("AWS (EC2)", "Cloud, Databases & Tools"),
+                ("Docker", "Cloud, Databases & Tools"),
+                ("PostgreSQL", "Cloud, Databases & Tools"),
+                ("Azure", "Cloud, Databases & Tools"),
+                ("GitHub Actions", "Cloud, Databases & Tools"),
+                ("CI/CD", "Cloud, Databases & Tools"),
+                ("Nginx", "Cloud, Databases & Tools"),
+                ("pytest", "Cloud, Databases & Tools"),
+                ("Playwright", "Cloud, Databases & Tools"),
+                ("RAG Architecture", "AI & Data"),
+                ("LangChain", "AI & Data"),
+                ("OpenAI API", "AI & Data"),
+                ("PyTorch", "AI & Data"),
+                ("scikit-learn", "AI & Data"),
+                ("XGBoost", "AI & Data"),
+                ("FastAPI", "Backend & Full-Stack"),
+                ("Node.js", "Backend & Full-Stack"),
+                ("React", "Backend & Full-Stack"),
+                ("RESTful APIs", "Backend & Full-Stack"),
+            ]
+        ],
+        projects=[
+            ProjectNode(
+                name="TitanSwarm",
+                tech_stack=["Python", "Docker", "PostgreSQL", "GitHub Actions", "CI/CD", "Nginx"],
+                github_verified_tech=["Python", "Docker", "PostgreSQL"],
+                bullets=[
+                    "Built a zero-hallucination RAG engine using LangChain, OpenAI API, and FAISS vector search.",
+                    "Architected an autonomous Python data scraping and RESTful API workflow containerized with Docker.",
+                ],
+                source="resume",
+            ),
+            ProjectNode(
+                name="SFU Course Tracker",
+                tech_stack=["TypeScript", "Python", "JavaScript", "FastAPI", "Node.js", "React"],
+                github_verified_tech=["TypeScript", "Python", "FastAPI", "Docker"],
+                bullets=[
+                    "Engineered an Asyncio scraping pipeline in Python and FastAPI increasing throughput by 10x.",
+                    "Migrated full-stack platform from Azure to AWS (EC2) using Docker container orchestration.",
+                ],
+                source="resume",
+            ),
+            stale_pl,
+            ProjectNode(
+                name="Casino Run",
+                tech_stack=["Java", "JUnit", "Maven"],
+                bullets=["Architected a custom 2D grid-based arcade game engine in Java with 60-FPS rendering."],
+                source="resume",
+            ),
+        ],
+    )
+    payload = _deterministic_tailor(graph, role="Software Development Intern", company="Brave", job_description=brave_jd)
+    cleaned, _diffs = validate_and_build_diff(graph, payload, job_description=brave_jd, tailor_mode="grounded")
+
+    assert len(cleaned.projects) == 3
+    assert "AI & Data" in cleaned.skills_by_category
+    assert "Backend & Full-Stack" in cleaned.skills_by_category
+    assert "Languages" in cleaned.skills_by_category
+    assert "Cloud, Databases & Tools" in cleaned.skills_by_category
+    total_skills = sum(len(v) for v in cleaned.skills_by_category.values())
+    assert total_skills <= 18
+    for p in cleaned.projects:
+        assert len(p.bullets) >= 1
+        for b in p.bullets:
+            assert not is_setup_instruction_bullet(b.text)
+            assert "E0.csv" not in b.text
+            assert "directly inside the container" not in b.text
