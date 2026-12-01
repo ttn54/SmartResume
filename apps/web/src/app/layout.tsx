@@ -4,7 +4,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL || "https://smartresume.dev"),
   title: {
-    default: "SmartResume — Fact-Grounded Resume & Career Platform",
+    default: "SmartResume - Fact-Grounded Resume & Career Platform",
     template: "%s | SmartResume",
   },
   description:
@@ -12,14 +12,14 @@ export const metadata: Metadata = {
   openGraph: {
     type: "website",
     siteName: "SmartResume",
-    title: "SmartResume — Fact-Grounded Resume & Career Platform",
+    title: "SmartResume - Fact-Grounded Resume & Career Platform",
     description:
       "One verified experience profile. Tailored 1-page PDFs, formal cover letters, Application Packets, and structured job tracking.",
     url: "https://smartresume.dev",
   },
   twitter: {
     card: "summary_large_image",
-    title: "SmartResume — Fact-Grounded Resume & Career Platform",
+    title: "SmartResume - Fact-Grounded Resume & Career Platform",
     description:
       "Tailor 1-page resumes and formal cover letters with zero fabricated claims.",
   },

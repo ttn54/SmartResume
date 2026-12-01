@@ -131,7 +131,7 @@ export default function ReviewQueuePage() {
         method: "POST",
         body: JSON.stringify({ notes: "" }),
       });
-      setFeedback(`Marked ${company} as Applied via Guided Apply — moved to your Applications Kanban board!`);
+      setFeedback(`Marked ${company} as Applied via Guided Apply - moved to your Applications Kanban board!`);
       await load();
     } catch (e) {
       setFeedback(e instanceof Error ? e.message : "Update failed");
@@ -182,7 +182,7 @@ export default function ReviewQueuePage() {
 
       {items.length === 0 && (
         <div className="rounded-xl border border-dashed border-zinc-300 p-10 text-center text-sm text-zinc-500 dark:border-zinc-700">
-          Queue is empty — go to{" "}
+          Queue is empty - go to{" "}
           <Link href="/app/jobs" className="font-semibold text-indigo-600 underline">
             Job Search
           </Link>{" "}
@@ -213,7 +213,7 @@ export default function ReviewQueuePage() {
               <div>
                 <div className="flex flex-wrap items-center gap-2">
                   <h2 className="text-lg font-bold">
-                    {item.role} — {item.company}
+                    {item.role} - {item.company}
                   </h2>
                   {item.ats_score_after > 0 && (
                     <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
@@ -230,7 +230,7 @@ export default function ReviewQueuePage() {
                   {item.location} · Overall Fit: <strong>{item.overall_score}/100</strong>
                   {isManualPortal && (
                     <span className="ml-2 text-amber-600 dark:text-amber-400">
-                      · {item.ats_provider.toUpperCase()} requires login — apply directly with your tailored PDF below (0 credits spent)
+                      · {item.ats_provider.toUpperCase()} requires login - apply directly with your tailored PDF below (0 credits spent)
                     </span>
                   )}
                 </p>
@@ -354,7 +354,7 @@ export default function ReviewQueuePage() {
                       ))}
                     </div>
                     <p className="mt-2.5 text-[11px] text-zinc-600 dark:text-zinc-400">
-                      Kept off your resume to stay 100% honest — prep a quick transferable example if asked in an interview.
+                      Kept off your resume to stay 100% honest - prep a quick transferable example if asked in an interview.
                     </p>
                   </>
                 ) : (
@@ -498,7 +498,7 @@ export default function ReviewQueuePage() {
                           [item.match_id]: { ...(prev[item.match_id] || {}), [q]: e.target.value },
                         }))
                       }
-                      placeholder="Type answer — automatically saved for future applications"
+                      placeholder="Type answer - automatically saved for future applications"
                       className="w-full rounded-xl border border-zinc-300 bg-transparent px-3 py-1.5 text-xs dark:border-zinc-700"
                     />
                   </div>

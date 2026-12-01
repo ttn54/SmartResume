@@ -71,7 +71,7 @@ export default function HostedResumePage({
               </div>
             </div>
             <ScaledLetterPreview
-              title={`Hosted Resume — ${data.role} at ${data.company}`}
+              title={`Hosted Resume - ${data.role} at ${data.company}`}
               htmlDoc={data.html}
               compact={false}
               loading={false}

@@ -108,7 +108,7 @@ export default function CoverLettersPage() {
       setEditing(false);
       loadHtmlPreview(selectedId);
       setKits((prev) => prev.map((k) => (k.id === selectedId ? { ...k, cover_letter_text: letter } : k)));
-      setStatusMsg("Saved edits — PDF & DOCX downloads updated.");
+      setStatusMsg("Saved edits - PDF & DOCX downloads updated.");
     } catch (err) {
       setIsError(true);
       setStatusMsg(err instanceof Error ? err.message : "Failed to save cover letter edits.");
@@ -167,7 +167,7 @@ export default function CoverLettersPage() {
           <Link href="/app/resumes" className="font-semibold text-indigo-600 underline">
             Resume Studio
           </Link>{" "}
-          first — its job description and tailored resume will automatically appear here.
+          first - its job description and tailored resume will automatically appear here.
         </div>
       ) : (
         <div className="space-y-4 rounded-xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-[#111114]">
@@ -181,7 +181,7 @@ export default function CoverLettersPage() {
               >
                 {kits.map((k) => (
                   <option key={k.id} value={k.id}>
-                    {k.role} — {k.company}
+                    {k.role} - {k.company}
                   </option>
                 ))}
               </select>

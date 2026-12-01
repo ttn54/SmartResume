@@ -52,7 +52,7 @@ const PLANS = [
       "250 non-expiring credits / month",
       "Remote MCP Server (/mcp) read+write access",
       "Smart Reply Inbox & Answer Library workspace",
-      "One-click self-serve cancel — permanent data access",
+      "One-click self-serve cancel - permanent data access",
     ],
   },
 ];

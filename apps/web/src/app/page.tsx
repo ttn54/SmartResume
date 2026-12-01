@@ -39,7 +39,7 @@ const CAPABILITIES = [
     icon: MessageSquareCode,
     title: "Multi-Industry STAR Interview Coach",
     description:
-      "Run structured mock interviews grounded in your actual experience and target role across tech, healthcare, finance, retail, and operations—with STAR rubric grading, final readiness scorecards, and tailored thank-you notes.",
+      "Run structured mock interviews grounded in your actual experience and target role across tech, healthcare, finance, retail, and operations, with STAR rubric grading, final readiness scorecards, and tailored thank-you notes.",
   },
 ];
 
@@ -73,7 +73,7 @@ export default function HomePage() {
 
               <p className="mt-5 max-w-xl text-[15px] leading-relaxed text-zinc-600 dark:text-zinc-400">
                 Maintain one verified Experience Graph. Paste any job URL to generate an ATS-audited 1-page PDF,
-                formal cover letter, hosted recruiter link, and STAR interview prep—without ever inventing a single skill.
+                formal cover letter, hosted recruiter link, and STAR interview prep, without ever inventing a single skill.
               </p>
 
               <div className="mt-8 flex flex-wrap items-center gap-3">
@@ -197,7 +197,7 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* Core Capabilities — Hairline Enterprise Grid */}
+      {/* Core Capabilities - Hairline Enterprise Grid */}
       <section className="mx-auto max-w-6xl px-4 py-16 sm:px-6 lg:py-20">
         <div className="max-w-2xl">
           <div className="font-mono-code text-[11px] font-medium uppercase tracking-widest text-zinc-500">

@@ -365,7 +365,7 @@ export default function JobsPage() {
         setToast(`Loaded +${added} more job openings (${updated.length} total).`);
       } else if (fetchedLive === 0) {
         setNoMoreLive(true);
-        setToast("No additional live openings found at this offset — try a broader title or location.");
+        setToast("No additional live openings found at this offset - try a broader title or location.");
       } else {
         setToast(`Checked ${fetchedLive} more listings (duplicates merged · ${updated.length} unique openings shown).`);
       }

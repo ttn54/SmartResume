@@ -52,7 +52,7 @@ export default function AnswerLibraryPage() {
       <div>
         <h1 className="text-2xl font-bold">ATS Answer Library</h1>
         <p className="text-sm text-zinc-500">
-          Store verified answers once — auto-filled in Review Queue, Tier-1 ATS APIs, and the Chrome Extension.
+          Store verified answers once - auto-filled in Review Queue, Tier-1 ATS APIs, and the Chrome Extension.
         </p>
       </div>
 

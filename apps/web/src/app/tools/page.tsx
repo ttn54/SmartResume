@@ -119,7 +119,7 @@ export default function FreeToolsPage() {
           <div>
             <h1 className="text-3xl font-bold">Free Multi-Industry Career Tools</h1>
             <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-300">
-              Zero signup required — built on SmartResume&apos;s deterministic ATS scanner, formal 1-page cover letter
+              Zero signup required - built on SmartResume&apos;s deterministic ATS scanner, formal 1-page cover letter
               renderer, and fact-grounded AI writer.
             </p>
           </div>
@@ -213,7 +213,7 @@ export default function FreeToolsPage() {
               {tab === "ats" && (
                 <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-indigo-400 bg-indigo-50/40 px-4 py-3 text-xs font-semibold text-indigo-700 hover:bg-indigo-50 dark:border-indigo-900 dark:bg-indigo-950/30 dark:text-indigo-300">
                   <FileUp className="h-4 w-4" />
-                  {atsFile ? `Uploaded: ${atsFile.name} (click to replace)` : "Upload Resume PDF / DOCX / TXT (optional — or paste text below)"}
+                  {atsFile ? `Uploaded: ${atsFile.name} (click to replace)` : "Upload Resume PDF / DOCX / TXT (optional - or paste text below)"}
                   <input
                     type="file"
                     accept=".pdf,.docx,.txt,.md,.jpg,.jpeg,.png,.webp"

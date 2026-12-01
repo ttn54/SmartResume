@@ -110,7 +110,7 @@ export default function PreferencesPage() {
       <div>
         <h1 className="text-2xl font-bold">Deterministic Hard-Filters &amp; Work Authorization Matrix</h1>
         <p className="text-sm text-zinc-500">
-          Set either country to <strong>None</strong> if you aren&apos;t applying there — every rule is enforced before scoring.
+          Set either country to <strong>None</strong> if you aren&apos;t applying there - every rule is enforced before scoring.
         </p>
       </div>
 
@@ -197,7 +197,7 @@ export default function PreferencesPage() {
               onChange={(e) => setUsAuth(e.target.value)}
               className="mt-1 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-[#111114]"
             >
-              <option value="NONE">None — Not applying in US</option>
+              <option value="NONE">None - Not applying in US</option>
               <option value="US_CITIZEN">US Citizen</option>
               <option value="GREEN_CARD">Green Card</option>
               <option value="TN">TN Visa</option>
@@ -213,7 +213,7 @@ export default function PreferencesPage() {
               onChange={(e) => setCaAuth(e.target.value)}
               className="mt-1 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-[#111114]"
             >
-              <option value="NONE">None — Not applying in Canada</option>
+              <option value="NONE">None - Not applying in Canada</option>
               <option value="CA_CITIZEN">Canadian Citizen</option>
               <option value="PR">Permanent Resident</option>
               <option value="PGWP">PGWP / Open Work Permit</option>
@@ -230,10 +230,10 @@ export default function PreferencesPage() {
             onChange={(e) => setMode(e.target.value as Prefs["automation_mode"])}
             className="mt-1 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-[#111114]"
           >
-            <option value="MANUAL">Manual — Tailor &amp; download resumes yourself</option>
-            <option value="REVIEW">Review Mode (Recommended) — Inspect diffs &amp; approve 1-by-1</option>
-            <option value="HYBRID">Hybrid — Auto-apply &ge; 80 score, review borderline</option>
-            <option value="AUTO">Full Auto — Continuous capped daily submissions</option>
+            <option value="MANUAL">Manual - Tailor &amp; download resumes yourself</option>
+            <option value="REVIEW">Review Mode (Recommended) - Inspect diffs &amp; approve 1-by-1</option>
+            <option value="HYBRID">Hybrid - Auto-apply &ge; 80 score, review borderline</option>
+            <option value="AUTO">Full Auto - Continuous capped daily submissions</option>
           </select>
         </div>
 

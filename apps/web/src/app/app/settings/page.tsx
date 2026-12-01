@@ -126,7 +126,7 @@ export default function AccountSettingsPage() {
 
   const sendVerifyEmail = async () => {
     await apiFetch("/api/v1/auth/send-verification", { method: "POST" });
-    setVerifyMsg("Verification email sent — check your inbox.");
+    setVerifyMsg("Verification email sent - check your inbox.");
   };
 
   const exportData = async () => {
@@ -427,11 +427,11 @@ export default function AccountSettingsPage() {
         <div className="mt-4 grid gap-3 text-sm sm:grid-cols-3">
           <div className="rounded-xl bg-zinc-50 p-3 dark:bg-[#09090b]/70">
             <div className="text-[11px] font-semibold uppercase text-zinc-500">Email</div>
-            <div className="mt-0.5 truncate font-medium">{me?.email || "—"}</div>
+            <div className="mt-0.5 truncate font-medium">{me?.email || "-"}</div>
           </div>
           <div className="rounded-xl bg-zinc-50 p-3 dark:bg-[#09090b]/70">
             <div className="text-[11px] font-semibold uppercase text-zinc-500">Smart Inbox Alias</div>
-            <div className="mt-0.5 truncate font-mono-code text-xs">{me?.inbox_alias || "—"}</div>
+            <div className="mt-0.5 truncate font-mono-code text-xs">{me?.inbox_alias || "-"}</div>
           </div>
           <div className="rounded-xl bg-zinc-50 p-3 dark:bg-[#09090b]/70">
             <div className="text-[11px] font-semibold uppercase text-zinc-500">Current Plan</div>

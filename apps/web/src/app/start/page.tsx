@@ -35,7 +35,7 @@ alex.rivera@example.com | (555) 234-5678 | Toronto, ON | github.com/alexrivera
 TECHNICAL SKILLS
 Python, TypeScript, FastAPI, React, PostgreSQL, Redis, Docker, GitHub Actions
 EXPERIENCE
-Software Engineer — CloudFlow Inc. | May 2024 - Present
+Software Engineer - CloudFlow Inc. | May 2024 - Present
 - Built async Python and FastAPI microservices backed by PostgreSQL, reducing p95 API latency by 42%.
 - Automated integration testing and Docker deployments across 4 staging environments.`,
   },
@@ -50,7 +50,7 @@ jordan.lee@example.com | (555) 890-1234 | Burnaby, BC
 SKILLS
 Inventory Management, Order Fulfillment, Replenishment, Merchandising, POS Systems, Customer Service, Team Onboarding
 EXPERIENCE
-Sales & Operations Associate — WestCoast Athletics | Jan 2024 - Present
+Sales & Operations Associate - WestCoast Athletics | Jan 2024 - Present
 - Assisted 65+ customers daily with product recommendations while maintaining 99% inventory accuracy across 3 departments.
 - Led overnight replenishment and seasonal floor set execution ahead of peak weekend promotions.`,
   },
@@ -65,7 +65,7 @@ samira.patel@example.com | (555) 321-7788 | Seattle, WA
 SKILLS
 Patient Care, Clinical Documentation, EHR Charting, Triage, Medication Administration, Care Coordination, HIPAA Compliance
 EXPERIENCE
-Clinical Nurse — Metro Community Clinic | Mar 2023 - Present
+Clinical Nurse - Metro Community Clinic | Mar 2023 - Present
 - Managed daily triage and EHR charting for 28+ outpatient visits per shift with 100% documentation accuracy.
 - Coordinated follow-up care plans across physicians, pharmacists, and patients to reduce readmissions.`,
   },
@@ -80,7 +80,7 @@ maya.lin@example.com | (555) 654-0987 | Austin, TX
 SKILLS
 Campaign Strategy, CRM Management, SEO, Google Analytics, Paid Search, Copywriting, A/B Testing
 EXPERIENCE
-Marketing Coordinator — Horizon Brands | Jun 2023 - Present
+Marketing Coordinator - Horizon Brands | Jun 2023 - Present
 - Managed multi-channel paid search and email lifecycle campaigns, lifting qualified lead conversion by 29%.
 - Built weekly attribution dashboards tracking CAC and ROI across 5 regional product launches.`,
   },
@@ -162,7 +162,7 @@ export default function InstantStartPage() {
           </span>
           <h1 className="mt-3 text-3xl font-bold sm:text-4xl">60-Second Live Tailored Resume Preview</h1>
           <p className="mx-auto mt-2 max-w-2xl text-sm text-zinc-600 dark:text-zinc-300">
-            Upload your real PDF, DOCX, or TXT resume — or test one of our multi-industry samples — to see a live
+            Upload your real PDF, DOCX, or TXT resume - or test one of our multi-industry samples - to see a live
             1-page tailored resume, side-by-side bullet diffs, and honest ATS keyword analysis before creating an account.
           </p>
         </div>
@@ -254,7 +254,7 @@ export default function InstantStartPage() {
 
           <div className="flex flex-wrap items-center justify-between gap-3">
             <span className="text-xs text-zinc-500">
-              Every tailored bullet stays 100% truthful to your resume — zero invented skills.
+              Every tailored bullet stays 100% truthful to your resume - zero invented skills.
             </span>
             <button
               type="button"

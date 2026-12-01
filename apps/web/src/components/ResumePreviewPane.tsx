@@ -638,7 +638,7 @@ export function ResumePreviewPane({
       };
     });
     setEditIsError(false);
-    setEditMsg(`Added "${keyword}" to Skills — click "Save & Update PDF" to re-score ATS.`);
+    setEditMsg(`Added "${keyword}" to Skills - click "Save & Update PDF" to re-score ATS.`);
   };
 
   const applyBulletText = (
@@ -849,7 +849,7 @@ export function ResumePreviewPane({
         </div>
       </div>
 
-      {/* Study Before Interview Checklist — Auto-expanded in Stretch Mode! */}
+      {/* Study Before Interview Checklist - Auto-expanded in Stretch Mode! */}
       {editPayload?.study_checklist && editPayload.study_checklist.length > 0 ? (
         <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 px-3.5 py-2.5 text-xs dark:border-amber-500/20 dark:bg-amber-950/15">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -907,7 +907,7 @@ export function ResumePreviewPane({
       ) : editPayload?.tailor_mode === "stretch" ? (
         <div className="flex items-center gap-2 rounded-xl border border-amber-500/25 bg-amber-500/5 px-3.5 py-2 text-xs text-amber-800 dark:text-amber-300">
           <BookOpen className="h-3.5 w-3.5 shrink-0" />
-          <span>Stretch + Study mode active — your verified profile already covers all detected JD keywords for this role.</span>
+          <span>Stretch + Study mode active - your verified profile already covers all detected JD keywords for this role.</span>
         </div>
       ) : null}
 
@@ -1161,7 +1161,7 @@ export function ResumePreviewPane({
       {/* Body: Live 1-Page Preview / Inline Visual Editor / Grounded Diff / Inline Cover Letter */}
       {viewMode === "preview" ? (
         <ScaledLetterPreview
-          title={`Resume Preview — ${kit.role} at ${kit.company}`}
+          title={`Resume Preview - ${kit.role} at ${kit.company}`}
           htmlDoc={htmlDoc}
           compact={compact}
           loading={loadingPreview}
@@ -1305,7 +1305,7 @@ export function ResumePreviewPane({
             <div key={ei} className="space-y-2 rounded-xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-[#111114]">
               <div className="flex items-center justify-between text-xs">
                 <strong>
-                  {exp.title} — {exp.company}
+                  {exp.title} - {exp.company}
                 </strong>
                 <button
                   type="button"
@@ -1605,7 +1605,7 @@ export function ResumePreviewPane({
               </div>
             ) : (
               <ScaledLetterPreview
-                title={`Cover Letter — ${kit.role} at ${kit.company}`}
+                title={`Cover Letter - ${kit.role} at ${kit.company}`}
                 htmlDoc={clHtml}
                 compact={compact}
                 loading={false}

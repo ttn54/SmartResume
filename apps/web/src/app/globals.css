@@ -47,7 +47,7 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* Enterprise primary CTA — crisp obsidian surface in light mode, stark white in dark mode. Zero neon gradients. */
+/* Enterprise primary CTA - crisp obsidian surface in light mode, stark white in dark mode. Zero neon gradients. */
 .btn-brand {
   background-color: #09090b;
   color: #ffffff;

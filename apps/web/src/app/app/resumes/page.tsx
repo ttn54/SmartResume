@@ -480,7 +480,7 @@ export default function ResumesStudioPage() {
               <div className="mt-1.5 space-y-1">
                 {g.educations.map((e, i) => (
                   <div key={i}>
-                    <strong>{e.institution}</strong> — {e.degree} ({e.start_date} – {e.end_date})
+                    <strong>{e.institution}</strong> - {e.degree} ({e.start_date} – {e.end_date})
                   </div>
                 ))}
               </div>
@@ -506,7 +506,7 @@ export default function ResumesStudioPage() {
                 {g.work_experiences.map((e, i) => (
                   <div key={i} className="rounded-xl bg-zinc-50 p-2.5 dark:bg-[#09090b]/70">
                     <div className="font-bold">
-                      {e.title} — {e.company}
+                      {e.title} - {e.company}
                     </div>
                     <div className="text-[11px] text-zinc-500">
                       {e.start_date} – {e.end_date} · {e.bullets.length} bullets
@@ -613,7 +613,7 @@ export default function ResumesStudioPage() {
               <div className="text-[11px] text-zinc-500">
                 {tailorMode === "stretch"
                   ? "Adds max 1–2 short-hop adjacent skills cleanly into your normal skill categories + gives you a Study Checklist with opt-in toggles."
-                  : "100% verified ExperienceGraph skills only — zero unverified skills added (recommended when employers offer mentorship)."}
+                  : "100% verified ExperienceGraph skills only - zero unverified skills added (recommended when employers offer mentorship)."}
               </div>
             </div>
             <div className="flex items-center gap-1 rounded-full bg-white p-1 shadow-2xs dark:bg-[#111114]">

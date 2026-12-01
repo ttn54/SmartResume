@@ -270,7 +270,7 @@ export default function InterviewCoachPage() {
                 onChange={(e) => pickKit(e.target.value)}
                 className="mt-1 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-[#111114]"
               >
-                <option value="">— Custom Role &amp; Company —</option>
+                <option value="">- Custom Role &amp; Company -</option>
                 {kits.map((k) => (
                   <option key={k.id} value={k.id}>
                     {k.role} @ {k.company}

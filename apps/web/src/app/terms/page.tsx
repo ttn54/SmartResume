@@ -2,7 +2,7 @@ import Link from "next/link";
 import { PublicNavbar } from "@/components/Navbar";
 
 export const metadata = {
-  title: "Terms of Service — SmartResume",
+  title: "Terms of Service - SmartResume",
   description: "SmartResume Terms of Service, transparent billing guarantees, and acceptable use.",
 };
 

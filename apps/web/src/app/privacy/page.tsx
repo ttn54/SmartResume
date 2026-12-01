@@ -2,7 +2,7 @@ import Link from "next/link";
 import { PublicNavbar } from "@/components/Navbar";
 
 export const metadata = {
-  title: "Privacy Policy — SmartResume",
+  title: "Privacy Policy - SmartResume",
   description: "How SmartResume protects, stores, exports, and deletes your career data.",
 };
 
