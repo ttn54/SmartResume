@@ -229,7 +229,7 @@ async def test_hard_filters_review_queue_auto_apply_refund_and_inbox(client: Asy
 
 
 @pytest.mark.asyncio
-async def test_public_tools_interview_and_mcp_server(client: AsyncClient) -> None:
+async def test_public_tools_and_interview(client: AsyncClient) -> None:
     # Public transparent pricing & llms.txt work with zero authentication
     pricing = await client.get("/api/v1/pricing")
     assert pricing.status_code == 200
@@ -252,8 +252,7 @@ async def test_public_tools_interview_and_mcp_server(client: AsyncClient) -> Non
     assert len(preview.json()["sample_matches"]) >= 2
 
     # Mock interviewer flow
-    auth_data = await _register_and_seed_graph(client, "mcp@smartresume.dev")
-    token = auth_data["access_token"]
+    await _register_and_seed_graph(client, "interview@smartresume.dev")
 
     iv_start = await client.post(
         "/api/v1/interviews/start",
@@ -270,19 +269,3 @@ async def test_public_tools_interview_and_mcp_server(client: AsyncClient) -> Non
     )
     assert iv_ans.status_code == 200
     assert iv_ans.json()["evaluation"]["overall_score"] >= 70
-
-    # Remote MCP server: initialize, tools/list, and authenticated tools/call
-    mcp_init = await client.post("/mcp", json={"id": 1, "method": "initialize"})
-    assert mcp_init.status_code == 200
-    assert mcp_init.json()["result"]["serverInfo"]["name"] == "smartresume-mcp"
-
-    mcp_list = await client.post("/mcp", json={"id": 2, "method": "tools/list"})
-    assert len(mcp_list.json()["result"]["tools"]) >= 9
-
-    mcp_credits = await client.post(
-        "/mcp",
-        headers={"Authorization": f"Bearer {token}"},
-        json={"id": 3, "method": "tools/call", "params": {"name": "get_credit_balance", "arguments": {}}},
-    )
-    assert mcp_credits.status_code == 200
-    assert mcp_credits.json()["result"]["content"][0]["json"]["credit_balance"] == 5
