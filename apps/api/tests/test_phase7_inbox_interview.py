@@ -1,10 +1,6 @@
-"""Tests for Phase 7: HMAC inbound email webhook + AI draft reply + Kanban sync, kit-linked Interview Coach v2 & Thank-You email."""
+"""Tests for Phase 7: AI Reply Assistant triage + Kanban auto-sync and kit-linked Interview Coach v2."""
 
 from __future__ import annotations
-
-import hashlib
-import hmac
-import json
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -16,14 +12,12 @@ from smartresume.main import create_app
 
 
 @pytest.mark.asyncio
-async def test_phase7_inbound_hmac_webhook_and_kit_linked_interview(
+async def test_phase7_ai_reply_assistant_triage_kanban_sync_and_kit_linked_interview(
     db_manager: DatabaseManager,
     test_settings: Settings,
 ) -> None:
-    secret = "inbound_hmac_secret_987654321"
-    cfg = test_settings.model_copy(update={"inbound_email_webhook_secret": secret})
-    app = create_app(cfg)
-    app.dependency_overrides[get_app_settings] = lambda: cfg
+    app = create_app(test_settings)
+    app.dependency_overrides[get_app_settings] = lambda: test_settings
 
     async def _override_session():
         async with db_manager.session_factory() as session:
@@ -37,40 +31,45 @@ async def test_phase7_inbound_hmac_webhook_and_kit_linked_interview(
             json={"email": "phase7@smartresume.dev", "password": "Password123!", "full_name": "Morgan Reid"},
         )
         assert reg.status_code == 201
-        alias = reg.json()["user"]["inbox_alias"]
+
+        # Removed alias webhook routes return 404
+        old_wh = await client.post("/api/v1/inbox/webhook/inbound", json={})
+        assert old_wh.status_code == 404
 
         # Seed demo job so Stripe application exists for Kanban auto-sync
         await client.post("/api/v1/jobs/seed-demo")
         await client.get("/api/v1/jobs")
 
-        payload = {
-            "to": alias,
-            "from": "recruiting@stripe.com",
-            "subject": "Interview Invitation — Backend Software Engineer at Stripe",
-            "text": "Hi Morgan, we would love to schedule a technical interview next week!",
-        }
-        raw = json.dumps(payload).encode("utf-8")
-
-        # Invalid HMAC rejected with 401
-        bad = await client.post(
-            "/api/v1/inbox/webhook/inbound",
-            content=raw,
-            headers={"X-SmartResume-Webhook-Secret": "wrong_sig"},
+        # 1-box raw email paste auto-extracts From/Subject, classifies interview, updates Kanban, drafts AI reply
+        triage = await client.post(
+            "/api/v1/inbox/triage",
+            json={
+                "body": (
+                    "From: Sarah Chen <recruiting@stripe.com>\n"
+                    "Subject: Interview Invitation - Backend Software Engineer at Stripe\n\n"
+                    "Hi Morgan, we would love to schedule a technical interview next week!"
+                ),
+                "tone": "enthusiastic",
+                "instruction": "Available Thu 2-4pm PT",
+            },
         )
-        assert bad.status_code == 401
-
-        # Valid HMAC classifies interview, updates Kanban, and creates AI reply draft
-        sig = hmac.new(secret.encode("utf-8"), raw, hashlib.sha256).hexdigest()
-        ok = await client.post(
-            "/api/v1/inbox/webhook/inbound",
-            content=raw,
-            headers={"X-SmartResume-Webhook-Secret": f"sha256={sig}"},
-        )
-        assert ok.status_code == 200
-        body = ok.json()
+        assert triage.status_code == 201
+        body = triage.json()
+        assert body["sender"] == "Sarah Chen <recruiting@stripe.com>"
+        assert body["subject"] == "Interview Invitation - Backend Software Engineer at Stripe"
         assert body["classification"] == "INTERVIEW_INVITE"
         assert body["kanban_updated_to"] == "INTERVIEW"
+        assert body["linked_company"] == "Stripe"
         assert "Thank you" in body["draft_reply"]
+        assert "\u2014" not in body["draft_reply"]
+
+        # GET /api/v1/inbox returns clean list without alias or webhook clutter
+        inbox_res = await client.get("/api/v1/inbox")
+        assert inbox_res.status_code == 200
+        inbox_json = inbox_res.json()
+        assert "inbox_alias" not in inbox_json
+        assert "webhook_configured" not in inbox_json
+        assert len(inbox_json["messages"]) == 1
 
         # Create a tailored kit and start a kit-linked mock interview + generate thank-you email
         kit = await client.post(

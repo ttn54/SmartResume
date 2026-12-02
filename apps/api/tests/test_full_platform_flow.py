@@ -123,7 +123,6 @@ async def test_studio_tailor_diff_export_and_hosted_link(client: AsyncClient) ->
 @pytest.mark.asyncio
 async def test_hard_filters_review_queue_auto_apply_refund_and_inbox(client: AsyncClient) -> None:
     auth_data = await _register_and_seed_graph(client, "flow@smartresume.dev")
-    inbox_alias = auth_data["user"]["inbox_alias"]
 
     # Configure deterministic hard-filters (requires US sponsorship -> DefenseCorp must fail!)
     pref_resp = await client.put(
@@ -197,17 +196,16 @@ async def test_hard_filters_review_queue_auto_apply_refund_and_inbox(client: Asy
     assert sub_wd.json()["credit_refunded"] is True
     assert sub_wd.json()["credit_balance"] == 4
 
-    # Simulate inbound Stripe interview invite -> automatically moves Stripe Kanban status to INTERVIEW!
+    # Triage Stripe interview invite -> automatically moves Stripe Kanban status to INTERVIEW!
     inbound = await client.post(
-        "/api/v1/webhooks/inbound-email",
+        "/api/v1/inbox/triage",
         json={
-            "to_alias": inbox_alias,
             "sender": "recruiting@stripe.com",
-            "subject": "Interview Invitation — Backend Software Engineer at Stripe",
+            "subject": "Interview Invitation - Backend Software Engineer at Stripe",
             "body": "We loved your application and would like to schedule a technical interview.",
         },
     )
-    assert inbound.status_code == 200
+    assert inbound.status_code == 201
     assert inbound.json()["classification"] == "INTERVIEW_INVITE"
     assert inbound.json()["kanban_updated_to"] == "INTERVIEW"
 
