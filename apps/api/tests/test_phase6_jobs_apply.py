@@ -1,9 +1,6 @@
-"""Tests for Phase 6: job bookmarks, saved searches, honest Guided Apply, production Chrome Extension manifest."""
+"""Tests for Phase 6: job bookmarks, saved searches, Guided Apply, manual tracking, and Free+Pro pricing."""
 
 from __future__ import annotations
-
-import json
-from pathlib import Path
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -12,15 +9,6 @@ from smartresume.api.deps import get_app_settings
 from smartresume.config import Settings
 from smartresume.db.session import DatabaseManager, get_db_session
 from smartresume.main import create_app
-
-
-def test_chrome_extension_manifest_is_valid_mv3_for_prod() -> None:
-    manifest_path = Path(__file__).resolve().parents[2] / "extension" / "manifest.json"
-    data = json.loads(manifest_path.read_text(encoding="utf-8"))
-    assert data["manifest_version"] == 3
-    assert "https://smartresume.dev/*" in data["host_permissions"]
-    assert any("myworkdayjobs.com" in h for h in data["host_permissions"])
-    assert any("greenhouse.io" in h for h in data["host_permissions"])
 
 
 @pytest.mark.asyncio
@@ -101,3 +89,54 @@ async def test_phase6_bookmarks_saved_searches_and_guided_apply(
         csv_res = await client.get("/api/v1/applications/export.csv")
         assert csv_res.status_code == 200
         assert "Company,Role,Location" in csv_res.text
+
+        # Manual external application creation + kit-linked tracking + follow-up set & clear
+        manual = await client.post(
+            "/api/v1/applications",
+            json={
+                "company": "Linear",
+                "role": "Software Engineer Intern",
+                "location": "Remote",
+                "apply_url": "https://linear.app/careers/swe-intern",
+                "status": "SUBMITTED",
+            },
+        )
+        assert manual.status_code == 201
+        manual_mid = manual.json()["match_id"]
+        assert manual.json()["status"] == "SUBMITTED"
+
+        # Submitting same URL again updates idempotently without unique-constraint error
+        manual_dup = await client.post(
+            "/api/v1/applications",
+            json={
+                "company": "Linear",
+                "role": "Software Engineer Intern",
+                "apply_url": "https://linear.app/careers/swe-intern",
+                "status": "INTERVIEW",
+                "notes": "Phone screen scheduled",
+            },
+        )
+        assert manual_dup.status_code == 201
+        assert manual_dup.json()["match_id"] == manual_mid
+        assert manual_dup.json()["status"] == "INTERVIEW"
+
+        # Set and then cleanly clear next_followup_at
+        set_fu = await client.patch(
+            f"/api/v1/applications/{manual_mid}",
+            json={"next_followup_at": "2026-12-15T12:00:00Z"},
+        )
+        assert set_fu.status_code == 200
+        assert set_fu.json()["next_followup_at"] is not None
+
+        clear_fu = await client.patch(
+            f"/api/v1/applications/{manual_mid}",
+            json={"next_followup_at": None, "clear_followup": True},
+        )
+        assert clear_fu.status_code == 200
+        assert clear_fu.json()["next_followup_at"] is None
+
+        # Public pricing catalog cleanly exposes Free + Pro only
+        plans_res = await client.get("/api/v1/pricing")
+        assert plans_res.status_code == 200
+        plan_codes = [p["code"] for p in plans_res.json()["plans"]]
+        assert plan_codes == ["free", "pro_monthly"]

@@ -231,7 +231,7 @@ async def test_public_tools_and_interview(client: AsyncClient) -> None:
     # Public transparent pricing & llms.txt work with zero authentication
     pricing = await client.get("/api/v1/pricing")
     assert pricing.status_code == 200
-    assert len(pricing.json()["plans"]) == 3
+    assert len(pricing.json()["plans"]) == 2
 
     llms = await client.get("/llms.txt")
     assert llms.status_code == 200
