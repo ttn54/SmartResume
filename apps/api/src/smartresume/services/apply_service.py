@@ -520,7 +520,7 @@ class ApplyService:
             f"SMARTRESUME SUBMISSION PROOF\n"
             f"Run ID: {run_id}\nCompany: {job.company}\nRole: {job.role}\n"
             f"ATS Tier: {tier} ({job.ats_provider})\n"
-            f"Candidate Reply Alias: {user.inbox_alias}\n"
+            f"Candidate Email: {user.email}\n"
             f"Submitted At (UTC): {datetime.now(UTC).isoformat()}\n"
         ).encode()
         await self.storage.put_bytes(proof_key, proof_content, content_type="text/plain")
@@ -539,7 +539,7 @@ class ApplyService:
             "proof_key": proof_key,
             "credit_balance": balance,
             "credit_refunded": False,
-            "message": f"Submitted to {job.company} via {tier} using reply alias {user.inbox_alias}.",
+            "message": f"Submitted to {job.company} via {tier} using {user.email}.",
         }
 
     async def mark_guided_applied(

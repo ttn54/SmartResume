@@ -26,26 +26,31 @@ async def send_email(
     subject: str,
     html_body: str,
     text_body: str = "",
+    reply_to: str | None = None,
 ) -> dict[str, object]:
     """Send transactional email via Resend API, SMTP (port 465 SSL or 587 STARTTLS), or dev log."""
     plain = text_body or subject
     last_error: str | None = None
+    cleaned_reply_to = (reply_to or "").strip()
 
     if (cfg.resend_api_key or "").strip():
         try:
             async with httpx.AsyncClient(timeout=15.0) as client:
                 headers = {"Authorization": f"Bearer {cfg.resend_api_key.strip()}"}
                 from_addr = cfg.mail_from_address
+                payload: dict[str, object] = {
+                    "from": from_addr,
+                    "to": [to_email],
+                    "subject": subject,
+                    "html": html_body,
+                    "text": plain,
+                }
+                if cleaned_reply_to:
+                    payload["reply_to"] = cleaned_reply_to
                 resp = await client.post(
                     "https://api.resend.com/emails",
                     headers=headers,
-                    json={
-                        "from": from_addr,
-                        "to": [to_email],
-                        "subject": subject,
-                        "html": html_body,
-                        "text": plain,
-                    },
+                    json=payload,
                 )
                 if resp.is_success:
                     return {"delivered": True, "provider": "resend", "from": from_addr, "id": resp.json().get("id", "")}
@@ -53,16 +58,12 @@ async def send_email(
                 if resp.status_code == 403 and "onboarding@resend.dev" not in from_addr.lower() and "domain is not verified" in resp.text.lower():
                     logger.warning("resend_domain_unverified_fallback", configured_from=from_addr, to=to_email)
                     fallback_from = "SmartResume <onboarding@resend.dev>"
+                    retry_payload = dict(payload)
+                    retry_payload["from"] = fallback_from
                     retry_resp = await client.post(
                         "https://api.resend.com/emails",
                         headers=headers,
-                        json={
-                            "from": fallback_from,
-                            "to": [to_email],
-                            "subject": subject,
-                            "html": html_body,
-                            "text": plain,
-                        },
+                        json=retry_payload,
                     )
                     if retry_resp.is_success:
                         return {
@@ -86,6 +87,8 @@ async def send_email(
             msg["Subject"] = subject
             msg["From"] = cfg.mail_from_address
             msg["To"] = to_email
+            if cleaned_reply_to:
+                msg["Reply-To"] = cleaned_reply_to
             msg.set_content(plain)
             msg.add_alternative(html_body, subtype="html")
             host = cfg.smtp_host.strip()

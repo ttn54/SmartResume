@@ -1,9 +1,7 @@
-"""Dedicated Smart Reply Inbox: classification, real pass-through forwarding, AI reply drafts & Kanban auto-sync."""
+"""AI Reply Assistant: recruiter email classification, Kanban auto-sync, and tailored reply drafting."""
 
 from __future__ import annotations
 
-import hashlib
-import hmac
 import re
 import uuid
 from datetime import UTC, datetime
@@ -17,7 +15,6 @@ from smartresume.ai.router import ModelRouter
 from smartresume.config import Settings
 from smartresume.db.models import GlobalJob, InboundEmail, User, UserJobMatch
 from smartresume.domain.enums import ApplicationStatus, EmailClassification
-from smartresume.integrations.mailer import send_email
 
 logger = structlog.get_logger(__name__)
 
@@ -37,15 +34,45 @@ def _scrub_em_dash(text: str) -> str:
     return re.sub(r"\s*\u2014\s*", " - ", text).strip()
 
 
-def verify_inbound_hmac(raw_body: bytes, header_sig: str, secret: str) -> bool:
-    """Verify X-SmartResume-Webhook-Secret as HMAC-SHA256 hex digest (or sha256=<hex>)."""
-    if not secret or not header_sig:
-        return False
-    cleaned = header_sig.strip()
-    if cleaned.startswith("sha256="):
-        cleaned = cleaned[7:]
-    expected = hmac.new(secret.encode("utf-8"), raw_body, hashlib.sha256).hexdigest()
-    return hmac.compare_digest(expected, cleaned)
+def parse_pasted_email(raw_body: str, sender: str = "", subject: str = "") -> tuple[str, str, str]:
+    """Extract optional From/Subject headers if the user pasted a full email into the body field."""
+    cleaned_sender = (sender or "").strip()
+    cleaned_subject = (subject or "").strip()
+    lines = (raw_body or "").strip().splitlines()
+
+    header_consumed = 0
+    for idx, line in enumerate(lines[:6]):
+        stripped = line.strip()
+        if not stripped:
+            header_consumed = idx + 1
+            break
+        m_from = re.match(r"^from\s*:\s*(.+)$", stripped, re.IGNORECASE)
+        m_subj = re.match(r"^subject\s*:\s*(.+)$", stripped, re.IGNORECASE)
+        m_meta = re.match(r"^(to|cc|date|sent)\s*:\s*(.+)$", stripped, re.IGNORECASE)
+        if m_from:
+            if not cleaned_sender:
+                cleaned_sender = m_from.group(1).strip()
+            header_consumed = idx + 1
+        elif m_subj:
+            if not cleaned_subject:
+                cleaned_subject = m_subj.group(1).strip()
+            header_consumed = idx + 1
+        elif m_meta:
+            header_consumed = idx + 1
+        else:
+            break
+
+    body_lines = lines[header_consumed:] if header_consumed > 0 else lines
+    cleaned_body = "\n".join(body_lines).strip() or (raw_body or "").strip()
+
+    if not cleaned_subject:
+        first_line = next((ln.strip() for ln in cleaned_body.splitlines() if ln.strip()), "")
+        cleaned_subject = (first_line[:90].rstrip(" ,.;:-") + ("..." if len(first_line) > 90 else "")) or "Recruiter Message"
+
+    if not cleaned_sender:
+        cleaned_sender = "Recruiter"
+
+    return cleaned_sender[:255], cleaned_subject[:500], cleaned_body
 
 
 def classify_email(subject: str, body: str) -> EmailClassification:
@@ -81,7 +108,7 @@ def _build_draft_reply(
         return (
             f"Hi there,\n\n"
             f"Thank you so much for reaching out regarding {subject}! I am very excited to speak with {comp}.\n\n"
-            f"I am available Tuesday–Thursday between 10:00 AM and 4:00 PM (local time), and happy to accommodate another window if needed. "
+            f"I am available Tuesday to Thursday between 10:00 AM and 4:00 PM (local time), and happy to accommodate another window if needed. "
             f"Please let me know what works best.\n\nBest regards,\n{signoff}"
         )
     if classification == EmailClassification.ASSESSMENT:
@@ -102,7 +129,17 @@ def _build_draft_reply(
             f"Thanks for following up on {subject}. Happy to share any additional details you need - please let me know if a quick call would be helpful.\n\n"
             f"Best regards,\n{signoff}"
         )
-    return ""
+    if classification == EmailClassification.REJECTION:
+        return (
+            f"Hi there,\n\n"
+            f"Thank you for letting me know and for taking the time to review my application for {comp}. I appreciate the update and would love to stay in touch for future roles that may be a strong fit.\n\n"
+            f"Best regards,\n{signoff}"
+        )
+    return (
+        f"Hi there,\n\n"
+        f"Thank you for your note regarding {subject}. Please let me know if you need any additional information from my side.\n\n"
+        f"Best regards,\n{signoff}"
+    )
 
 
 _CLASSIFICATION_TO_STATUS: dict[EmailClassification, ApplicationStatus] = {
@@ -174,9 +211,8 @@ class InboxService:
         if classification in {
             EmailClassification.VERIFICATION_CODE,
             EmailClassification.CONFIRMATION,
-            EmailClassification.REJECTION,
         } and not instruction.strip():
-            return fallback
+            return ""
 
         if self._has_live_llm() and self.router is not None:
             try:
@@ -207,23 +243,19 @@ class InboxService:
                 logger.warning("inbox_draft_llm_fallback", error=str(exc))
         return _scrub_em_dash(fallback)
 
-    async def ingest_inbound_email(
+    async def triage_email(
         self,
         *,
-        to_alias: str,
-        sender: str,
-        subject: str,
+        user: User,
         body: str,
+        sender: str = "",
+        subject: str = "",
+        tone: str = "professional",
+        instruction: str = "",
     ) -> dict:
-        user_res = await self.session.execute(
-            select(User).where(User.inbox_alias == to_alias.strip().lower())
-        )
-        user = user_res.scalar_one_or_none()
-        if user is None:
-            raise ValueError(f"Unknown inbox alias: {to_alias}")
-
-        classification = await self._classify(sender, subject, body)
-        haystack = f"{sender} {subject} {body}".lower()
+        parsed_sender, parsed_subject, parsed_body = parse_pasted_email(body, sender=sender, subject=subject)
+        classification = await self._classify(parsed_sender, parsed_subject, parsed_body)
+        haystack = f"{parsed_sender} {parsed_subject} {parsed_body}".lower()
 
         matches_res = await self.session.execute(
             select(UserJobMatch, GlobalJob)
@@ -250,39 +282,24 @@ class InboxService:
         draft_reply = await self._generate_draft_reply(
             classification,
             candidate_name=user.full_name,
-            sender=sender,
-            subject=subject,
-            body=body,
+            sender=parsed_sender,
+            subject=parsed_subject,
+            body=parsed_body,
             company=linked_company,
+            tone=tone,
+            instruction=instruction,
         )
-
-        # Forward original employer email to the candidate's personal email via configured mailer
-        if self.cfg is not None:
-            try:
-                await send_email(
-                    self.cfg,
-                    to_email=user.email,
-                    subject=f"[SmartResume · {classification.value}] {subject}",
-                    html_body=(
-                        f"<p><strong>From:</strong> {sender}</p>"
-                        f"<p><strong>Tag:</strong> {classification.value}</p>"
-                        f"<hr /><pre style='font-family:sans-serif;white-space:pre-wrap'>{body[:4000]}</pre>"
-                    ),
-                    text_body=f"From: {sender}\nTag: {classification.value}\n\n{body[:4000]}",
-                )
-            except Exception as exc:
-                logger.warning("inbox_forward_failed", error=str(exc))
 
         now = datetime.now(UTC)
         record = InboundEmail(
             user_id=user.id,
             match_id=linked_match.id if linked_match else None,
-            sender=sender.strip(),
-            subject=subject.strip()[:500],
-            body_snippet=body.strip()[:2000],
+            sender=parsed_sender,
+            subject=parsed_subject,
+            body_snippet=parsed_body[:2000],
             classification=classification.value,
             draft_reply=draft_reply,
-            forwarded_at=now,
+            forwarded_at=None,
             received_at=now,
         )
         self.session.add(record)
@@ -299,7 +316,6 @@ class InboxService:
             "linked_company": linked_company,
             "match_id": str(record.match_id) if record.match_id else None,
             "kanban_updated_to": kanban_updated_to,
-            "forwarded_to": user.email,
             "received_at": record.received_at.isoformat(),
         }
 
@@ -319,7 +335,6 @@ class InboxService:
                 "body_snippet": e.body_snippet,
                 "classification": e.classification,
                 "draft_reply": e.draft_reply or "",
-                "forwarded_at": e.forwarded_at.isoformat() if e.forwarded_at else None,
                 "received_at": e.received_at.isoformat(),
             }
             for e in res.scalars().all()
@@ -345,13 +360,21 @@ class InboxService:
             cls = EmailClassification(record.classification)
         except ValueError:
             cls = EmailClassification.OTHER
+        linked_company: str | None = None
+        if record.match_id is not None:
+            comp_res = await self.session.execute(
+                select(GlobalJob.company)
+                .join(UserJobMatch, UserJobMatch.global_job_id == GlobalJob.id)
+                .where(UserJobMatch.id == record.match_id)
+            )
+            linked_company = comp_res.scalar_one_or_none()
         draft = await self._generate_draft_reply(
             cls,
             candidate_name=user.full_name,
             sender=record.sender,
             subject=record.subject,
             body=record.body_snippet,
-            company=None,
+            company=linked_company,
             tone=tone,
             instruction=instruction,
         )
