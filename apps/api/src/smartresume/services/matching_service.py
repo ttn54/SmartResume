@@ -170,7 +170,8 @@ def evaluate_match(
             cand_geo_blob,
         )
     )
-    if is_canada_candidate:
+    us_auth_explicit = str((prefs.work_auth_matrix if prefs else {}).get("US", "")).upper()
+    if is_canada_candidate and us_auth_explicit not in {"US_CITIZEN", "GREEN_CARD", "TN"}:
         job_geo_blob = f"{job.location} {job.description}".lower()
         us_only = bool(
             re.search(

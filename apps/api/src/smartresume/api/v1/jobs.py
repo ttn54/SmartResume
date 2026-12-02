@@ -114,10 +114,21 @@ class MarkAppliedRequest(BaseModel):
     notes: str = Field(default="", max_length=4000)
 
 
+class ApplicationCreateRequest(BaseModel):
+    company: str = Field(..., min_length=1, max_length=160)
+    role: str = Field(..., min_length=1, max_length=200)
+    location: str = Field(default="", max_length=160)
+    apply_url: str = Field(default="", max_length=1000)
+    status: ApplicationStatus = ApplicationStatus.SUBMITTED
+    notes: str = Field(default="", max_length=4000)
+    kit_id: uuid.UUID | None = None
+
+
 class ApplicationPatchRequest(BaseModel):
     status: ApplicationStatus | None = None
     notes: str | None = Field(default=None, max_length=4000)
     next_followup_at: datetime | None = None
+    clear_followup: bool = False
 
 
 @router.get("/preferences", response_model=PreferencesPayload)
@@ -549,6 +560,114 @@ async def export_applications_csv(
     )
 
 
+@router.post("/applications", status_code=status.HTTP_201_CREATED)
+async def create_manual_application(
+    payload: ApplicationCreateRequest,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> dict:
+    """Create or update a tracked application directly (from Resume Studio or external job boards)."""
+    from datetime import UTC
+
+    from smartresume.integrations.ats_collectors import compute_url_hash
+
+    now = datetime.now(UTC)
+    kit: ApplicationKit | None = None
+    if payload.kit_id is not None:
+        k_res = await session.execute(
+            select(ApplicationKit).where(
+                ApplicationKit.id == payload.kit_id, ApplicationKit.user_id == current_user.id
+            )
+        )
+        kit = k_res.scalar_one_or_none()
+        if kit is not None and kit.match_id is not None:
+            m_res = await session.execute(
+                select(UserJobMatch, GlobalJob)
+                .join(GlobalJob, UserJobMatch.global_job_id == GlobalJob.id)
+                .where(UserJobMatch.id == kit.match_id, UserJobMatch.user_id == current_user.id)
+            )
+            pair = m_res.one_or_none()
+            if pair is not None:
+                existing_match, existing_job = pair
+                existing_match.status = payload.status.value
+                if payload.status == ApplicationStatus.SUBMITTED and existing_match.applied_at is None:
+                    existing_match.applied_at = now
+                if payload.notes.strip():
+                    existing_match.notes = payload.notes.strip()
+                await session.commit()
+                return {
+                    "match_id": str(existing_match.id),
+                    "job_id": str(existing_job.id),
+                    "kit_id": str(kit.id),
+                    "company": existing_job.company,
+                    "role": existing_job.role,
+                    "location": existing_job.location,
+                    "apply_url": existing_job.apply_url,
+                    "status": existing_match.status,
+                    "applied_at": existing_match.applied_at.isoformat() if existing_match.applied_at else None,
+                }
+
+    url_clean = payload.apply_url.strip()
+    dedupe_key = url_clean or f"manual://{current_user.id}/{uuid.uuid4().hex}"
+    url_hash = compute_url_hash(dedupe_key)
+    existing_job_res = await session.execute(select(GlobalJob).where(GlobalJob.url_hash == url_hash))
+    job = existing_job_res.scalar_one_or_none()
+    if job is None:
+        job = GlobalJob(
+            ats_provider="external",
+            company=payload.company.strip(),
+            role=payload.role.strip(),
+            location=payload.location.strip() or "Remote / Unspecified",
+            apply_url=url_clean,
+            url_hash=url_hash,
+            description=(kit.job_description if kit else "") or "",
+            is_active=True,
+        )
+        session.add(job)
+        await session.flush()
+
+    existing_match_res = await session.execute(
+        select(UserJobMatch).where(
+            UserJobMatch.user_id == current_user.id, UserJobMatch.global_job_id == job.id
+        )
+    )
+    match = existing_match_res.scalar_one_or_none()
+    if match is None:
+        match = UserJobMatch(
+            user_id=current_user.id,
+            global_job_id=job.id,
+            status=payload.status.value,
+            overall_score=int(((kit.ai_json or {}).get("payload", {}) if kit else {}).get("ats_score_after", 85) or 85),
+            hard_filter_passed=True,
+            applied_at=now if payload.status == ApplicationStatus.SUBMITTED else None,
+            notes=payload.notes.strip(),
+        )
+        session.add(match)
+        await session.flush()
+    else:
+        match.status = payload.status.value
+        if payload.status == ApplicationStatus.SUBMITTED and match.applied_at is None:
+            match.applied_at = now
+        if payload.notes.strip():
+            match.notes = payload.notes.strip()
+
+    if kit is not None and kit.match_id is None:
+        kit.match_id = match.id
+
+    await session.commit()
+    return {
+        "match_id": str(match.id),
+        "job_id": str(job.id),
+        "kit_id": str(kit.id) if kit else None,
+        "company": job.company,
+        "role": job.role,
+        "location": job.location,
+        "apply_url": job.apply_url,
+        "status": match.status,
+        "applied_at": match.applied_at.isoformat() if match.applied_at else None,
+    }
+
+
 @router.patch("/applications/{match_id}")
 async def patch_application(
     match_id: uuid.UUID,
@@ -568,7 +687,9 @@ async def patch_application(
         match.status = payload.status.value
     if payload.notes is not None:
         match.notes = payload.notes
-    if payload.next_followup_at is not None:
+    if payload.clear_followup or ("next_followup_at" in payload.model_fields_set and payload.next_followup_at is None):
+        match.next_followup_at = None
+    elif payload.next_followup_at is not None:
         match.next_followup_at = payload.next_followup_at
     await session.commit()
     return {

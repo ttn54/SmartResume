@@ -50,8 +50,8 @@ PRICING_CATALOG: list[PlanDefinition] = [
             "10 fact-grounded tailored resumes / month (Beta)",
             "5 formal 1-page cover letters / month",
             "2 AI STAR Mock Interviews / month",
-            "Unlimited multi-industry job search & ATS scanner",
-            "Permanent application tracker & CSV export",
+            "Unlimited job search, Kanban tracker & CSV export",
+            "AI Reply Assistant & ATS Answer Library",
         ],
     ),
     PlanDefinition(
@@ -63,26 +63,11 @@ PRICING_CATALOG: list[PlanDefinition] = [
         monthly_credits=50,
         highlights=[
             "Unlimited tailored resumes & inline live ATS editor",
-            "Unlimited formal 1-page Cover Letters (PDF / DOCX)",
-            "Paste Any Job URL scraper + 1-Click Application Packet .zip",
+            "Unlimited formal 1-page Cover Letters (PDF & DOCX)",
+            "Direct Job URL extractor + 5-file Application Packet .zip",
             "Hosted shareable resume links (/r/{slug}) + recruiter analytics",
-            "Unlimited AI Mock Interviews + 50 non-expiring credits / mo",
-        ],
-    ),
-    PlanDefinition(
-        code=PlanCode.POWER_MONTHLY.value,
-        name="Ultra",
-        price_usd=25,
-        annual_price_usd=20,
-        billing_interval="month",
-        monthly_credits=250,
-        highlights=[
-            "Everything in Pro",
-            "250 non-expiring credits / month",
-            "AI Reply Assistant for recruiter email triage, Kanban sync & reply drafts",
-            "AI Answer Library grounded in your Master CV",
-            "Prorated instant upgrades & formal Stripe PDF invoices",
-            "One-click self-serve cancel - permanent read/export access forever",
+            "Unlimited AI STAR Mock Interviews + AI Reply Assistant & Answer Library",
+            "Formal Stripe PDF invoices & one-click self-serve cancel",
         ],
     ),
 ]
@@ -135,7 +120,7 @@ class QuotaExceededError(Exception):
         self.used = used
         self.plan_code = plan_code
         super().__init__(
-            f"Monthly {feature.replace('_', ' ')} limit reached ({used}/{limit} on {plan_code} plan) and 0 credits remaining. Upgrade to Pro ($10/mo unlimited) or top up non-expiring credits."
+            f"Monthly {feature.replace('_', ' ')} limit reached ({used}/{limit} on {plan_code} plan). Upgrade to Pro ($10/mo unlimited) to continue."
         )
 
     def to_http_detail(self) -> dict[str, object]:
