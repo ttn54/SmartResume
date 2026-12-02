@@ -190,3 +190,131 @@ def test_phase8_bulletless_canva_multi_role_and_highschool_parse() -> None:
     assert len(g.projects) >= 1
     assert len(g.educations) == 1
     assert g.educations[0].gpa == "95%"
+
+
+@pytest.mark.asyncio
+async def test_phase8_security_hardening_docs_health_upload_rate_limit_and_bot_views(
+    db_manager: DatabaseManager,
+    test_settings: Settings,
+) -> None:
+    from httpx import ASGITransport
+
+    from smartresume.api import rate_limit as rl_mod
+    from smartresume.api.deps import get_app_settings
+    from smartresume.db.session import get_db_session
+    from smartresume.main import create_app
+    from smartresume.worker import WorkerSettings
+
+    # 1. WorkerSettings is packaged inside smartresume.worker for Docker worker profile
+    assert len(WorkerSettings.cron_jobs) == 3
+
+    # 2. Production disables /docs, /redoc, /openapi.json and sanitizes /api/v1/health/ready
+    prod_cfg = test_settings.model_copy(
+        update={"app_env": "production", "jwt_secret_key": "s" * 64}
+    )
+    prod_app = create_app(prod_cfg)
+    prod_app.dependency_overrides[get_app_settings] = lambda: prod_cfg
+
+    async def _override_session():
+        async with db_manager.session_factory() as session:
+            yield session
+
+    prod_app.dependency_overrides[get_db_session] = _override_session
+
+    rl_mod.reset_in_memory_rate_limits()
+    async with AsyncClient(transport=ASGITransport(app=prod_app), base_url="http://testserver") as client:
+        assert (await client.get("/docs")).status_code == 404
+        assert (await client.get("/redoc")).status_code == 404
+        assert (await client.get("/openapi.json")).status_code == 404
+
+        ready = await client.get("/api/v1/health/ready")
+        assert ready.status_code == 200
+        ready_json = ready.json()
+        assert ready_json["checks"]["database"] == "ok"
+        assert "ai_provider" not in ready_json["checks"]
+        assert "stripe" not in ready_json["checks"]
+        assert "mailer" not in ready_json["checks"]
+
+        # 3. CF-Connecting-IP cannot be bypassed by rotating fake X-Forwarded-For headers
+        for idx in range(6):
+            res = await client.post(
+                "/api/v1/tools/instant-preview",
+                headers={
+                    "CF-Connecting-IP": "203.0.113.55",
+                    "X-Forwarded-For": f"198.51.100.{idx + 1}",
+                },
+                json={
+                    "resume_text": "Alex Rivera\nPython FastAPI PostgreSQL Docker engineer with 3 years experience.",
+                    "target_role": "Backend Engineer",
+                    "company": "Acme",
+                    "job_description": "Hiring a Python FastAPI PostgreSQL backend engineer to build APIs.",
+                },
+            )
+            assert res.status_code == 200
+        blocked = await client.post(
+            "/api/v1/tools/instant-preview",
+            headers={
+                "CF-Connecting-IP": "203.0.113.55",
+                "X-Forwarded-For": "198.51.100.99",
+            },
+            json={
+                "resume_text": "Alex Rivera\nPython FastAPI PostgreSQL Docker engineer with 3 years experience.",
+                "target_role": "Backend Engineer",
+                "company": "Acme",
+                "job_description": "Hiring a Python FastAPI PostgreSQL backend engineer to build APIs.",
+            },
+        )
+        assert blocked.status_code == 429
+
+        # 4. Oversized (>8 MB) upload is rejected with HTTP 413
+        oversized = b"A" * (8 * 1024 * 1024 + 1024)
+        too_big = await client.post(
+            "/api/v1/tools/ats-scan-file",
+            files={"file": ("huge.txt", oversized, "text/plain")},
+            data={"job_description": "Looking for a Python FastAPI PostgreSQL backend engineer with Docker."},
+        )
+        assert too_big.status_code == 413
+
+        # 5. Hosted resume /r/{slug} ignores crawler/unfurler bots while counting real browser views
+        reg = await client.post(
+            "/api/v1/auth/register",
+            json={"email": "botguard@smartresume.dev", "password": "Password123!", "full_name": "Bot Guard"},
+        )
+        assert reg.status_code == 201
+        kit = await client.post(
+            "/api/v1/kits/tailor",
+            json={
+                "role": "Backend Engineer",
+                "company": "Linear",
+                "job_description": "Build fast Python and PostgreSQL APIs with automated testing.",
+            },
+        )
+        assert kit.status_code == 201
+        kit_id = kit.json()["id"]
+        hosted = await client.post(
+            f"/api/v1/kits/{kit_id}/host",
+            json={"is_public": True, "slug": "bot-guard-resume"},
+        )
+        assert hosted.status_code == 200
+
+        bot_view = await client.get(
+            "/api/v1/r/bot-guard-resume",
+            headers={"User-Agent": "Slackbot-LinkExpanding 1.0 (+https://api.slack.com/robots)"},
+        )
+        assert bot_view.status_code == 200
+        assert bot_view.json()["view_count"] == 0
+
+        li_bot = await client.get(
+            "/api/v1/r/bot-guard-resume",
+            headers={"User-Agent": "LinkedInBot/1.0 (compatible; Mozilla/5.0)"},
+        )
+        assert li_bot.status_code == 200
+        assert li_bot.json()["view_count"] == 0
+
+        human_view = await client.get(
+            "/api/v1/r/bot-guard-resume",
+            headers={"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/131.0"},
+        )
+        assert human_view.status_code == 200
+        assert human_view.json()["view_count"] == 1
+    rl_mod.reset_in_memory_rate_limits()
