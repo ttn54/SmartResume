@@ -27,6 +27,16 @@ class EmailTriageOutput(BaseModel):
     summary: str = ""
 
 
+class DraftReplyOutput(BaseModel):
+    draft_reply: str = ""
+
+
+def _scrub_em_dash(text: str) -> str:
+    if "\u2014" not in (text or ""):
+        return text
+    return re.sub(r"\s*\u2014\s*", " - ", text).strip()
+
+
 def verify_inbound_hmac(raw_body: bytes, header_sig: str, secret: str) -> bool:
     """Verify X-SmartResume-Webhook-Secret as HMAC-SHA256 hex digest (or sha256=<hex>)."""
     if not secret or not header_sig:
@@ -114,29 +124,88 @@ class InboxService:
         self.router = router
         self.cfg = cfg or (router.cfg if router else None)
 
+    def _has_live_llm(self) -> bool:
+        if self.router is None:
+            return False
+        cfg = self.router.cfg
+        if cfg.primary_llm_provider == "openrouter":
+            return bool(cfg.openrouter_api_key)
+        if cfg.primary_llm_provider == "openai":
+            return bool(cfg.openai_api_key)
+        return bool(cfg.all_gemini_api_keys)
+
     async def _classify(self, sender: str, subject: str, body: str) -> EmailClassification:
-        if self.router is not None:
-            cfg = self.router.cfg
-            if cfg.primary_llm_provider == "openrouter":
-                has_key = bool(cfg.openrouter_api_key)
-            else:
-                has_key = bool(cfg.openai_api_key if cfg.primary_llm_provider == "openai" else cfg.gemini_api_key)
-            if has_key:
-                try:
-                    out, _ = await self.router.generate_structured(
-                        system_prompt=(
-                            "Classify this employer email into exactly one EmailClassification enum value: "
-                            "INTERVIEW_INVITE, ASSESSMENT, FOLLOW_UP, OFFER, REJECTION, CONFIRMATION, VERIFICATION_CODE, or OTHER."
-                        ),
-                        user_prompt=f"FROM: {sender}\nSUBJECT: {subject}\nBODY:\n{body[:2500]}",
-                        response_model=EmailTriageOutput,
-                        tier="fast",
-                        temperature=0.0,
-                    )
-                    return out.classification
-                except Exception as exc:
-                    logger.warning("inbox_llm_fallback", error=str(exc))
+        if self._has_live_llm() and self.router is not None:
+            try:
+                out, _ = await self.router.generate_structured(
+                    system_prompt=(
+                        "Classify this employer email into exactly one EmailClassification enum value: "
+                        "INTERVIEW_INVITE, ASSESSMENT, FOLLOW_UP, OFFER, REJECTION, CONFIRMATION, VERIFICATION_CODE, or OTHER."
+                    ),
+                    user_prompt=f"FROM: {sender}\nSUBJECT: {subject}\nBODY:\n{body[:2500]}",
+                    response_model=EmailTriageOutput,
+                    tier="fast",
+                    temperature=0.0,
+                )
+                return out.classification
+            except Exception as exc:
+                logger.warning("inbox_llm_fallback", error=str(exc))
         return classify_email(subject, body)
+
+    async def _generate_draft_reply(
+        self,
+        classification: EmailClassification,
+        *,
+        candidate_name: str,
+        sender: str,
+        subject: str,
+        body: str,
+        company: str | None,
+        tone: str = "professional",
+        instruction: str = "",
+    ) -> str:
+        fallback = _build_draft_reply(
+            classification,
+            candidate_name=candidate_name,
+            sender=sender,
+            subject=subject,
+            company=company,
+        )
+        if classification in {
+            EmailClassification.VERIFICATION_CODE,
+            EmailClassification.CONFIRMATION,
+            EmailClassification.REJECTION,
+        } and not instruction.strip():
+            return fallback
+
+        if self._has_live_llm() and self.router is not None:
+            try:
+                extra = f"\nCANDIDATE NOTE / INSTRUCTION: {instruction.strip()}" if instruction.strip() else ""
+                out, _ = await self.router.generate_structured(
+                    system_prompt=(
+                        f"You are writing a concise, natural, {tone}-tone email reply from a job candidate to a recruiter. "
+                        "RULES:\n"
+                        "1. Keep it crisp (60-130 words), specific to the recruiter's actual message and scheduling/next-step details.\n"
+                        "2. Never invent dates, experience, or promises not supported by the email or candidate note.\n"
+                        "3. Plain text only (no markdown asterisks, no subject line header), signed with the candidate's name.\n"
+                        "4. NEVER use em-dashes (U+2014); use commas, colons, or standard hyphens (-) instead."
+                    ),
+                    user_prompt=(
+                        f"CANDIDATE NAME: {candidate_name or 'Candidate'}\n"
+                        f"CLASSIFICATION: {classification.value}\n"
+                        f"LINKED COMPANY: {company or 'Unknown'}\n"
+                        f"FROM: {sender}\nSUBJECT: {subject}\nEMAIL BODY:\n{body[:2500]}{extra}"
+                    ),
+                    response_model=DraftReplyOutput,
+                    tier="fast",
+                    temperature=0.35,
+                )
+                cleaned = _scrub_em_dash(out.draft_reply)
+                if len(cleaned) >= 20:
+                    return cleaned
+            except Exception as exc:
+                logger.warning("inbox_draft_llm_fallback", error=str(exc))
+        return _scrub_em_dash(fallback)
 
     async def ingest_inbound_email(
         self,
@@ -178,11 +247,12 @@ class InboxService:
             linked_match.status = new_status
             kanban_updated_to = new_status
 
-        draft_reply = _build_draft_reply(
+        draft_reply = await self._generate_draft_reply(
             classification,
             candidate_name=user.full_name,
             sender=sender,
             subject=subject,
+            body=body,
             company=linked_company,
         )
 
@@ -254,3 +324,69 @@ class InboxService:
             }
             for e in res.scalars().all()
         ]
+
+    async def regenerate_draft(
+        self,
+        *,
+        user: User,
+        email_id: uuid.UUID,
+        tone: str = "professional",
+        instruction: str = "",
+    ) -> dict:
+        res = await self.session.execute(
+            select(InboundEmail).where(
+                InboundEmail.id == email_id, InboundEmail.user_id == user.id
+            )
+        )
+        record = res.scalar_one_or_none()
+        if record is None:
+            raise ValueError("Inbox message not found.")
+        try:
+            cls = EmailClassification(record.classification)
+        except ValueError:
+            cls = EmailClassification.OTHER
+        draft = await self._generate_draft_reply(
+            cls,
+            candidate_name=user.full_name,
+            sender=record.sender,
+            subject=record.subject,
+            body=record.body_snippet,
+            company=None,
+            tone=tone,
+            instruction=instruction,
+        )
+        record.draft_reply = draft
+        await self.session.commit()
+        return {"id": str(record.id), "draft_reply": record.draft_reply, "tone": tone}
+
+    async def update_draft(
+        self,
+        *,
+        user_id: uuid.UUID,
+        email_id: uuid.UUID,
+        draft_reply: str,
+    ) -> dict:
+        res = await self.session.execute(
+            select(InboundEmail).where(
+                InboundEmail.id == email_id, InboundEmail.user_id == user_id
+            )
+        )
+        record = res.scalar_one_or_none()
+        if record is None:
+            raise ValueError("Inbox message not found.")
+        record.draft_reply = _scrub_em_dash(draft_reply.strip())
+        await self.session.commit()
+        return {"id": str(record.id), "draft_reply": record.draft_reply}
+
+    async def delete_message(self, *, user_id: uuid.UUID, email_id: uuid.UUID) -> bool:
+        res = await self.session.execute(
+            select(InboundEmail).where(
+                InboundEmail.id == email_id, InboundEmail.user_id == user_id
+            )
+        )
+        record = res.scalar_one_or_none()
+        if record is None:
+            return False
+        await self.session.delete(record)
+        await self.session.commit()
+        return True

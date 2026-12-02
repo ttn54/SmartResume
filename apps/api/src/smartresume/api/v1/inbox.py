@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import uuid
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
@@ -48,7 +50,17 @@ async def get_inbox(
     }
 
 
+class RegenerateDraftRequest(BaseModel):
+    tone: Literal["professional", "enthusiastic", "concise"] = "professional"
+    instruction: str = Field(default="", max_length=500)
+
+
+class UpdateDraftRequest(BaseModel):
+    draft_reply: str = Field(..., min_length=1, max_length=6000)
+
+
 @router.post("/inbox/simulate-reply", status_code=status.HTTP_201_CREATED)
+@router.post("/inbox/triage", status_code=status.HTTP_201_CREATED)
 async def simulate_reply(
     payload: SimulateReplyRequest,
     current_user: User = Depends(get_current_user),
@@ -62,6 +74,58 @@ async def simulate_reply(
         subject=payload.subject,
         body=payload.body,
     )
+
+
+@router.post("/inbox/{email_id}/regenerate-draft")
+async def regenerate_inbox_draft(
+    email_id: uuid.UUID,
+    payload: RegenerateDraftRequest,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    router_ai: ModelRouter = Depends(get_model_router),
+    cfg: Settings = Depends(get_app_settings),
+) -> dict:
+    try:
+        return await InboxService(session, router_ai, cfg=cfg).regenerate_draft(
+            user=current_user,
+            email_id=email_id,
+            tone=payload.tone,
+            instruction=payload.instruction,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+
+
+@router.patch("/inbox/{email_id}/draft")
+async def update_inbox_draft(
+    email_id: uuid.UUID,
+    payload: UpdateDraftRequest,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    cfg: Settings = Depends(get_app_settings),
+) -> dict:
+    try:
+        return await InboxService(session, cfg=cfg).update_draft(
+            user_id=current_user.id,
+            email_id=email_id,
+            draft_reply=payload.draft_reply,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+
+
+@router.delete("/inbox/{email_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_inbox_message(
+    email_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    cfg: Settings = Depends(get_app_settings),
+) -> None:
+    deleted = await InboxService(session, cfg=cfg).delete_message(
+        user_id=current_user.id, email_id=email_id
+    )
+    if not deleted:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Inbox message not found.")
 
 
 @router.post("/inbox/webhook/inbound")
