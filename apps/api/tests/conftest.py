@@ -34,6 +34,8 @@ def test_settings(tmp_path: Path) -> Settings:
         openrouter_api_key="",
         stripe_secret_key="",
         stripe_webhook_secret="",
+        resend_api_key="",
+        smtp_host="",
     )
 
 

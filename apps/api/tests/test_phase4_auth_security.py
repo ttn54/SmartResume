@@ -134,3 +134,90 @@ async def test_oauth_callback_extension_tokens_and_gdpr_export_delete(
     # Subsequent calls with old JWT return 401
     after = await client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {saved_access}"})
     assert after.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_forgot_password_requires_mailer_in_production_and_supports_smtp_ssl(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import smtplib
+
+    from httpx import ASGITransport
+
+    from smartresume.api.deps import get_app_settings
+    from smartresume.config import Settings
+    from smartresume.db.base import Base
+    from smartresume.db.session import get_db_session, init_db_manager
+    from smartresume.integrations.mailer import send_email
+    from smartresume.main import create_app
+
+    rl_mod.reset_in_memory_rate_limits()
+    prod_cfg = Settings(
+        app_env="production",
+        database_url=f"sqlite+aiosqlite:///{tmp_path / 'prod_mail.db'}",
+        storage_backend="local",
+        local_storage_dir=str(tmp_path / "storage"),
+        jwt_secret_key="prod-secret-key-at-least-32-bytes-long-for-hs256",
+        resend_api_key="",
+        smtp_host="",
+        gemini_api_key="",
+        gemini_api_key_2="",
+        gemini_api_key_3="",
+        gemini_api_keys="",
+    )
+    mgr = init_db_manager(prod_cfg)
+    async with mgr.engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    app = create_app(prod_cfg)
+    app.dependency_overrides[get_app_settings] = lambda: prod_cfg
+
+    async def _override_sess():
+        async with mgr.session_factory() as s:
+            yield s
+
+    app.dependency_overrides[get_db_session] = _override_sess
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver") as prod_client:
+        # Must return 503 instead of silently pretending email was sent when mailer is unconfigured
+        res = await prod_client.post("/api/v1/auth/forgot-password", json={"email": "user@smartresume.dev"})
+        assert res.status_code == 503
+        assert "RESEND_API_KEY" in res.json()["detail"]
+    await mgr.dispose()
+
+    # Verify SMTP_SSL is used cleanly on port 465
+    sent_messages: list[str] = []
+
+    class _FakeSMTPSSL:
+        def __init__(self, host, port, timeout=15):
+            assert host == "smtp.gmail.com"
+            assert port == 465
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def login(self, user, pw):
+            assert user == "sender@gmail.com"
+            assert pw == "app-pass"
+
+        def send_message(self, msg):
+            sent_messages.append(msg["To"])
+
+    monkeypatch.setattr(smtplib, "SMTP_SSL", _FakeSMTPSSL)
+    smtp_cfg = Settings(
+        app_env="test",
+        smtp_host="smtp.gmail.com",
+        smtp_port=465,
+        smtp_username="sender@gmail.com",
+        smtp_password="app-pass",
+        resend_api_key="",
+    )
+    out = await send_email(
+        smtp_cfg,
+        to_email="zen@sfu.ca",
+        subject="Reset password",
+        html_body="<p>Reset</p>",
+    )
+    assert out == {"delivered": True, "provider": "smtp"}
+    assert sent_messages == ["zen@sfu.ca"]
