@@ -13,7 +13,6 @@ import {
   MapPin,
   RefreshCw,
   Search,
-  Send,
   Sparkles,
   Star,
   X,
@@ -131,7 +130,7 @@ export default function JobsPage() {
   const [noMoreLive, setNoMoreLive] = useState(false);
   const [syncingBoards, setSyncingBoards] = useState(false);
   const [tailoringId, setTailoringId] = useState<string | null>(null);
-  const [queuingId, setQueuingId] = useState<string | null>(null);
+  const [markingAppliedId, setMarkingAppliedId] = useState<string | null>(null);
   const [selectedJob, setSelectedJob] = useState<MatchedJob | null>(null);
   const [drawerTab, setDrawerTab] = useState<"details" | "resume">("details");
   const [tailorMode, setTailorMode] = useState<"grounded" | "stretch">("grounded");
@@ -437,18 +436,24 @@ export default function JobsPage() {
     }
   };
 
-  // Optional Secondary Action: Send to Review Queue / Auto-Apply
-  const queueForAutoApply = async (job: MatchedJob) => {
-    setQueuingId(job.job_id);
+  // 1-Click Track as Applied directly on Applications Kanban
+  const markJobApplied = async (job: MatchedJob) => {
+    setMarkingAppliedId(job.match_id);
     setToast("");
     try {
-      await apiFetch(`/api/v1/jobs/${job.job_id}/queue`, { method: "POST", body: JSON.stringify({}) });
-      setToast(`Sent ${job.role} at ${job.company} to Review Queue.`);
-      await loadJobs();
+      await apiFetch(`/api/v1/review-queue/${job.match_id}/mark-applied`, {
+        method: "POST",
+        body: JSON.stringify({ notes: "" }),
+      });
+      setJobs((prev) =>
+        prev.map((j) => (j.match_id === job.match_id ? { ...j, status: "SUBMITTED" } : j))
+      );
+      setSelectedJob((prev) => (prev && prev.match_id === job.match_id ? { ...prev, status: "SUBMITTED" } : prev));
+      setToast(`Marked ${job.role} at ${job.company} as Applied in your Applications board.`);
     } catch (err) {
-      setToast(err instanceof Error ? err.message : "Failed to queue job");
+      setToast(err instanceof Error ? err.message : "Failed to mark job as applied");
     } finally {
-      setQueuingId(null);
+      setMarkingAppliedId(null);
     }
   };
 
@@ -956,15 +961,28 @@ export default function JobsPage() {
                     ? "Re-Tailor"
                     : "Tailor Resume"}
                 </button>
-                <button
-                  type="button"
-                  onClick={() => queueForAutoApply(selectedJob)}
-                  disabled={queuingId === selectedJob.job_id}
-                  className="inline-flex items-center gap-1 rounded-full border border-zinc-300 px-3 py-1.5 text-xs font-semibold text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-900"
-                >
-                  <Send className="h-3 w-3" />
-                  {queuingId === selectedJob.job_id ? "Queuing..." : "Review Queue"}
-                </button>
+                {["SUBMITTED", "ASSESSMENT", "INTERVIEW", "OFFER"].includes(selectedJob.status) ? (
+                  <Link
+                    href="/app/applications"
+                    className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-400"
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5" /> Applied
+                  </Link>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => markJobApplied(selectedJob)}
+                    disabled={markingAppliedId === selectedJob.match_id}
+                    className="inline-flex items-center gap-1 rounded-full border border-zinc-300 px-3 py-1.5 text-xs font-semibold text-zinc-700 hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-900"
+                  >
+                    {markingAppliedId === selectedJob.match_id ? (
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                    ) : (
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                    )}
+                    {markingAppliedId === selectedJob.match_id ? "Saving..." : "Mark Applied"}
+                  </button>
+                )}
                 <a
                   href={selectedJob.apply_url}
                   target="_blank"

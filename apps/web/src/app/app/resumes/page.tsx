@@ -63,6 +63,32 @@ export default function ResumesStudioPage() {
   const [isError, setIsError] = useState(false);
   const [busy, setBusy] = useState(false);
   const [removingAll, setRemovingAll] = useState(false);
+  const [trackingKitId, setTrackingKitId] = useState<string | null>(null);
+  const [trackedKitIds, setTrackedKitIds] = useState<Record<string, boolean>>({});
+
+  const markKitApplied = async (kit: KitSummary) => {
+    setTrackingKitId(kit.id);
+    setIsError(false);
+    setStatusMsg("");
+    try {
+      await apiFetch("/api/v1/applications", {
+        method: "POST",
+        body: JSON.stringify({
+          company: kit.company,
+          role: kit.role,
+          kit_id: kit.id,
+          status: "SUBMITTED",
+        }),
+      });
+      setTrackedKitIds((prev) => ({ ...prev, [kit.id]: true }));
+      setStatusMsg(`Tracked "${kit.role} at ${kit.company}" as Applied in your Applications board.`);
+    } catch (err) {
+      setIsError(true);
+      setStatusMsg(err instanceof Error ? err.message : "Could not track application");
+    } finally {
+      setTrackingKitId(null);
+    }
+  };
 
   const extractJobUrl = async (overrideUrl?: string) => {
     const targetUrl = (overrideUrl ?? jobUrl).trim();
@@ -795,16 +821,46 @@ export default function ResumesStudioPage() {
 
             <div className="flex-1 overflow-y-auto p-4 pb-10 lg:overflow-visible lg:p-0">
               {selectedKit && (
-                <ResumePreviewPane
-                  kit={selectedKit}
-                  onTemplateChanged={(kitId, nextTpl) =>
-                    setKits((prev) => prev.map((k) => (k.id === kitId ? { ...k, template_name: nextTpl } : k)))
-                  }
-                  onKitUpdated={(updated) =>
-                    setKits((prev) => prev.map((k) => (k.id === updated.id ? updated : k)))
-                  }
-                  onDeleted={removeKitFromState}
-                />
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-200 bg-zinc-50/80 px-3.5 py-2 text-xs dark:border-zinc-800 dark:bg-zinc-900/50">
+                    <span className="text-zinc-600 dark:text-zinc-300">
+                      Applied for <strong className="text-zinc-950 dark:text-white">{selectedKit.role}</strong> at{" "}
+                      <strong className="text-zinc-950 dark:text-white">{selectedKit.company}</strong>?
+                    </span>
+                    {trackedKitIds[selectedKit.id] ? (
+                      <Link
+                        href="/app/applications"
+                        className="inline-flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-400"
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" /> Tracked in Applications
+                      </Link>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => markKitApplied(selectedKit)}
+                        disabled={trackingKitId === selectedKit.id}
+                        className="inline-flex items-center gap-1 rounded-md border border-zinc-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-zinc-800 hover:bg-zinc-100 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                      >
+                        {trackingKitId === selectedKit.id ? (
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        ) : (
+                          <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                        )}
+                        {trackingKitId === selectedKit.id ? "Saving..." : "Mark as Applied"}
+                      </button>
+                    )}
+                  </div>
+                  <ResumePreviewPane
+                    kit={selectedKit}
+                    onTemplateChanged={(kitId, nextTpl) =>
+                      setKits((prev) => prev.map((k) => (k.id === kitId ? { ...k, template_name: nextTpl } : k)))
+                    }
+                    onKitUpdated={(updated) =>
+                      setKits((prev) => prev.map((k) => (k.id === updated.id ? updated : k)))
+                    }
+                    onDeleted={removeKitFromState}
+                  />
+                </div>
               )}
             </div>
           </div>

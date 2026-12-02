@@ -118,7 +118,7 @@ export default function AnswerLibraryPage() {
       setAnswer("");
       setCanonicalKey("");
       setRoleContext("");
-      setStatusMsg("Saved to Answer Library (automatically included in Application Packet .zip and Review Queue).");
+      setStatusMsg("Saved to Answer Library (automatically included in your 5-file Application Packet .zip).");
       load();
     } catch (err) {
       setIsError(true);
@@ -186,7 +186,7 @@ export default function AnswerLibraryPage() {
           ATS Answer Library
         </h1>
         <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
-          Store verified answers once - auto-included in your 5-file Application Packet .zip and Review Queue.
+          Store verified answers once - auto-included in your 5-file Application Packet .zip.
         </p>
       </div>
 
