@@ -26,6 +26,7 @@ from smartresume.domain.schemas import (
     RegisterRequest,
     UserResponse,
 )
+from smartresume.integrations.mailer import is_email_configured
 from smartresume.integrations.storage import StorageBackend
 from smartresume.services.auth_service import (
     AuthError,
@@ -252,14 +253,31 @@ async def forgot_password(
     session: AsyncSession = Depends(get_db_session),
     cfg: Settings = Depends(get_app_settings),
 ) -> dict:
+    if cfg.app_env == "production" and not is_email_configured(cfg):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=(
+                "Password reset email delivery is not configured on this server yet "
+                "(configure RESEND_API_KEY or SMTP_HOST in .env)."
+            ),
+        )
     raw, mail_info = await AuthService(session, cfg).create_password_reset(str(payload.email))
+    if mail_info.get("provider") == "error":
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Failed to deliver password reset email via the configured mail provider. Please check mail settings or try again.",
+        )
     resp: dict[str, object] = {
         "sent": True,
+        "delivered": bool(mail_info.get("delivered", False)),
         "message": "If an account with that email exists, a password reset link has been sent.",
     }
     if cfg.app_env == "test" and raw:
         resp["dev_reset_token"] = raw
         resp["mail_provider"] = mail_info.get("provider")
+    elif cfg.app_env == "development" and raw and mail_info.get("provider") == "dev_log":
+        resp["dev_reset_url"] = f"{cfg.app_base_url.rstrip('/')}/reset-password?token={raw}"
+        resp["message"] = "Local dev mode (no SMTP/Resend key set): use the direct reset link below."
     return resp
 
 
@@ -284,8 +302,22 @@ async def send_verification(
     session: AsyncSession = Depends(get_db_session),
     cfg: Settings = Depends(get_app_settings),
 ) -> dict:
+    if cfg.app_env == "production" and not is_email_configured(cfg):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Email delivery is not configured on this server yet (set RESEND_API_KEY or SMTP_HOST).",
+        )
     raw, mail_info = await AuthService(session, cfg).send_email_verification(current_user)
-    resp: dict[str, object] = {"sent": True, "provider": mail_info.get("provider")}
+    if mail_info.get("provider") == "error":
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Failed to deliver verification email via the configured mail provider.",
+        )
+    resp: dict[str, object] = {
+        "sent": True,
+        "delivered": bool(mail_info.get("delivered", False)),
+        "provider": mail_info.get("provider"),
+    }
     if cfg.app_env == "test":
         resp["dev_verify_token"] = raw
     return resp
