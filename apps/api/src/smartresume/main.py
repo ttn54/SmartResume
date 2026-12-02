@@ -10,14 +10,13 @@ from contextlib import asynccontextmanager
 import structlog
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 
 from smartresume import __version__
 from smartresume.api.v1 import auth, billing, health, inbox, interview, jobs, profile, studio, tools
 from smartresume.config import Settings, settings
 from smartresume.db.session import init_db_manager
 from smartresume.logging import configure_logging
-from smartresume.mcp import server as mcp_server
 
 logger = structlog.get_logger(__name__)
 
@@ -88,8 +87,17 @@ def create_app(cfg: Settings | None = None) -> FastAPI:
     app.include_router(billing.router, prefix=api_prefix)
     app.include_router(interview.router, prefix=api_prefix)
     app.include_router(tools.router, prefix=api_prefix)
-    # Top-level MCP & llms.txt discovery routes
-    app.include_router(mcp_server.router)
+
+    @app.get("/llms.txt", response_class=PlainTextResponse, tags=["root"])
+    async def llms_txt() -> str:
+        return (
+            "# SmartResume (https://smartresume.dev)\n"
+            "> Fact-grounded AI resume tailoring, cover letters, ATS optimization, and career workspace.\n\n"
+            "## Guarantees\n"
+            "- Zero hallucination: every tailored bullet cites a verified ExperienceGraph node.\n"
+            "- Transparent public pricing: https://smartresume.dev/pricing\n"
+            "- Non-expiring credits with automatic +1 credit refund on failed or closed submissions.\n"
+        )
 
     @app.get("/", tags=["root"])
     async def root() -> dict[str, str]:
@@ -99,7 +107,6 @@ def create_app(cfg: Settings | None = None) -> FastAPI:
             "web_ui": active_cfg.app_base_url,
             "docs": "/docs",
             "health": "/api/v1/health",
-            "mcp": "/mcp",
             "llms_txt": "/llms.txt",
         }
 
