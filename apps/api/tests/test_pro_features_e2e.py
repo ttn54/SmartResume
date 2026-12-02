@@ -822,3 +822,185 @@ def test_zero_em_dashes_across_app_and_renderers() -> None:
     assert "\u2014" not in html
     assert "\u2014" not in txt
     assert "\u2014" not in cl_html
+
+
+@pytest.mark.asyncio
+async def test_ultra_mcp_inbox_answers_and_invoices_e2e(client) -> None:
+    await _register_pro_user(client, "ultra_audit@example.com")
+
+    # Upload CV so ExperienceGraph is populated for MCP & AI Answer drafting
+    cv_txt = (
+        b"Zen Nguyen\nVancouver, BC | zen@sfu.ca\n\n"
+        b"EDUCATION\nSimon Fraser University - BSc Computing Science (3.79/4.33 GPA)\n\n"
+        b"SKILLS\nLanguages: Python, TypeScript, SQL\nCloud & Tools: Docker, PostgreSQL, AWS, Git\n\n"
+        b"PROJECTS\nTitanSwarm | Python, Docker, PostgreSQL\n"
+        b"- Built an autonomous workflow engine in Python with PostgreSQL and Docker Compose.\n"
+    )
+    up = await client.post(
+        "/api/v1/experience-graph/upload-cv",
+        files={"file": ("cv.txt", cv_txt, "text/plain")},
+    )
+    assert up.status_code == 200
+
+    # Generate personal Bearer token (sr_ext_...) for MCP client auth
+    tok_res = await client.post("/api/v1/auth/extension-token", json={"label": "MCP Client"})
+    assert tok_res.status_code == 201
+    mcp_token = tok_res.json()["token"]
+    assert mcp_token.startswith("sr_ext_")
+    mcp_headers = {"Authorization": f"Bearer {mcp_token}"}
+
+    # 1. MCP discovery + Streamable HTTP handshake (initialize, notifications/initialized, ping, tools/list)
+    disc = await client.get("/mcp")
+    assert disc.status_code == 200
+    assert disc.json()["tools_count"] == 13
+
+    init = await client.post("/mcp", json={"id": 1, "method": "initialize"})
+    assert init.status_code == 200
+    assert init.json()["result"]["protocolVersion"] == "2025-03-26"
+
+    notif = await client.post("/mcp", json={"method": "notifications/initialized"})
+    assert notif.status_code == 202
+
+    ping = await client.post("/mcp", json={"id": 2, "method": "ping"})
+    assert ping.status_code == 200
+
+    # Pro user can call Read MCP tools, but Write MCP tools return JSON-RPC -32003 requiring Ultra
+    read_graph = await client.post(
+        "/mcp",
+        headers=mcp_headers,
+        json={"id": 3, "method": "tools/call", "params": {"name": "get_experience_graph", "arguments": {}}},
+    )
+    assert read_graph.status_code == 200
+    assert read_graph.json()["result"]["content"][0]["type"] == "text"
+    assert len(read_graph.json()["result"]["structuredContent"]["projects"]) >= 1
+
+    write_blocked = await client.post(
+        "/mcp",
+        headers=mcp_headers,
+        json={
+            "id": 4,
+            "method": "tools/call",
+            "params": {
+                "name": "upsert_answer",
+                "arguments": {"question_text": "Need sponsorship?", "answer_text": "No"},
+            },
+        },
+    )
+    assert write_blocked.status_code == 200
+    assert write_blocked.json()["error"]["code"] == -32003
+
+    # Upgrade to Ultra (power_monthly): +250 credits & MCP write tools unlocked
+    up_ultra = await client.post("/api/v1/billing/plan", json={"plan_code": "power_monthly"})
+    assert up_ultra.status_code == 200
+    assert up_ultra.json()["plan_code"] == "power_monthly"
+
+    # Ultra MCP Write: tailor_resume -> generate_cover_letter -> list_tailored_resumes -> upsert_answer
+    mcp_tailor = await client.post(
+        "/mcp",
+        headers=mcp_headers,
+        json={
+            "id": 5,
+            "method": "tools/call",
+            "params": {
+                "name": "tailor_resume",
+                "arguments": {
+                    "role": "Backend Software Engineer Intern",
+                    "company": "Stripe",
+                    "job_description": "Build Python and PostgreSQL APIs in Docker with Kubernetes and Redis.",
+                    "tailor_mode": "stretch",
+                },
+            },
+        },
+    )
+    assert mcp_tailor.status_code == 200
+    tailored_data = mcp_tailor.json()["result"]["structuredContent"]
+    kit_id = tailored_data["kit_id"]
+    assert tailored_data["payload"]["tailor_mode"] == "stretch"
+
+    mcp_cl = await client.post(
+        "/mcp",
+        headers=mcp_headers,
+        json={
+            "id": 6,
+            "method": "tools/call",
+            "params": {"name": "generate_cover_letter", "arguments": {"kit_id": kit_id, "tone": "confident"}},
+        },
+    )
+    assert mcp_cl.status_code == 200
+    assert "Stripe" in mcp_cl.json()["result"]["structuredContent"]["body"]
+    assert "\u2014" not in mcp_cl.json()["result"]["structuredContent"]["body"]
+
+    mcp_list = await client.post(
+        "/mcp",
+        headers=mcp_headers,
+        json={"id": 7, "method": "tools/call", "params": {"name": "list_tailored_resumes", "arguments": {}}},
+    )
+    assert mcp_list.status_code == 200
+    assert len(mcp_list.json()["result"]["structuredContent"]["items"]) == 1
+
+    # 2. Smart Reply Inbox workspace: paste real email -> regenerate draft -> edit draft -> delete
+    triaged = await client.post(
+        "/api/v1/inbox/triage",
+        json={
+            "sender": "hiring@brave.com",
+            "subject": "Technical Interview - Software Engineer Intern at Brave",
+            "body": "Hi Zen, we would love to schedule a 45-minute technical interview next Thursday.",
+        },
+    )
+    assert triaged.status_code == 201
+    msg = triaged.json()
+    assert msg["classification"] == "INTERVIEW_INVITE"
+    assert msg["draft_reply"]
+    assert "\u2014" not in msg["draft_reply"]
+
+    regen = await client.post(
+        f"/api/v1/inbox/{msg['id']}/regenerate-draft",
+        json={"tone": "concise", "instruction": "Confirm Thursday 2pm PT"},
+    )
+    assert regen.status_code == 200
+    assert regen.json()["draft_reply"]
+
+    edited = await client.patch(
+        f"/api/v1/inbox/{msg['id']}/draft",
+        json={"draft_reply": "Hi Brave Team, Thursday at 2pm PT works great! Best, Zen"},
+    )
+    assert edited.status_code == 200
+    assert "2pm PT" in edited.json()["draft_reply"]
+
+    del_msg = await client.delete(f"/api/v1/inbox/{msg['id']}")
+    assert del_msg.status_code == 204
+
+    # 3. Answer Library workspace: AI draft -> save -> inline edit -> delete
+    draft = await client.post(
+        "/api/v1/answers/draft-ai",
+        json={"question_text": "Why are you interested in this backend engineering role?", "role_context": "Stripe SWE"},
+    )
+    assert draft.status_code == 200
+    assert draft.json()["answer_text"]
+    assert "\u2014" not in draft.json()["answer_text"]
+
+    created_ans = await client.post(
+        "/api/v1/answers",
+        json={
+            "question_text": "Will you require visa sponsorship?",
+            "answer_text": "No, I do not require sponsorship.",
+            "canonical_key": "visa_sponsorship",
+        },
+    )
+    assert created_ans.status_code == 201
+    ans_id = created_ans.json()["id"]
+
+    patched_ans = await client.patch(
+        f"/api/v1/answers/{ans_id}",
+        json={"answer_text": "No, I am legally authorized to work in Canada without sponsorship."},
+    )
+    assert patched_ans.status_code == 200
+    assert "Canada" in patched_ans.json()["answer_text"]
+
+    del_ans = await client.delete(f"/api/v1/answers/{ans_id}")
+    assert del_ans.status_code == 204
+
+    # 4. Billing formal invoices endpoint
+    inv = await client.get("/api/v1/billing/invoices")
+    assert inv.status_code == 200
+    assert "invoices" in inv.json() and isinstance(inv.json()["invoices"], list)
