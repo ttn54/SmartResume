@@ -82,7 +82,7 @@ services:
     container_name: smartresume_worker
     profiles: ["worker"]
     restart: unless-stopped
-    command: ["sh", "-c", "arq apps.workers.worker.WorkerSettings"]
+    command: ["sh", "-c", "arq smartresume.worker.WorkerSettings"]
     env_file:
       - .env
     environment:
