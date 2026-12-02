@@ -369,8 +369,8 @@ export default function BillingPage() {
                 {[
                   "Everything in Pro",
                   "250 non-expiring credits / month",
-                  "Remote MCP Server (/mcp) read+write access",
-                  "Smart Reply Inbox & Answer Library workspace",
+                  "Smart Reply Inbox with AI email triage & custom reply drafts",
+                  "AI Answer Library grounded in your Master CV",
                   "Prorated instant upgrades & formal Stripe PDF invoices",
                 ].map((f) => (
                   <li key={f} className="flex items-start gap-2">
