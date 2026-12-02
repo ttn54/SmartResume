@@ -13,6 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, PlainTextResponse
 
 from smartresume import __version__
+from smartresume.api.rate_limit import close_rate_limit_redis
 from smartresume.api.v1 import auth, billing, health, inbox, interview, jobs, profile, studio, tools
 from smartresume.config import Settings, settings
 from smartresume.db.session import init_db_manager
@@ -30,13 +31,18 @@ def create_app(cfg: Settings | None = None) -> FastAPI:
         db_manager = init_db_manager(active_cfg)
         logger.info("smartresume_api_starting", env=active_cfg.app_env, version=__version__)
         yield
+        await close_rate_limit_redis()
         await db_manager.dispose()
         logger.info("smartresume_api_stopped")
 
+    is_prod = active_cfg.app_env == "production"
     app = FastAPI(
         title="SmartResume API",
         version=__version__,
-        description="Fact-grounded, agent-native AI career automation backend.",
+        description="Fact-grounded AI resume tailoring and career workspace backend.",
+        docs_url=None if is_prod else "/docs",
+        redoc_url=None if is_prod else "/redoc",
+        openapi_url=None if is_prod else "/openapi.json",
         lifespan=lifespan,
     )
 
@@ -95,20 +101,22 @@ def create_app(cfg: Settings | None = None) -> FastAPI:
             "> Fact-grounded AI resume tailoring, cover letters, ATS optimization, and career workspace.\n\n"
             "## Guarantees\n"
             "- Zero hallucination: every tailored bullet cites a verified ExperienceGraph node.\n"
-            "- Transparent public pricing: https://smartresume.dev/pricing\n"
-            "- Non-expiring credits with automatic +1 credit refund on failed or closed submissions.\n"
+            "- Transparent public pricing (Free Beta + Pro Unlimited): https://smartresume.dev/pricing\n"
+            "- One-click self-serve cancel with permanent read and export access to all documents.\n"
         )
 
     @app.get("/", tags=["root"])
     async def root() -> dict[str, str]:
-        return {
+        info = {
             "app": active_cfg.app_name,
-            "version": __version__,
             "web_ui": active_cfg.app_base_url,
-            "docs": "/docs",
             "health": "/api/v1/health",
             "llms_txt": "/llms.txt",
         }
+        if not is_prod:
+            info["version"] = __version__
+            info["docs"] = "/docs"
+        return info
 
     return app
 

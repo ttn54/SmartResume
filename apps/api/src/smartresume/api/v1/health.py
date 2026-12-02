@@ -54,8 +54,16 @@ async def readiness_check(cfg: Settings = Depends(get_app_settings)) -> dict:
         except Exception:
             redis_status = "unreachable"
 
-    ai_configured = bool(cfg.openrouter_api_key or cfg.gemini_api_key or cfg.openai_api_key)
     overall = "ready" if db_ok and redis_status != "unreachable" else "degraded"
+    if cfg.app_env == "production":
+        return {
+            "status": overall,
+            "checks": {
+                "database": "ok" if db_ok else "unreachable",
+                "redis": redis_status,
+            },
+        }
+    ai_configured = bool(cfg.openrouter_api_key or cfg.all_gemini_api_keys or cfg.openai_api_key)
     return {
         "status": overall,
         "version": __version__,

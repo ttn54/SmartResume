@@ -2,6 +2,11 @@ export const API_BASE =
   process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000";
 
 const TOKEN_KEY = "sr_access_token";
+const DEFAULT_TIMEOUT_MS = 90_000;
+
+export type ApiRequestInit = RequestInit & {
+  timeoutMs?: number;
+};
 
 export function getStoredToken(): string | null {
   if (typeof window === "undefined") return null;
@@ -17,6 +22,37 @@ export function setStoredToken(token: string | null): void {
   }
 }
 
+async function fetchWithTimeout(
+  url: string,
+  options: RequestInit,
+  timeoutMs: number
+): Promise<Response> {
+  const controller = new AbortController();
+  const externalSignal = options.signal;
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort();
+    } else {
+      externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+    }
+  }
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } catch (err) {
+    if (err instanceof Error && err.name === "AbortError") {
+      throw new Error("Request timed out. Please try again.");
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+    if (externalSignal) {
+      externalSignal.removeEventListener("abort", onExternalAbort);
+    }
+  }
+}
+
 // Deduplicate concurrent refresh calls so rotating refresh tokens never race
 let inFlightRefresh: Promise<string | null> | null = null;
 
@@ -24,10 +60,11 @@ export async function refreshAccessToken(): Promise<string | null> {
   if (!inFlightRefresh) {
     inFlightRefresh = (async () => {
       try {
-        const res = await fetch(`${API_BASE}/api/v1/auth/refresh`, {
-          method: "POST",
-          credentials: "include",
-        });
+        const res = await fetchWithTimeout(
+          `${API_BASE}/api/v1/auth/refresh`,
+          { method: "POST", credentials: "include" },
+          15_000
+        );
         if (!res.ok) {
           setStoredToken(null);
           return null;
@@ -68,14 +105,19 @@ const NO_REFRESH_PATHS = new Set([
 
 export async function apiFetch<T>(
   path: string,
-  options: RequestInit = {}
+  options: ApiRequestInit = {}
 ): Promise<T> {
+  const { timeoutMs = DEFAULT_TIMEOUT_MS, ...fetchOpts } = options;
   const attempt = async (token: string | null) =>
-    fetch(`${API_BASE}${path}`, {
-      ...options,
-      headers: buildHeaders(options, token),
-      credentials: "include",
-    });
+    fetchWithTimeout(
+      `${API_BASE}${path}`,
+      {
+        ...fetchOpts,
+        headers: buildHeaders(fetchOpts, token),
+        credentials: "include",
+      },
+      timeoutMs
+    );
 
   let res = await attempt(getStoredToken());
 
@@ -115,12 +157,16 @@ export async function apiFetch<T>(
   return (await res.json()) as T;
 }
 
-export async function apiFetchBlob(path: string): Promise<Blob> {
+export async function apiFetchBlob(path: string, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<Blob> {
   const attempt = async (token: string | null) =>
-    fetch(`${API_BASE}${path}`, {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-      credentials: "include",
-    });
+    fetchWithTimeout(
+      `${API_BASE}${path}`,
+      {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        credentials: "include",
+      },
+      timeoutMs
+    );
 
   let res = await attempt(getStoredToken());
   if (res.status === 401) {
