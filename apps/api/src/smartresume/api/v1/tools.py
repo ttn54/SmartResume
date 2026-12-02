@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 
 from smartresume.ai.router import ModelRouter
 from smartresume.ai.tailor import TailorEngine, scan_resume_ats
-from smartresume.api.deps import get_model_router
+from smartresume.api.deps import get_model_router, read_upload_bounded
 from smartresume.api.rate_limit import rate_limit
 from smartresume.documents.renderer import render_cover_letter_pdf, render_resume_html
 from smartresume.domain.experience import ATSScanResult
@@ -165,16 +165,14 @@ async def public_ats_scan(payload: ATSScanRequest) -> ATSScanResult:
 @router.post(
     "/ats-scan-file",
     response_model=ATSScanResult,
-    dependencies=[Depends(rate_limit("tools_ats_file", limit=25, window_seconds=60))],
+    dependencies=[Depends(rate_limit("tools_ats_file", limit=15, window_seconds=60))],
 )
 async def public_ats_scan_file(
     file: UploadFile = File(...),
     job_description: str = Form(..., min_length=30),
     router_ai: ModelRouter = Depends(get_model_router),
 ) -> ATSScanResult:
-    data = await file.read()
-    if not data:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Uploaded file is empty.")
+    data = await read_upload_bounded(file)
     fname = file.filename or "resume.txt"
     if is_image_resume(fname):
         try:
@@ -190,7 +188,7 @@ async def public_ats_scan_file(
 
 @router.post(
     "/cover-letter",
-    dependencies=[Depends(rate_limit("tools_cover", limit=20, window_seconds=60))],
+    dependencies=[Depends(rate_limit("tools_cover", limit=6, window_seconds=60))],
 )
 async def public_cover_letter(
     payload: PublicCoverLetterRequest,
@@ -210,7 +208,7 @@ async def public_cover_letter(
 
 @router.post(
     "/cover-letter/pdf",
-    dependencies=[Depends(rate_limit("tools_cover_pdf", limit=30, window_seconds=60))],
+    dependencies=[Depends(rate_limit("tools_cover_pdf", limit=20, window_seconds=60))],
 )
 async def public_cover_letter_pdf(payload: PublicCoverLetterPdfRequest) -> Response:
     pdf_bytes = render_cover_letter_pdf(payload.body)
@@ -223,7 +221,7 @@ async def public_cover_letter_pdf(payload: PublicCoverLetterPdfRequest) -> Respo
 
 @router.post(
     "/bullet-rewriter",
-    dependencies=[Depends(rate_limit("tools_bullet", limit=30, window_seconds=60))],
+    dependencies=[Depends(rate_limit("tools_bullet", limit=10, window_seconds=60))],
 )
 async def public_bullet_rewriter(
     payload: BulletRewriteRequest,
@@ -245,7 +243,7 @@ async def public_bullet_rewriter(
 
 @router.post(
     "/instant-preview",
-    dependencies=[Depends(rate_limit("tools_preview", limit=20, window_seconds=60))],
+    dependencies=[Depends(rate_limit("tools_preview", limit=6, window_seconds=60))],
 )
 async def instant_onboarding_preview(
     payload: InstantPreviewRequest,
@@ -264,7 +262,7 @@ async def instant_onboarding_preview(
 
 @router.post(
     "/instant-preview-file",
-    dependencies=[Depends(rate_limit("tools_preview_file", limit=15, window_seconds=60))],
+    dependencies=[Depends(rate_limit("tools_preview_file", limit=5, window_seconds=60))],
 )
 async def instant_onboarding_preview_file(
     file: UploadFile = File(...),
@@ -274,9 +272,7 @@ async def instant_onboarding_preview_file(
     template_name: Literal["latex_swe", "harvard", "modern", "classic"] = Form(default="latex_swe"),
     router_ai: ModelRouter = Depends(get_model_router),
 ) -> dict:
-    data = await file.read()
-    if not data:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Uploaded file is empty.")
+    data = await read_upload_bounded(file)
     fname = file.filename or "resume.txt"
     if is_image_resume(fname):
         try:

@@ -1,10 +1,12 @@
-"""Sliding-window IP rate limiting (Redis-backed with automatic in-memory fallback)."""
+"""Sliding-window IP rate limiting (pooled Redis backend with automatic in-memory fallback)."""
 
 from __future__ import annotations
 
 import time
+import uuid
 from collections import defaultdict, deque
 from collections.abc import Callable
+from typing import Any
 
 from fastapi import Depends, HTTPException, Request, status
 
@@ -12,6 +14,7 @@ from smartresume.api.deps import get_app_settings
 from smartresume.config import Settings
 
 _MEM_BUCKETS: dict[str, deque[float]] = defaultdict(deque)
+_REDIS_CLIENTS: dict[str, Any] = {}
 
 
 def reset_in_memory_rate_limits() -> None:
@@ -19,36 +22,67 @@ def reset_in_memory_rate_limits() -> None:
     _MEM_BUCKETS.clear()
 
 
+async def close_rate_limit_redis() -> None:
+    """Close pooled Redis clients cleanly on application shutdown."""
+    clients = list(_REDIS_CLIENTS.values())
+    _REDIS_CLIENTS.clear()
+    for client in clients:
+        try:
+            await client.aclose()
+        except Exception:
+            pass
+
+
 def _client_ip(request: Request) -> str:
+    """Resolve client IP safely behind Cloudflare / Nginx without trusting spoofable leftmost XFF."""
+    cf_ip = request.headers.get("cf-connecting-ip", "").strip()
+    if cf_ip:
+        return cf_ip
+    real_ip = request.headers.get("x-real-ip", "").strip()
+    if real_ip:
+        return real_ip
     xff = request.headers.get("x-forwarded-for", "").strip()
     if xff:
-        return xff.split(",")[0].strip()
+        parts = [p.strip() for p in xff.split(",") if p.strip()]
+        if parts:
+            return parts[-1]
     if request.client and request.client.host:
         return request.client.host
     return "unknown"
 
 
-async def _check_redis_limit(redis_url: str, key: str, limit: int, window_seconds: int) -> tuple[bool, int]:
-    import redis.asyncio as aioredis
+def _get_redis_client(redis_url: str) -> Any:
+    client = _REDIS_CLIENTS.get(redis_url)
+    if client is None:
+        import redis.asyncio as aioredis
 
+        client = aioredis.from_url(
+            redis_url,
+            socket_connect_timeout=1.0,
+            socket_timeout=1.0,
+            max_connections=32,
+        )
+        _REDIS_CLIENTS[redis_url] = client
+    return client
+
+
+async def _check_redis_limit(redis_url: str, key: str, limit: int, window_seconds: int) -> tuple[bool, int]:
     now = time.time()
     cutoff = now - window_seconds
-    client = aioredis.from_url(redis_url, socket_connect_timeout=1.0, socket_timeout=1.0)
-    try:
-        pipe = client.pipeline()
-        pipe.zremrangebyscore(key, 0, cutoff)
-        pipe.zcard(key)
-        pipe.zadd(key, {f"{now:.6f}": now})
-        pipe.expire(key, window_seconds + 5)
-        results = await pipe.execute()
-        current_count = int(results[1])
-        if current_count >= limit:
-            oldest = await client.zrange(key, 0, 0, withscores=True)
-            retry_after = max(1, int(window_seconds - (now - oldest[0][1]))) if oldest else window_seconds
-            return False, retry_after
-        return True, 0
-    finally:
-        await client.aclose()
+    member = f"{now:.6f}:{uuid.uuid4().hex[:8]}"
+    client = _get_redis_client(redis_url)
+    pipe = client.pipeline()
+    pipe.zremrangebyscore(key, 0, cutoff)
+    pipe.zcard(key)
+    pipe.zadd(key, {member: now})
+    pipe.expire(key, window_seconds + 5)
+    results = await pipe.execute()
+    current_count = int(results[1])
+    if current_count >= limit:
+        oldest = await client.zrange(key, 0, 0, withscores=True)
+        retry_after = max(1, int(window_seconds - (now - oldest[0][1]))) if oldest else window_seconds
+        return False, retry_after
+    return True, 0
 
 
 def _check_memory_limit(key: str, limit: int, window_seconds: int) -> tuple[bool, int]:

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import Depends, HTTPException, Request, status
+from fastapi import Depends, HTTPException, Request, UploadFile, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -15,6 +15,30 @@ from smartresume.integrations.storage import StorageBackend, build_storage
 from smartresume.services.auth_service import AuthError, decode_access_token
 
 _bearer_scheme = HTTPBearer(auto_error=False)
+MAX_UPLOAD_BYTES = 8 * 1024 * 1024  # 8 MB hard cap for CV PDFs, DOCX, TXT, and resume images
+
+
+async def read_upload_bounded(file: UploadFile, max_bytes: int = MAX_UPLOAD_BYTES) -> bytes:
+    """Read an uploaded file in bounded chunks, rejecting oversized payloads before buffering in RAM."""
+    chunks: list[bytes] = []
+    total = 0
+    chunk_size = 512 * 1024
+    while True:
+        chunk = await file.read(chunk_size)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > max_bytes:
+            mb = max(1, max_bytes // (1024 * 1024))
+            raise HTTPException(
+                status_code=413,
+                detail=f"Uploaded file exceeds the {mb} MB maximum size limit.",
+            )
+        chunks.append(chunk)
+    data = b"".join(chunks)
+    if not data:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Uploaded file is empty.")
+    return data
 
 
 def get_app_settings() -> Settings:

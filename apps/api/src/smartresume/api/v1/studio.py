@@ -21,7 +21,12 @@ from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from smartresume.ai.router import ModelRouter
-from smartresume.api.deps import get_current_user, get_model_router, get_storage
+from smartresume.api.deps import (
+    get_current_user,
+    get_model_router,
+    get_storage,
+    read_upload_bounded,
+)
 from smartresume.api.rate_limit import rate_limit
 from smartresume.db.models import (
     ApplicationKit,
@@ -177,7 +182,11 @@ async def reset_experience_graph(
     return {"reset": True, "graph": graph.model_dump()}
 
 
-@router.post("/experience-graph/upload-cv", response_model=ExperienceGraphData)
+@router.post(
+    "/experience-graph/upload-cv",
+    response_model=ExperienceGraphData,
+    dependencies=[Depends(rate_limit("studio_upload", limit=15, window_seconds=60))],
+)
 async def upload_cv(
     file: UploadFile = File(...),
     keep_github: bool = Query(default=False),
@@ -186,9 +195,7 @@ async def upload_cv(
     storage: StorageBackend = Depends(get_storage),
     router_ai: ModelRouter = Depends(get_model_router),
 ) -> ExperienceGraphData:
-    data = await file.read()
-    if not data:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Uploaded file is empty.")
+    data = await read_upload_bounded(file)
     try:
         return await StudioService(session, storage, router_ai).ingest_cv(
             current_user.id, file.filename or "resume.txt", data, keep_github=keep_github
@@ -210,7 +217,11 @@ async def enrich_github(
     )
 
 
-@router.post("/kits/tailor", status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/kits/tailor",
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(rate_limit("studio_tailor", limit=30, window_seconds=60))],
+)
 async def tailor_kit(
     payload: TailorKitRequest,
     current_user: User = Depends(get_current_user),
@@ -288,7 +299,10 @@ async def get_kit(
     return _serialize_kit(kit)
 
 
-@router.post("/kits/{kit_id}/retailor")
+@router.post(
+    "/kits/{kit_id}/retailor",
+    dependencies=[Depends(rate_limit("studio_llm", limit=30, window_seconds=60))],
+)
 async def retailor_kit(
     kit_id: uuid.UUID,
     payload: RetailorKitRequest,
@@ -384,7 +398,10 @@ async def download_kit(
     )
 
 
-@router.post("/kits/{kit_id}/cover-letter")
+@router.post(
+    "/kits/{kit_id}/cover-letter",
+    dependencies=[Depends(rate_limit("studio_llm", limit=30, window_seconds=60))],
+)
 async def generate_kit_cover_letter(
     kit_id: uuid.UUID,
     payload: CoverLetterRequest,
@@ -506,7 +523,10 @@ async def update_kit_payload(
     return _serialize_kit(updated)
 
 
-@router.post("/kits/{kit_id}/rewrite-bullet")
+@router.post(
+    "/kits/{kit_id}/rewrite-bullet",
+    dependencies=[Depends(rate_limit("studio_llm", limit=30, window_seconds=60))],
+)
 async def rewrite_kit_bullet(
     kit_id: uuid.UUID,
     body: RewriteBulletRequest,
