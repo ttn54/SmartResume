@@ -9,24 +9,25 @@ const PLANS = [
     badge: "Beta",
     price: "$0",
     period: "/month",
-    subtitle: "Explore live matches and tailor resumes with zero credit card required.",
+    subtitle: "Tailor resumes, search live jobs, and track applications with no credit card required.",
     cta: "Start Free",
     featured: false,
     features: [
       "10 fact-grounded tailored resumes / month",
       "5 formal 1-page cover letters / month",
       "2 AI STAR Mock Interviews / month",
-      "Unlimited job search & Match Evidence cards",
-      "Permanent tracker & export history forever",
+      "Unlimited job search, Match Evidence & Kanban tracker",
+      "AI Reply Assistant & ATS Answer Library",
+      "Permanent export & application history forever",
     ],
   },
   {
     code: "pro_monthly",
     name: "Pro",
-    badge: "Recommended",
+    badge: "Unlimited",
     price: "$10",
-    period: "/month",
-    subtitle: "Complete precision job search toolkit with unlimited studio exports.",
+    period: "/month ($8/mo billed annually)",
+    subtitle: "Unlimited resume studio, cover letters, hosted links, and interview coaching.",
     cta: "Get Pro",
     featured: true,
     features: [
@@ -35,25 +36,8 @@ const PLANS = [
       "Direct Job URL extractor + 5-file Application Packet .zip",
       "Hosted resume links (/r/{slug}) + recruiter view & PDF analytics",
       "Unlimited multi-industry STAR Mock Interviews",
-      "50 non-expiring credits / month + auto-refund on failed runs",
-    ],
-  },
-  {
-    code: "power_monthly",
-    name: "Ultra",
-    badge: "High Volume",
-    price: "$25",
-    period: "/month",
-    subtitle: "High-volume monthly credit capacity and AI career inbox automation.",
-    cta: "Get Ultra",
-    featured: false,
-    features: [
-      "Everything in Pro",
-      "250 non-expiring credits / month",
-      "AI Reply Assistant for recruiter email triage, Kanban sync & reply drafts",
-      "AI Answer Library grounded in your Master CV",
-      "Prorated instant upgrades & formal Stripe PDF invoices",
-      "One-click self-serve cancel - permanent data access",
+      "AI Reply Assistant, ATS Answer Library & formal Stripe PDF invoices",
+      "One-click self-serve cancel with permanent data access",
     ],
   },
 ];
@@ -62,22 +46,23 @@ export default function PricingPage() {
   return (
     <div className="min-h-screen bg-[#fafafa] dark:bg-[#09090b]">
       <PublicNavbar />
-      <main className="mx-auto max-w-6xl px-4 py-16 sm:px-6">
+      <main className="mx-auto max-w-4xl px-4 py-16 sm:px-6">
         <div className="max-w-2xl">
           <div className="inline-flex items-center gap-2 rounded-md border border-zinc-200 bg-white px-2.5 py-1 text-[11px] font-medium uppercase tracking-wider text-zinc-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300">
             <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-            Transparent Pricing · Cancel Anytime
+            Simple Transparent Pricing · Cancel Anytime
           </div>
           <h1 className="mt-4 text-3xl font-semibold tracking-[-0.03em] text-zinc-950 dark:text-white sm:text-4xl">
-            Predictable pricing with zero dark patterns.
+            Two simple plans. Zero hidden limits or dark patterns.
           </h1>
           <p className="mt-3 text-[15px] leading-relaxed text-zinc-600 dark:text-zinc-400">
-            Credits never expire, failed runs refund automatically, and you retain permanent read and export access to
-            every resume and application record even after canceling.
+            Start free with generous monthly allowances. Upgrade to Pro when you want unlimited tailoring, cover
+            letters, and mock interviews, and keep permanent read and export access to all your documents even after
+            canceling.
           </p>
         </div>
 
-        <div className="mt-10 grid gap-5 md:grid-cols-3">
+        <div className="mt-10 grid gap-5 md:grid-cols-2">
           {PLANS.map((plan) => (
             <div
               key={plan.code}
@@ -101,7 +86,7 @@ export default function PricingPage() {
                   </span>
                 </div>
                 <p className="mt-2 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">{plan.subtitle}</p>
-                <div className="mt-5 flex items-baseline gap-1 border-b border-zinc-100 pb-5 dark:border-zinc-800/80">
+                <div className="mt-5 flex flex-wrap items-baseline gap-1.5 border-b border-zinc-100 pb-5 dark:border-zinc-800/80">
                   <span className="text-3xl font-semibold tracking-tight tabular-nums text-zinc-950 dark:text-white">
                     {plan.price}
                   </span>
@@ -128,25 +113,6 @@ export default function PricingPage() {
               </Link>
             </div>
           ))}
-        </div>
-
-        {/* Non-Expiring Credit Packs Strip */}
-        <div className="mt-8 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-[#111114]">
-          <div className="max-w-2xl">
-            <h3 className="text-sm font-semibold text-zinc-950 dark:text-white">Pay-As-You-Go Non-Expiring Credit Packs</h3>
-            <p className="mt-1 text-xs leading-relaxed text-zinc-600 dark:text-zinc-400">
-              Top up anytime inside Billing: <strong className="text-zinc-900 dark:text-zinc-200">100 credits for $15</strong> or{" "}
-              <strong className="text-zinc-900 dark:text-zinc-200">300 credits for $35</strong>. Credits never expire,
-              automatically unlock extra tailored resumes, cover letters, or mock interviews past your Free monthly allowance
-              (1 credit each), and generate formal Stripe PDF invoices.
-            </p>
-          </div>
-          <Link
-            href="/app/billing"
-            className="rounded-lg border border-zinc-300 bg-white px-4 py-2 text-xs font-medium text-zinc-900 transition hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800"
-          >
-            Manage in Billing
-          </Link>
         </div>
       </main>
     </div>

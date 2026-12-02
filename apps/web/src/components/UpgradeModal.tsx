@@ -53,7 +53,7 @@ export function UpgradeModal() {
             "Unlimited tailored 1-page resumes & live ATS inline editor",
             "Unlimited formal 1-page Cover Letters (PDF & DOCX) + 5-file Packet .zip",
             "Direct Job URL extractor + Hosted Resume recruiter analytics",
-            "Unlimited STAR Mock Interviews + 50 non-expiring credits / month",
+            "Unlimited STAR Mock Interviews, AI Reply Assistant & Answer Library",
           ].map((item) => (
             <li key={item} className="flex items-start gap-2">
               <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />

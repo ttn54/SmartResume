@@ -20,7 +20,7 @@ interface KitLite {
 
 export default function DashboardPage() {
   const [user, setUser] = useState<{ full_name: string } | null>(null);
-  const [profile, setProfile] = useState<{ credit_balance: number; plan_code: string } | null>(null);
+  const [profile, setProfile] = useState<{ plan_code: string } | null>(null);
   const [hasCv, setHasCv] = useState(false);
   const [kits, setKits] = useState<KitLite[]>([]);
   const [apps, setApps] = useState<AppSummary[]>([]);
@@ -28,7 +28,7 @@ export default function DashboardPage() {
   useEffect(() => {
     Promise.all([
       apiFetch<{ full_name: string }>("/api/v1/auth/me"),
-      apiFetch<{ credit_balance: number; plan_code: string }>("/api/v1/profile"),
+      apiFetch<{ plan_code: string }>("/api/v1/profile"),
       apiFetch<{ has_cv: boolean }>("/api/v1/experience-graph/meta").catch(() => ({ has_cv: false })),
       apiFetch<KitLite[]>("/api/v1/kits").catch(() => []),
       apiFetch<AppSummary[]>("/api/v1/applications").catch(() => []),
@@ -86,10 +86,9 @@ export default function DashboardPage() {
     },
   ];
   const completedSteps = checklist.filter((c) => c.done).length;
-  const planDisplay = (profile?.plan_code || "free")
-    .replace(/^power/, "ultra")
-    .replace("_", " ")
-    .toUpperCase();
+  const rawPlan = profile?.plan_code || "free";
+  const isPro = rawPlan.startsWith("pro") || rawPlan.startsWith("power");
+  const planDisplay = isPro ? "PRO" : "FREE";
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
@@ -100,7 +99,7 @@ export default function DashboardPage() {
             Welcome back, {user?.full_name || "there"}
           </h1>
           <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
-            Monitor tailored kits, conversion funnel metrics, upcoming follow-ups, and credit balance.
+            Monitor tailored kits, application funnel metrics, and upcoming follow-ups.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -139,17 +138,17 @@ export default function DashboardPage() {
             {appliedCount} <span className="text-zinc-300 dark:text-zinc-700">/</span> {interviewCount}
           </div>
         </div>
-        <div className="p-5">
+        <Link href="/app/billing" className="block p-5 transition hover:bg-zinc-50/70 dark:hover:bg-zinc-900/40">
           <div className="flex items-center justify-between text-xs font-medium text-zinc-500">
-            <span>Credits</span>
+            <span>Active Plan</span>
             <span className="rounded border border-zinc-200 bg-zinc-50 px-1.5 py-0.5 font-mono-code text-[10px] font-semibold text-zinc-700 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
               {planDisplay}
             </span>
           </div>
-          <div className="mt-2 font-mono-code text-2xl font-semibold tabular-nums text-zinc-950 dark:text-white">
-            {profile?.credit_balance ?? 0}
+          <div className="mt-2 text-lg font-semibold tracking-tight text-zinc-950 dark:text-white">
+            {isPro ? "Unlimited" : "Free Beta"}
           </div>
-        </div>
+        </Link>
       </div>
 
       {/* Conversion Funnel + Upcoming Follow-Ups */}

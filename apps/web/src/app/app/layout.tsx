@@ -7,7 +7,6 @@ import {
   BookOpenCheck,
   Briefcase,
   CreditCard,
-  FileCheck2,
   FileText,
   Inbox,
   Kanban,
@@ -44,7 +43,6 @@ const NAV_GROUPS = [
     title: "Pipeline",
     items: [
       { href: "/app/jobs", label: "Job Search", icon: Briefcase },
-      { href: "/app/review-queue", label: "Review Queue", icon: FileCheck2 },
       { href: "/app/applications", label: "Applications", icon: Kanban },
       { href: "/app/inbox", label: "Reply Assistant", icon: Inbox },
     ],
@@ -53,7 +51,7 @@ const NAV_GROUPS = [
     title: "Account",
     items: [
       { href: "/app/preferences", label: "Preferences", icon: SlidersHorizontal },
-      { href: "/app/billing", label: "Billing & Credits", icon: CreditCard },
+      { href: "/app/billing", label: "Billing", icon: CreditCard },
       { href: "/app/settings", label: "Settings", icon: Settings },
     ],
   },
@@ -67,7 +65,6 @@ export default function AppWorkspaceLayout({ children }: { children: React.React
   const [userEmail, setUserEmail] = useState<string>("");
   const [fullName, setFullName] = useState<string>("");
   const [planCode, setPlanCode] = useState<string>("free");
-  const [credits, setCredits] = useState<number | null>(null);
   const [checked, setChecked] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -76,10 +73,9 @@ export default function AppWorkspaceLayout({ children }: { children: React.React
       .then((u) => {
         setUserEmail(u.email);
         setFullName(u.full_name || "");
-        return apiFetch<{ credit_balance: number; plan_code?: string }>("/api/v1/profile");
+        return apiFetch<{ plan_code?: string }>("/api/v1/profile");
       })
       .then((p) => {
-        setCredits(p.credit_balance);
         setPlanCode(p.plan_code || "free");
         setChecked(true);
       })
@@ -108,11 +104,8 @@ export default function AppWorkspaceLayout({ children }: { children: React.React
   }
 
   const activeNav = ALL_NAV_ITEMS.find((i) => i.href === pathname) || { label: "Workspace" };
-  const planBadge = planCode.startsWith("power")
-    ? "Ultra"
-    : planCode.startsWith("pro")
-      ? "Pro"
-      : "Free";
+  const isPro = planCode.startsWith("pro") || planCode.startsWith("power");
+  const planBadge = isPro ? "Pro" : "Free";
   const initials = (fullName || userEmail || "U")
     .split(/[\s@]+/)
     .filter(Boolean)
@@ -179,8 +172,8 @@ export default function AppWorkspaceLayout({ children }: { children: React.React
           className="mb-2.5 flex items-center justify-between rounded-lg border border-zinc-200 bg-zinc-50/80 px-3 py-2 text-xs transition hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-900/70 dark:hover:border-zinc-700"
         >
           <span className="font-medium text-zinc-600 dark:text-zinc-400">{planBadge} Plan</span>
-          <span className="font-mono-code font-semibold tabular-nums text-zinc-950 dark:text-white">
-            {credits ?? 0} cr
+          <span className="font-mono-code text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+            {isPro ? "Unlimited" : "Upgrade"}
           </span>
         </Link>
         <div className="flex items-center justify-between gap-2 px-1">
@@ -252,9 +245,7 @@ export default function AppWorkspaceLayout({ children }: { children: React.React
               className="hidden items-center gap-1.5 rounded-md border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-xs font-medium text-zinc-700 transition hover:border-zinc-300 sm:inline-flex dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300"
             >
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-              <span>{planBadge}</span>
-              <span className="text-zinc-300 dark:text-zinc-700">|</span>
-              <span className="font-mono-code tabular-nums">{credits ?? 0} credits</span>
+              <span>{planBadge} Plan</span>
             </Link>
             <Link
               href="/app/resumes"
