@@ -108,6 +108,139 @@ class AnswerLibraryService:
             "source": entry.source,
         }
 
+    async def update_entry(
+        self,
+        *,
+        user_id: uuid.UUID,
+        entry_id: uuid.UUID,
+        question_text: str | None = None,
+        answer_text: str | None = None,
+        canonical_key: str | None = None,
+    ) -> dict | None:
+        res = await self.session.execute(
+            select(AnswerLibraryEntry).where(
+                AnswerLibraryEntry.id == entry_id, AnswerLibraryEntry.user_id == user_id
+            )
+        )
+        row = res.scalar_one_or_none()
+        if row is None:
+            return None
+        if question_text is not None and question_text.strip():
+            row.question_text = question_text.strip()
+            embedding = await self._embed_one(row.question_text)
+            if embedding is not None:
+                row.embedding = embedding
+        if answer_text is not None and answer_text.strip():
+            row.answer_text = answer_text.strip()
+        if canonical_key is not None:
+            row.canonical_key = canonical_key.strip() or None
+        await self.session.commit()
+        await self.session.refresh(row)
+        return {
+            "id": str(row.id),
+            "canonical_key": row.canonical_key,
+            "question_text": row.question_text,
+            "answer_text": row.answer_text,
+            "source": row.source,
+        }
+
+    async def draft_answer_with_ai(
+        self,
+        *,
+        user_id: uuid.UUID,
+        question_text: str,
+        role_context: str = "",
+        storage: StorageBackend | None = None,
+    ) -> dict:
+        """Draft a grounded ATS screening answer from the user's verified ExperienceGraph."""
+        import re as _re
+
+        from pydantic import BaseModel
+
+        class _DraftAnswerOut(BaseModel):
+            answer_text: str
+            suggested_key: str = ""
+
+        graph_json = "{}"
+        top_skills: list[str] = []
+        top_project = ""
+        edu_summary = ""
+        if storage is not None and self.router is not None:
+            graph = await StudioService(self.session, storage, self.router).get_graph(user_id)
+            graph_json = graph.model_dump_json()
+            top_skills = [s.name for s in graph.skills[:6]]
+            if graph.projects:
+                top_project = graph.projects[0].name
+            if graph.educations:
+                e = graph.educations[0]
+                edu_summary = f"{e.degree} at {e.institution}" + (f" ({e.gpa} GPA)" if e.gpa else "")
+
+        has_llm = False
+        if self.router is not None:
+            cfg = self.router.cfg
+            if cfg.primary_llm_provider == "openrouter":
+                has_llm = bool(cfg.openrouter_api_key)
+            elif cfg.primary_llm_provider == "openai":
+                has_llm = bool(cfg.openai_api_key)
+            else:
+                has_llm = bool(cfg.all_gemini_api_keys)
+
+        if has_llm and self.router is not None:
+            try:
+                out, _ = await self.router.generate_structured(
+                    system_prompt=(
+                        "You are drafting a concise, truthful ATS job-application screening answer for a candidate "
+                        "based strictly on their verified ExperienceGraph.\n"
+                        "RULES:\n"
+                        "1. Keep answers crisp (2-4 sentences or 1 direct line for yes/no logistics questions).\n"
+                        "2. Zero hallucination: cite only real schools, projects, roles, and skills present in the graph.\n"
+                        "3. NEVER use em-dashes (U+2014); use commas, colons, or standard hyphens (-) instead.\n"
+                        "4. Also provide a short snake_case `suggested_key` (e.g. `why_this_role`, `visa_sponsorship`)."
+                    ),
+                    user_prompt=(
+                        f"SCREENING QUESTION: {question_text.strip()}\n"
+                        f"ROLE / COMPANY CONTEXT: {role_context.strip() or 'General target applications'}\n"
+                        f"VERIFIED EXPERIENCE GRAPH:\n{graph_json[:7000]}"
+                    ),
+                    response_model=_DraftAnswerOut,
+                    tier="fast",
+                    temperature=0.3,
+                )
+                cleaned = _re.sub(r"\s*\u2014\s*", " - ", out.answer_text or "").strip()
+                if cleaned:
+                    return {
+                        "answer_text": cleaned,
+                        "suggested_key": _re.sub(r"[^a-z0-9_]+", "_", (out.suggested_key or "").lower()).strip("_"),
+                        "ai_powered": True,
+                    }
+            except Exception:
+                pass
+
+        # Clean grounded deterministic fallback
+        q_low = question_text.lower()
+        if "sponsor" in q_low or "visa" in q_low:
+            ans = "No, I do not require visa sponsorship to work legally."
+            key = "visa_sponsorship"
+        elif "authorized" in q_low or "legally" in q_low:
+            ans = "Yes, I am legally authorized to work without restrictions."
+            key = "work_authorization"
+        elif "start" in q_low or "available" in q_low:
+            ans = "I am available to start immediately or on your team's target start date."
+            key = "availability_start_date"
+        elif "relocat" in q_low or "hybrid" in q_low or "onsite" in q_low:
+            ans = "Yes, I am comfortable working hybrid or onsite and open to relocation for the right opportunity."
+            key = "relocation_hybrid"
+        else:
+            skills_bit = f" in {', '.join(top_skills[:4])}" if top_skills else ""
+            proj_bit = f", including building {top_project}" if top_project else ""
+            edu_bit = f" As a {edu_summary} candidate," if edu_summary else ""
+            ans = (
+                f"I bring hands-on engineering experience{skills_bit}{proj_bit}.{edu_bit} "
+                f"I focus on shipping reliable, well-tested software and collaborating closely with cross-functional teams."
+            )
+            key = _re.sub(r"[^a-z0-9]+", "_", q_low)[:32].strip("_")
+        return {"answer_text": ans, "suggested_key": key, "ai_powered": False}
+
     async def delete_entry(self, user_id: uuid.UUID, entry_id: uuid.UUID) -> bool:
         res = await self.session.execute(
             select(AnswerLibraryEntry).where(

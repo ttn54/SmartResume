@@ -90,6 +90,17 @@ class AnswerUpsertRequest(BaseModel):
     answer_text: str = Field(..., min_length=1)
 
 
+class AnswerUpdateRequest(BaseModel):
+    canonical_key: str | None = None
+    question_text: str | None = Field(default=None, min_length=3)
+    answer_text: str | None = Field(default=None, min_length=1)
+
+
+class AnswerAIDraftRequest(BaseModel):
+    question_text: str = Field(..., min_length=3, max_length=600)
+    role_context: str = Field(default="", max_length=400)
+
+
 class SavedSearchCreateRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=120)
     query: str = Field(..., min_length=1, max_length=200)
@@ -627,6 +638,42 @@ async def upsert_answer(
         answer_text=payload.answer_text,
         canonical_key=payload.canonical_key,
     )
+
+
+@router.post("/answers/draft-ai")
+async def draft_answer_ai(
+    payload: AnswerAIDraftRequest,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    storage: StorageBackend = Depends(get_storage),
+    router_ai: ModelRouter = Depends(get_model_router),
+) -> dict:
+    return await AnswerLibraryService(session, router_ai).draft_answer_with_ai(
+        user_id=current_user.id,
+        question_text=payload.question_text,
+        role_context=payload.role_context,
+        storage=storage,
+    )
+
+
+@router.patch("/answers/{entry_id}")
+async def update_answer(
+    entry_id: uuid.UUID,
+    payload: AnswerUpdateRequest,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    router_ai: ModelRouter = Depends(get_model_router),
+) -> dict:
+    updated = await AnswerLibraryService(session, router_ai).update_entry(
+        user_id=current_user.id,
+        entry_id=entry_id,
+        question_text=payload.question_text,
+        answer_text=payload.answer_text,
+        canonical_key=payload.canonical_key,
+    )
+    if updated is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Answer not found.")
+    return updated
 
 
 @router.delete("/answers/{entry_id}", status_code=status.HTTP_204_NO_CONTENT)
