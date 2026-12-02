@@ -906,6 +906,41 @@ class StudioService:
         return host
 
     @staticmethod
+    def _is_bot_user_agent(user_agent: str) -> bool:
+        ua = (user_agent or "").lower()
+        if not ua:
+            return False
+        bot_tokens = (
+            "slackbot",
+            "linkedinbot",
+            "twitterbot",
+            "facebookexternalhit",
+            "discordbot",
+            "whatsapp",
+            "telegrambot",
+            "googlebot",
+            "bingbot",
+            "applebot",
+            "duckduckbot",
+            "yandex",
+            "baiduspider",
+            "semrush",
+            "ahrefs",
+            "bytespider",
+            "gptbot",
+            "claudebot",
+            "oai-searchbot",
+            "embedly",
+            "quora link preview",
+            "pinterest",
+            "headlesschrome",
+            "crawler",
+            "spider",
+            "bot/",
+        )
+        return any(tok in ua for tok in bot_tokens)
+
+    @staticmethod
     def _classify_device(user_agent: str) -> str:
         ua = (user_agent or "").lower()
         if any(tok in ua for tok in ("iphone", "android", "mobile", "ipad", "tablet")):
@@ -913,6 +948,8 @@ class StudioService:
         return "Desktop"
 
     async def record_hosted_view(self, hosted: HostedResume, referrer: str = "", user_agent: str = "") -> None:
+        if self._is_bot_user_agent(user_agent):
+            return
         now = datetime.now(UTC)
         hosted.view_count += 1
         hosted.last_viewed_at = now
@@ -940,6 +977,8 @@ class StudioService:
         await self.session.commit()
 
     async def record_hosted_download(self, hosted: HostedResume, referrer: str = "", user_agent: str = "") -> None:
+        if self._is_bot_user_agent(user_agent):
+            return
         now = datetime.now(UTC)
         analytics = dict(hosted.analytics_json or {})
         analytics["download_count"] = int(analytics.get("download_count", 0)) + 1

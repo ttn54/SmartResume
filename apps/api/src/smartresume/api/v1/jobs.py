@@ -480,22 +480,35 @@ async def list_applications(
         .where(UserJobMatch.user_id == current_user.id)
         .order_by(desc(UserJobMatch.updated_at))
     )
+    pairs = res.all()
+    if not pairs:
+        return []
+
+    match_ids = [match.id for match, _ in pairs]
+    latest_run_by_match: dict[uuid.UUID, ApplicationRun] = {}
+    runs_res = await session.execute(
+        select(ApplicationRun)
+        .where(ApplicationRun.match_id.in_(match_ids), ApplicationRun.user_id == current_user.id)
+        .order_by(desc(ApplicationRun.created_at))
+    )
+    for run in runs_res.scalars().all():
+        if run.match_id not in latest_run_by_match:
+            latest_run_by_match[run.match_id] = run
+
+    latest_kit_by_match: dict[uuid.UUID, ApplicationKit] = {}
+    kits_res = await session.execute(
+        select(ApplicationKit)
+        .where(ApplicationKit.match_id.in_(match_ids), ApplicationKit.user_id == current_user.id)
+        .order_by(desc(ApplicationKit.created_at))
+    )
+    for kit in kits_res.scalars().all():
+        if kit.match_id and kit.match_id not in latest_kit_by_match:
+            latest_kit_by_match[kit.match_id] = kit
+
     rows: list[dict] = []
-    for match, job in res.all():
-        run_res = await session.execute(
-            select(ApplicationRun)
-            .where(ApplicationRun.match_id == match.id, ApplicationRun.user_id == current_user.id)
-            .order_by(desc(ApplicationRun.created_at))
-            .limit(1)
-        )
-        run = run_res.scalar_one_or_none()
-        kit_res = await session.execute(
-            select(ApplicationKit)
-            .where(ApplicationKit.match_id == match.id, ApplicationKit.user_id == current_user.id)
-            .order_by(desc(ApplicationKit.created_at))
-            .limit(1)
-        )
-        kit = kit_res.scalar_one_or_none()
+    for match, job in pairs:
+        run = latest_run_by_match.get(match.id)
+        kit = latest_kit_by_match.get(match.id)
         rows.append(
             {
                 "match_id": str(match.id),
