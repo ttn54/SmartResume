@@ -474,7 +474,8 @@ class BillingService:
         existing_sub = sub_res.scalar_one_or_none()
 
         # If user already has an active Stripe subscription and requests another subscription checkout,
-        # route them to Stripe Customer Portal for clean prorated upgrade/downgrade (no double billing!).
+        # route them directly to Stripe Customer Portal's subscription_update flow for clean prorated
+        # upgrades (Pro -> Ultra) or period-end downgrades (Ultra -> Pro) with zero double billing!
         if (
             mode == "subscription"
             and existing_sub is not None
@@ -482,7 +483,11 @@ class BillingService:
             and existing_sub.stripe_subscription_id
             and existing_sub.status in {"active", "trialing"}
         ):
-            portal = await self.create_stripe_portal(user_id=user.id, cfg=cfg)
+            portal = await self.create_stripe_portal(
+                user_id=user.id,
+                cfg=cfg,
+                flow_subscription_id=existing_sub.stripe_subscription_id,
+            )
             return {"checkout_url": portal["portal_url"], "session_id": "portal_redirect"}
 
         form: dict[str, str] = {
@@ -550,7 +555,13 @@ class BillingService:
             data = resp.json()
         return {"checkout_url": data["url"], "session_id": data["id"]}
 
-    async def create_stripe_portal(self, *, user_id: uuid.UUID, cfg: Settings) -> dict:
+    async def create_stripe_portal(
+        self,
+        *,
+        user_id: uuid.UUID,
+        cfg: Settings,
+        flow_subscription_id: str | None = None,
+    ) -> dict:
         if not cfg.stripe_secret_key:
             raise RuntimeError("Stripe billing is not configured on this server yet.")
         res = await self.session.execute(
@@ -559,18 +570,77 @@ class BillingService:
         sub = res.scalar_one_or_none()
         if sub is None or not sub.stripe_customer_id:
             raise ValueError("No active Stripe customer profile found for this account yet.")
+        base_form = {
+            "customer": sub.stripe_customer_id,
+            "return_url": f"{cfg.app_base_url.rstrip('/')}/app/billing",
+        }
+        headers = {"Authorization": f"Bearer {cfg.stripe_secret_key}"}
         async with httpx.AsyncClient(timeout=15.0) as client:
+            if flow_subscription_id:
+                flow_form = {
+                    **base_form,
+                    "flow_data[type]": "subscription_update",
+                    "flow_data[subscription_update][subscription]": flow_subscription_id,
+                }
+                resp = await client.post(
+                    "https://api.stripe.com/v1/billing_portal/sessions",
+                    data=flow_form,
+                    headers=headers,
+                )
+                if resp.is_success:
+                    return {"portal_url": resp.json()["url"]}
             resp = await client.post(
                 "https://api.stripe.com/v1/billing_portal/sessions",
-                data={
-                    "customer": sub.stripe_customer_id,
-                    "return_url": f"{cfg.app_base_url.rstrip('/')}/app/billing",
-                },
-                headers={"Authorization": f"Bearer {cfg.stripe_secret_key}"},
+                data=base_form,
+                headers=headers,
             )
             resp.raise_for_status()
             data = resp.json()
         return {"portal_url": data["url"]}
+
+    async def list_stripe_invoices(self, *, user_id: uuid.UUID, cfg: Settings) -> dict:
+        """Fetch formal Stripe PDF invoices for this user's Stripe customer."""
+        res = await self.session.execute(
+            select(Subscription).where(Subscription.user_id == user_id)
+        )
+        sub = res.scalar_one_or_none()
+        if not cfg.stripe_secret_key or sub is None or not sub.stripe_customer_id:
+            return {"has_stripe_customer": bool(sub and sub.stripe_customer_id), "invoices": []}
+
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            resp = await client.get(
+                "https://api.stripe.com/v1/invoices",
+                params={"customer": sub.stripe_customer_id, "limit": 20},
+                headers={"Authorization": f"Bearer {cfg.stripe_secret_key}"},
+            )
+            if not resp.is_success:
+                return {"has_stripe_customer": True, "invoices": []}
+            payload = resp.json()
+
+        invoices: list[dict] = []
+        for inv in payload.get("data") or []:
+            if not isinstance(inv, dict):
+                continue
+            created_ts = int(inv.get("created") or 0)
+            lines = (inv.get("lines") or {}).get("data") if isinstance(inv.get("lines"), dict) else []
+            first_desc = ""
+            if isinstance(lines, list) and lines and isinstance(lines[0], dict):
+                first_desc = str(lines[0].get("description") or "")
+            invoices.append(
+                {
+                    "id": str(inv.get("id") or ""),
+                    "number": str(inv.get("number") or inv.get("id") or ""),
+                    "status": str(inv.get("status") or "open"),
+                    "amount_paid_cents": int(inv.get("amount_paid") or 0),
+                    "amount_due_cents": int(inv.get("amount_due") or 0),
+                    "currency": str(inv.get("currency") or "usd").upper(),
+                    "description": first_desc or str(inv.get("billing_reason") or "SmartResume Invoice"),
+                    "created_at": datetime.fromtimestamp(created_ts, tz=UTC).isoformat() if created_ts else "",
+                    "hosted_invoice_url": str(inv.get("hosted_invoice_url") or ""),
+                    "invoice_pdf": str(inv.get("invoice_pdf") or ""),
+                }
+            )
+        return {"has_stripe_customer": True, "invoices": invoices}
 
     async def record_stripe_event_once(self, event_id: str, event_type: str) -> bool:
         """Return True if this Stripe event is new and recorded; False if duplicate."""

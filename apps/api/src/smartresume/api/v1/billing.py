@@ -66,6 +66,15 @@ async def get_billing_usage(
     return await BillingService(session).get_monthly_usage(current_user.id)
 
 
+@router.get("/billing/invoices")
+async def get_billing_invoices(
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    cfg: Settings = Depends(get_app_settings),
+) -> dict:
+    return await BillingService(session).list_stripe_invoices(user_id=current_user.id, cfg=cfg)
+
+
 @router.post("/billing/checkout/subscription")
 async def checkout_subscription(
     payload: SwitchPlanRequest,

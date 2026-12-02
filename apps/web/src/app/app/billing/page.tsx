@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Check, CreditCard, ExternalLink, Loader2, ShieldCheck } from "lucide-react";
+import { Check, CreditCard, Download, ExternalLink, FileText, Loader2, ShieldCheck } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 
 interface UsageBucket {
@@ -9,8 +9,22 @@ interface UsageBucket {
   limit: number | null;
 }
 
+interface BillingInvoice {
+  id: string;
+  number: string;
+  status: string;
+  amount_paid_cents: number;
+  amount_due_cents: number;
+  currency: string;
+  description: string;
+  created_at: string;
+  hosted_invoice_url: string;
+  invoice_pdf: string;
+}
+
 interface BillingSummary {
   plan_code: string;
+  is_admin?: boolean;
   subscription_status: string;
   cancel_at_period_end?: boolean;
   has_stripe_customer?: boolean;
@@ -57,6 +71,7 @@ function UsageBar({ label, bucket }: { label: string; bucket?: UsageBucket }) {
 
 export default function BillingPage() {
   const [summary, setSummary] = useState<BillingSummary | null>(null);
+  const [invoices, setInvoices] = useState<BillingInvoice[]>([]);
   const [annual, setAnnual] = useState(false);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [msg, setMsg] = useState("");
@@ -64,10 +79,26 @@ export default function BillingPage() {
 
   const load = () => {
     apiFetch<BillingSummary>("/api/v1/billing/summary").then(setSummary).catch(() => undefined);
+    apiFetch<{ invoices: BillingInvoice[] }>("/api/v1/billing/invoices")
+      .then((res) => setInvoices(res.invoices || []))
+      .catch(() => setInvoices([]));
   };
 
   useEffect(() => {
     load();
+    if (typeof window !== "undefined") {
+      const sp = new URLSearchParams(window.location.search);
+      const checkoutState = sp.get("checkout");
+      if (checkoutState === "success") {
+        setIsError(false);
+        setMsg("Payment confirmed! Your plan, credits, and formal Stripe PDF invoice are updated below.");
+        window.history.replaceState({}, "", "/app/billing");
+      } else if (checkoutState === "cancelled") {
+        setIsError(false);
+        setMsg("Checkout cancelled. No charges were made.");
+        window.history.replaceState({}, "", "/app/billing");
+      }
+    }
   }, []);
 
   const startSubscription = async (tier: "pro" | "power") => {
@@ -373,6 +404,99 @@ export default function BillingPage() {
             })()}
           </div>
         </div>
+      </div>
+
+      {/* Formal Stripe PDF Invoices */}
+      <div className="overflow-hidden rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#111114]">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200/80 px-5 py-3 dark:border-zinc-800">
+          <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-500">
+            <FileText className="h-3.5 w-3.5" />
+            <span>Formal Stripe PDF Invoices</span>
+          </div>
+          {stripeReady && summary?.has_stripe_customer && (
+            <button
+              type="button"
+              onClick={openPortal}
+              className="text-[11px] font-medium text-zinc-600 underline hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white"
+            >
+              Open Full Stripe Billing Portal
+            </button>
+          )}
+        </div>
+        {invoices.length === 0 ? (
+          <div className="px-5 py-6 text-xs text-zinc-500 dark:text-zinc-400">
+            No Stripe invoices yet. Formal PDF receipts appear here automatically after any subscription payment or credit pack purchase.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-zinc-100 bg-zinc-50/70 text-[11px] font-medium text-zinc-500 dark:border-zinc-800 dark:bg-zinc-950/60">
+                <tr>
+                  <th className="px-5 py-2.5">Invoice #</th>
+                  <th className="px-5 py-2.5">Description</th>
+                  <th className="px-5 py-2.5">Amount</th>
+                  <th className="px-5 py-2.5">Status</th>
+                  <th className="px-5 py-2.5">Date</th>
+                  <th className="px-5 py-2.5 text-right">PDF</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
+                {invoices.map((inv) => {
+                  const amt = ((inv.amount_paid_cents || inv.amount_due_cents) / 100).toFixed(2);
+                  return (
+                    <tr key={inv.id} className="hover:bg-zinc-50/60 dark:hover:bg-zinc-900/40">
+                      <td className="font-mono-code px-5 py-2.5 text-[11px] font-medium text-zinc-800 dark:text-zinc-200">
+                        {inv.number}
+                      </td>
+                      <td className="px-5 py-2.5 text-zinc-700 dark:text-zinc-300">{inv.description}</td>
+                      <td className="font-mono-code px-5 py-2.5 font-semibold tabular-nums text-zinc-950 dark:text-white">
+                        ${amt} {inv.currency}
+                      </td>
+                      <td className="px-5 py-2.5">
+                        <span
+                          className={`rounded-md border px-2 py-0.5 text-[10px] font-semibold uppercase ${
+                            inv.status === "paid"
+                              ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
+                              : "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                          }`}
+                        >
+                          {inv.status}
+                        </span>
+                      </td>
+                      <td className="font-mono-code px-5 py-2.5 text-[11px] tabular-nums text-zinc-500">
+                        {inv.created_at ? new Date(inv.created_at).toLocaleDateString() : "-"}
+                      </td>
+                      <td className="px-5 py-2.5 text-right">
+                        <div className="inline-flex items-center gap-1.5">
+                          {inv.hosted_invoice_url && (
+                            <a
+                              href={inv.hosted_invoice_url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 rounded-md border border-zinc-200 bg-white px-2 py-1 text-[11px] font-medium text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200"
+                            >
+                              <ExternalLink className="h-3 w-3" /> View
+                            </a>
+                          )}
+                          {inv.invoice_pdf && (
+                            <a
+                              href={inv.invoice_pdf}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 rounded-md bg-zinc-950 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950"
+                            >
+                              <Download className="h-3 w-3" /> PDF
+                            </a>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
 
       {/* Immutable Credit Audit Table */}
