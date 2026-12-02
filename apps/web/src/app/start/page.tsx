@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRef, useState } from "react";
 import { ArrowRight, CheckCircle2, Eye, FileUp, GitCompare, Loader2, Sparkles, XCircle } from "lucide-react";
 import { PublicNavbar } from "@/components/Navbar";
+import { ScaledLetterPreview } from "@/components/ResumePreviewPane";
 import { apiFetch } from "@/lib/api";
 
 interface PreviewResponse {
@@ -362,10 +363,12 @@ export default function InstantStartPage() {
               </div>
 
               {tab === "preview" ? (
-                <iframe
+                <ScaledLetterPreview
                   title="Live 1-Page Tailored Resume Preview"
-                  srcDoc={preview.html_preview}
-                  className="h-[820px] w-full rounded-xl border border-zinc-200 bg-white"
+                  htmlDoc={preview.html_preview}
+                  compact={false}
+                  loading={false}
+                  templateName="LaTeX SWE"
                 />
               ) : (
                 <div className="space-y-2.5">

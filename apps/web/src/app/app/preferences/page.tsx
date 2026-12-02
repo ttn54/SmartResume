@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Loader2 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 
 interface Prefs {
@@ -14,9 +15,6 @@ interface Prefs {
   allowed_countries: string[];
   work_auth_matrix: Record<string, string>;
   max_job_age_days: number;
-  automation_mode: "MANUAL" | "REVIEW" | "HYBRID" | "AUTO";
-  auto_apply_min_score: number;
-  daily_apply_cap: number;
 }
 
 const ALL_WORK_MODES = [
@@ -26,30 +24,30 @@ const ALL_WORK_MODES = [
 ];
 
 export default function PreferencesPage() {
-  const [rolesText, setRolesText] = useState("Software Engineer Intern, Backend Software Engineer");
-  const [excludedText, setExcludedText] = useState("Director, Staff, Principal");
+  const [rolesText, setRolesText] = useState("");
+  const [excludedText, setExcludedText] = useState("");
   const [blocklistText, setBlocklistText] = useState("");
   const [minSalary, setMinSalary] = useState("");
   const [workModes, setWorkModes] = useState<string[]>(["remote", "hybrid", "onsite"]);
-  const [usAuth, setUsAuth] = useState("NONE");
-  const [caAuth, setCaAuth] = useState("CA_CITIZEN");
-  const [mode, setMode] = useState<Prefs["automation_mode"]>("REVIEW");
+  const [usAuth, setUsAuth] = useState("ANY");
+  const [caAuth, setCaAuth] = useState("ANY");
+  const [saving, setSaving] = useState(false);
   const [savedMsg, setSavedMsg] = useState("");
+  const [errorMsg, setErrorMsg] = useState("");
 
   useEffect(() => {
     apiFetch<Prefs>("/api/v1/preferences")
       .then((p) => {
-        if (p.target_roles.length) setRolesText(p.target_roles.join(", "));
-        if (p.excluded_title_keywords.length) setExcludedText(p.excluded_title_keywords.join(", "));
-        if (p.company_blocklist.length) setBlocklistText(p.company_blocklist.join(", "));
+        if (p.target_roles?.length) setRolesText(p.target_roles.join(", "));
+        if (p.excluded_title_keywords?.length) setExcludedText(p.excluded_title_keywords.join(", "));
+        if (p.company_blocklist?.length) setBlocklistText(p.company_blocklist.join(", "));
         setMinSalary(p.min_salary ? String(p.min_salary) : "");
         if (p.work_modes?.length) setWorkModes(p.work_modes);
 
-        const hasUS = p.allowed_countries?.includes("US") || Boolean(p.work_auth_matrix?.US && p.work_auth_matrix.US !== "NONE");
-        const hasCA = p.allowed_countries?.includes("CA") || Boolean(p.work_auth_matrix?.CA && p.work_auth_matrix.CA !== "NONE");
-        setUsAuth(hasUS ? p.work_auth_matrix?.US || "REQUIRES_SPONSORSHIP" : "NONE");
-        setCaAuth(hasCA ? p.work_auth_matrix?.CA || "CA_CITIZEN" : "NONE");
-        setMode(p.automation_mode);
+        const rawUs = p.work_auth_matrix?.US;
+        const rawCa = p.work_auth_matrix?.CA;
+        setUsAuth(rawUs || (p.allowed_countries?.length && !p.allowed_countries.includes("US") ? "NONE" : "ANY"));
+        setCaAuth(rawCa || (p.allowed_countries?.length && !p.allowed_countries.includes("CA") ? "NONE" : "ANY"));
       })
       .catch(() => undefined);
   }, []);
@@ -60,6 +58,10 @@ export default function PreferencesPage() {
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
+    setSaving(true);
+    setSavedMsg("");
+    setErrorMsg("");
+
     const splitCsv = (s: string) =>
       s
         .split(",")
@@ -68,55 +70,76 @@ export default function PreferencesPage() {
 
     const allowedCountries: string[] = [];
     const authMatrix: Record<string, string> = {};
-    if (usAuth !== "NONE") {
+
+    if (usAuth === "NONE") {
+      authMatrix.US = "NONE";
+    } else if (usAuth !== "ANY") {
       allowedCountries.push("US");
       authMatrix.US = usAuth;
-    } else {
-      authMatrix.US = "NONE";
     }
-    if (caAuth !== "NONE") {
+
+    if (caAuth === "NONE") {
+      authMatrix.CA = "NONE";
+    } else if (caAuth !== "ANY") {
       allowedCountries.push("CA");
       authMatrix.CA = caAuth;
-    } else {
-      authMatrix.CA = "NONE";
     }
 
-    await apiFetch("/api/v1/preferences", {
-      method: "PUT",
-      body: JSON.stringify({
-        target_roles: splitCsv(rolesText),
-        excluded_title_keywords: splitCsv(excludedText),
-        company_blocklist: splitCsv(blocklistText),
-        min_salary: minSalary.trim() ? Number(minSalary) : null,
-        salary_currency: "USD",
-        include_unlisted_salary: true,
-        work_modes: workModes,
-        allowed_countries: allowedCountries,
-        work_auth_matrix: authMatrix,
-        max_job_age_days: 30,
-        automation_mode: mode,
-        auto_apply_min_score: 80,
-        daily_apply_cap: 20,
-      }),
-    });
+    // If one country is explicitly excluded and the other is open (ANY), include the open one cleanly
+    if (usAuth === "NONE" && caAuth === "ANY") {
+      allowedCountries.push("CA");
+    } else if (caAuth === "NONE" && usAuth === "ANY") {
+      allowedCountries.push("US");
+    }
 
-    const countrySummary =
-      allowedCountries.length > 0 ? allowedCountries.join(" + ") : "All countries (no country filter)";
-    setSavedMsg(`Saved! Active target countries: ${countrySummary}. Job Search re-scores immediately.`);
+    try {
+      await apiFetch("/api/v1/preferences", {
+        method: "PUT",
+        body: JSON.stringify({
+          target_roles: splitCsv(rolesText),
+          excluded_title_keywords: splitCsv(excludedText),
+          company_blocklist: splitCsv(blocklistText),
+          min_salary: minSalary.trim() ? Number(minSalary) : null,
+          salary_currency: "USD",
+          include_unlisted_salary: true,
+          work_modes: workModes,
+          allowed_countries: allowedCountries,
+          work_auth_matrix: authMatrix,
+          max_job_age_days: 30,
+          automation_mode: "MANUAL",
+          auto_apply_min_score: 80,
+          daily_apply_cap: 20,
+        }),
+      });
+
+      const countrySummary =
+        allowedCountries.length > 0 ? allowedCountries.join(" + ") : "All countries (no country filter)";
+      setSavedMsg(`Saved! Active target countries: ${countrySummary}. Job Search re-scores immediately.`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to save preferences");
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
       <div>
-        <h1 className="text-2xl font-bold">Deterministic Hard-Filters &amp; Work Authorization Matrix</h1>
+        <h1 className="text-2xl font-bold">Job Search Filters &amp; Work Authorization</h1>
         <p className="text-sm text-zinc-500">
-          Set either country to <strong>None</strong> if you aren&apos;t applying there - every rule is enforced before scoring.
+          Every rule below is enforced deterministically before scoring jobs in Job Search. Leave countries as Open if
+          you do not want a country filter.
         </p>
       </div>
 
       {savedMsg && (
         <div className="rounded-xl bg-emerald-50 px-4 py-2.5 text-sm font-medium text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300">
           {savedMsg}
+        </div>
+      )}
+      {errorMsg && (
+        <div className="rounded-xl bg-rose-50 px-4 py-2.5 text-sm font-medium text-rose-700 dark:bg-rose-950/50 dark:text-rose-300">
+          {errorMsg}
         </div>
       )}
 
@@ -129,6 +152,7 @@ export default function PreferencesPage() {
           <input
             value={rolesText}
             onChange={(e) => setRolesText(e.target.value)}
+            placeholder="e.g. Software Engineer Intern, Backend Engineer, Product Analyst"
             className="mt-1 w-full rounded-xl border border-zinc-300 bg-transparent px-3 py-2 text-sm dark:border-zinc-700"
           />
         </div>
@@ -139,6 +163,7 @@ export default function PreferencesPage() {
             <input
               value={excludedText}
               onChange={(e) => setExcludedText(e.target.value)}
+              placeholder="e.g. Director, Staff, Principal"
               className="mt-1 w-full rounded-xl border border-zinc-300 bg-transparent px-3 py-2 text-sm dark:border-zinc-700"
             />
           </div>
@@ -197,12 +222,13 @@ export default function PreferencesPage() {
               onChange={(e) => setUsAuth(e.target.value)}
               className="mt-1 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-[#111114]"
             >
-              <option value="NONE">None - Not applying in US</option>
+              <option value="ANY">Open - No restriction</option>
               <option value="US_CITIZEN">US Citizen</option>
               <option value="GREEN_CARD">Green Card</option>
               <option value="TN">TN Visa</option>
               <option value="OPT">F-1 OPT</option>
               <option value="REQUIRES_SPONSORSHIP">Requires Visa Sponsorship</option>
+              <option value="NONE">Not applying in US (filter out)</option>
             </select>
           </div>
 
@@ -213,32 +239,24 @@ export default function PreferencesPage() {
               onChange={(e) => setCaAuth(e.target.value)}
               className="mt-1 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-[#111114]"
             >
-              <option value="NONE">None - Not applying in Canada</option>
+              <option value="ANY">Open - No restriction</option>
               <option value="CA_CITIZEN">Canadian Citizen</option>
               <option value="PR">Permanent Resident</option>
               <option value="PGWP">PGWP / Open Work Permit</option>
               <option value="STUDY_PERMIT">Study Permit (Co-op)</option>
               <option value="LMIA_NEEDED">LMIA Needed</option>
+              <option value="NONE">Not applying in Canada (filter out)</option>
             </select>
           </div>
         </div>
 
-        <div>
-          <label className="text-xs font-semibold uppercase text-zinc-500">Automation Mode</label>
-          <select
-            value={mode}
-            onChange={(e) => setMode(e.target.value as Prefs["automation_mode"])}
-            className="mt-1 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-[#111114]"
-          >
-            <option value="MANUAL">Manual - Tailor &amp; download resumes yourself</option>
-            <option value="REVIEW">Review Mode (Recommended) - Inspect diffs &amp; approve 1-by-1</option>
-            <option value="HYBRID">Hybrid - Auto-apply &ge; 80 score, review borderline</option>
-            <option value="AUTO">Full Auto - Continuous capped daily submissions</option>
-          </select>
-        </div>
-
-        <button type="submit" className="btn-brand rounded-lg px-6 py-2.5 text-sm font-semibold text-white">
-          Save Hard-Filters
+        <button
+          type="submit"
+          disabled={saving}
+          className="btn-brand inline-flex items-center gap-1.5 rounded-lg px-6 py-2.5 text-sm font-semibold text-white disabled:opacity-50"
+        >
+          {saving && <Loader2 className="h-4 w-4 animate-spin" />}
+          {saving ? "Saving..." : "Save Filters"}
         </button>
       </form>
     </div>

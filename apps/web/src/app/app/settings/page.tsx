@@ -19,6 +19,7 @@ interface MeResponse {
   id: string;
   email: string;
   full_name: string;
+  email_verified: boolean;
   created_at: string;
 }
 
@@ -31,7 +32,6 @@ interface ProfileResponse {
   portfolio_url: string;
   headline: string;
   plan_code: string;
-  credit_balance: number;
 }
 
 export default function AccountSettingsPage() {
@@ -64,6 +64,8 @@ export default function AccountSettingsPage() {
 
   // Email verification & GDPR
   const [verifyMsg, setVerifyMsg] = useState("");
+  const [verifyErr, setVerifyErr] = useState("");
+  const [sendingVerify, setSendingVerify] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [deleteConfirm, setDeleteConfirm] = useState("");
   const [deletingAcct, setDeletingAcct] = useState(false);
@@ -91,15 +93,30 @@ export default function AccountSettingsPage() {
       const vt = new URLSearchParams(window.location.search).get("verify_token");
       if (vt) {
         apiFetch("/api/v1/auth/verify-email", { method: "POST", body: JSON.stringify({ token: vt }) })
-          .then(() => setVerifyMsg("Email verified!"))
-          .catch(() => undefined);
+          .then(() => {
+            setVerifyMsg("Email verified!");
+            setMe((prev) => (prev ? { ...prev, email_verified: true } : prev));
+            window.history.replaceState({}, "", "/app/settings");
+          })
+          .catch((err) => {
+            setVerifyErr(err instanceof Error ? err.message : "Invalid or expired verification link.");
+          });
       }
     }
   }, []);
 
   const sendVerifyEmail = async () => {
-    await apiFetch("/api/v1/auth/send-verification", { method: "POST" });
-    setVerifyMsg("Verification email sent - check your inbox.");
+    setSendingVerify(true);
+    setVerifyMsg("");
+    setVerifyErr("");
+    try {
+      await apiFetch("/api/v1/auth/send-verification", { method: "POST" });
+      setVerifyMsg("Verification email sent - check your inbox.");
+    } catch (err) {
+      setVerifyErr(err instanceof Error ? err.message : "Could not send verification email.");
+    } finally {
+      setSendingVerify(false);
+    }
   };
 
   const exportData = async () => {
@@ -404,7 +421,9 @@ export default function AccountSettingsPage() {
           </div>
           <div className="rounded-xl bg-zinc-50 p-3 dark:bg-[#09090b]/70">
             <div className="text-[11px] font-semibold uppercase text-zinc-500">Current Plan</div>
-            <div className="mt-0.5 font-semibold uppercase text-indigo-600 dark:text-indigo-400">{planCode}</div>
+            <div className="mt-0.5 font-semibold uppercase text-indigo-600 dark:text-indigo-400">
+              {planCode.startsWith("pro") || planCode.startsWith("power") ? "PRO" : "FREE"}
+            </div>
           </div>
         </div>
 
@@ -425,19 +444,34 @@ export default function AccountSettingsPage() {
 
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-zinc-100 pt-4 dark:border-zinc-800">
           <div className="text-xs text-zinc-500">
-            {verifyMsg ? (
-              <span className="font-semibold text-emerald-600">{verifyMsg}</span>
+            {verifyErr ? (
+              <span className="font-semibold text-rose-600 dark:text-rose-400">{verifyErr}</span>
+            ) : me?.email_verified ? (
+              <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-600 dark:text-emerald-400">
+                <CheckCircle2 className="h-4 w-4" />
+                {verifyMsg || "Your email address is verified."}
+              </span>
+            ) : verifyMsg ? (
+              <span className="font-semibold text-emerald-600 dark:text-emerald-400">{verifyMsg}</span>
             ) : (
               "Verify your email address to enable account alerts and password recovery."
             )}
           </div>
-          <button
-            type="button"
-            onClick={sendVerifyEmail}
-            className="inline-flex items-center gap-1.5 rounded-full border border-zinc-300 px-4 py-1.5 text-xs font-semibold hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-800"
-          >
-            <MailCheck className="h-3.5 w-3.5" /> Send Verification Email
-          </button>
+          {me?.email_verified ? (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+              <CheckCircle2 className="h-3.5 w-3.5" /> Verified
+            </span>
+          ) : (
+            <button
+              type="button"
+              onClick={sendVerifyEmail}
+              disabled={sendingVerify}
+              className="inline-flex items-center gap-1.5 rounded-full border border-zinc-300 px-4 py-1.5 text-xs font-semibold hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:hover:bg-zinc-800"
+            >
+              {sendingVerify ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <MailCheck className="h-3.5 w-3.5" />}
+              {sendingVerify ? "Sending..." : "Send Verification Email"}
+            </button>
+          )}
         </div>
       </div>
 
