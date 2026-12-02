@@ -65,10 +65,19 @@ export default function AccountSettingsPage() {
 
   const [loggingOutAll, setLoggingOutAll] = useState(false);
 
-  // Extension tokens, Email verification & GDPR
+  // Extension & MCP tokens, Email verification & GDPR
   const [extTokens, setExtTokens] = useState<Array<{ id: string; label: string; created_at: string }>>([]);
   const [newExtToken, setNewExtToken] = useState<string | null>(null);
   const [extBusy, setExtBusy] = useState(false);
+  const [mcpTestBusy, setMcpTestBusy] = useState(false);
+  const [mcpTestResult, setMcpTestResult] = useState<{
+    ok: boolean;
+    message: string;
+    toolsCount?: number;
+    latencyMs?: number;
+  } | null>(null);
+  const [copiedMcpCfg, setCopiedMcpCfg] = useState(false);
+  const [originUrl, setOriginUrl] = useState("https://smartresume.dev");
   const [verifyMsg, setVerifyMsg] = useState("");
   const [exporting, setExporting] = useState(false);
   const [deleteConfirm, setDeleteConfirm] = useState("");
@@ -96,6 +105,7 @@ export default function AccountSettingsPage() {
       .catch(() => undefined);
 
     if (typeof window !== "undefined") {
+      setOriginUrl(window.location.origin);
       const vt = new URLSearchParams(window.location.search).get("verify_token");
       if (vt) {
         apiFetch("/api/v1/auth/verify-email", { method: "POST", body: JSON.stringify({ token: vt }) })
@@ -105,17 +115,69 @@ export default function AccountSettingsPage() {
     }
   }, []);
 
-  const generateExtToken = async () => {
+  const generateExtToken = async (label = "Chrome Extension") => {
     setExtBusy(true);
     try {
       const created = await apiFetch<{ id: string; label: string; token: string; created_at: string }>(
         "/api/v1/auth/extension-token",
-        { method: "POST", body: JSON.stringify({ label: "Chrome Extension" }) }
+        { method: "POST", body: JSON.stringify({ label }) }
       );
       setNewExtToken(created.token);
       setExtTokens((prev) => [{ id: created.id, label: created.label, created_at: created.created_at }, ...prev]);
     } finally {
       setExtBusy(false);
+    }
+  };
+
+  const testMcpConnection = async () => {
+    setMcpTestBusy(true);
+    setMcpTestResult(null);
+    const t0 = performance.now();
+    try {
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (newExtToken) {
+        headers.Authorization = `Bearer ${newExtToken}`;
+      }
+      const listResp = await fetch("/mcp", {
+        method: "POST",
+        credentials: "include",
+        headers,
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+      });
+      const listJson = await listResp.json();
+      const toolsCount = Array.isArray(listJson?.result?.tools) ? listJson.result.tools.length : 0;
+
+      const balResp = await fetch("/mcp", {
+        method: "POST",
+        credentials: "include",
+        headers,
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 2,
+          method: "tools/call",
+          params: { name: "get_credit_balance", arguments: {} },
+        }),
+      });
+      const balJson = await balResp.json();
+      const latencyMs = Math.round(performance.now() - t0);
+      if (balJson?.error) {
+        setMcpTestResult({ ok: false, message: balJson.error.message || "MCP auth check failed" });
+      } else {
+        const balance = balJson?.result?.structuredContent?.credit_balance ?? balJson?.result?.content?.[0]?.json?.credit_balance;
+        setMcpTestResult({
+          ok: true,
+          toolsCount,
+          latencyMs,
+          message: `Connected to /mcp (${toolsCount} tools, ${balance ?? 0} credits, ${latencyMs}ms)`,
+        });
+      }
+    } catch (err) {
+      setMcpTestResult({
+        ok: false,
+        message: err instanceof Error ? err.message : "Unable to reach /mcp",
+      });
+    } finally {
+      setMcpTestBusy(false);
     }
   };
 
@@ -472,42 +534,132 @@ export default function AccountSettingsPage() {
         </div>
       </div>
 
-      {/* Section 4: Chrome Extension API Tokens */}
-      <div className="rounded-xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-[#111114]">
+      {/* Section 4: Remote MCP Server (/mcp) + Personal API Tokens */}
+      <div className="space-y-4 rounded-xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-[#111114]">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Puzzle className="h-4 w-4 text-indigo-600" />
-            <h2 className="font-bold">Chrome Extension API Token</h2>
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Puzzle className="h-4 w-4 text-indigo-600" />
+              <h2 className="font-bold">Remote MCP Server (/mcp) &amp; API Tokens</h2>
+              <span
+                className={`rounded-md px-2 py-0.5 text-[10px] font-semibold uppercase ${
+                  planCode.startsWith("power")
+                    ? "border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
+                    : "border border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                }`}
+              >
+                {planCode.startsWith("power") ? "Ultra Read + Write Active" : "Read-Only (Ultra unlocks Write)"}
+              </span>
+            </div>
+            <p className="mt-1 text-xs text-zinc-500">
+              Connect Claude Desktop, Cursor, Antigravity, or the Chrome Extension using a personal Bearer token (<code>sr_ext_...</code>).
+            </p>
           </div>
-          <button
-            type="button"
-            onClick={generateExtToken}
-            disabled={extBusy}
-            className="btn-brand inline-flex items-center gap-1.5 rounded-lg px-4 py-1.5 text-xs font-semibold text-white"
-          >
-            {extBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <KeyRound className="h-3.5 w-3.5" />}
-            Generate Extension Token
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={testMcpConnection}
+              disabled={mcpTestBusy}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-xs font-medium text-zinc-800 hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+            >
+              {mcpTestBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
+              Test /mcp Connection
+            </button>
+            <button
+              type="button"
+              onClick={() => generateExtToken("MCP / Extension Token")}
+              disabled={extBusy}
+              className="btn-brand inline-flex items-center gap-1.5 rounded-lg px-4 py-1.5 text-xs font-semibold text-white"
+            >
+              {extBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <KeyRound className="h-3.5 w-3.5" />}
+              Generate API / MCP Token
+            </button>
+          </div>
         </div>
-        <p className="mt-1 text-xs text-zinc-500">
-          Paste this personal token into the SmartResume Chrome Extension popup to autofill Workday, Greenhouse, Lever, and LinkedIn forms.
-        </p>
+
+        {mcpTestResult && (
+          <div
+            className={`rounded-lg border px-3.5 py-2 text-xs font-medium ${
+              mcpTestResult.ok
+                ? "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300"
+                : "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300"
+            }`}
+          >
+            {mcpTestResult.message}
+          </div>
+        )}
+
+        <div className="rounded-xl border border-zinc-200 bg-zinc-50/70 p-3.5 text-xs dark:border-zinc-800 dark:bg-[#09090b]/70">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-semibold text-zinc-700 dark:text-zinc-300">
+              MCP Client Config (Claude Desktop / Cursor / Antigravity)
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                const cfgJson = JSON.stringify(
+                  {
+                    mcpServers: {
+                      smartresume: {
+                        url: `${originUrl}/mcp`,
+                        headers: {
+                          Authorization: `Bearer ${newExtToken || "<PASTE_YOUR_SR_EXT_TOKEN>"}`,
+                        },
+                      },
+                    },
+                  },
+                  null,
+                  2
+                );
+                navigator.clipboard.writeText(cfgJson);
+                setCopiedMcpCfg(true);
+                setTimeout(() => setCopiedMcpCfg(false), 1800);
+              }}
+              className="inline-flex items-center gap-1 rounded-md border border-zinc-300 bg-white px-2.5 py-1 text-[11px] font-medium text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200"
+            >
+              <Copy className="h-3 w-3" />
+              {copiedMcpCfg ? "Copied Config!" : "Copy MCP JSON"}
+            </button>
+          </div>
+          <pre className="mt-2 overflow-x-auto rounded-lg bg-zinc-950 p-3 font-mono-code text-[11px] text-zinc-200">
+{JSON.stringify(
+  {
+    mcpServers: {
+      smartresume: {
+        url: `${originUrl}/mcp`,
+        headers: {
+          Authorization: `Bearer ${newExtToken || "<PASTE_YOUR_SR_EXT_TOKEN>"}`,
+        },
+      },
+    },
+  },
+  null,
+  2
+)}
+          </pre>
+          <p className="mt-2 text-[11px] text-zinc-500">
+            Endpoint: <code>{originUrl}/mcp</code> · 13 tools: <code>get_experience_graph</code>,{" "}
+            <code>list_tailored_resumes</code>, <code>tailor_resume</code>, <code>generate_cover_letter</code>,{" "}
+            <code>search_jobs</code>, <code>list_inbox_replies</code>, <code>list_answers</code>,{" "}
+            <code>upsert_answer</code>, <code>ats_scan</code>, and more.
+          </p>
+        </div>
 
         {newExtToken && (
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs dark:border-emerald-900 dark:bg-emerald-950/40">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs dark:border-emerald-900 dark:bg-emerald-950/40">
             <code className="break-all font-mono font-bold text-emerald-800 dark:text-emerald-300">{newExtToken}</code>
             <button
               type="button"
               onClick={() => navigator.clipboard.writeText(newExtToken)}
               className="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-3 py-1 font-semibold text-white"
             >
-              <Copy className="h-3 w-3" /> Copy Once
+              <Copy className="h-3 w-3" /> Copy Token Once
             </button>
           </div>
         )}
 
         {extTokens.length > 0 && (
-          <div className="mt-3 space-y-1.5">
+          <div className="space-y-1.5">
             {extTokens.map((t) => (
               <div
                 key={t.id}
