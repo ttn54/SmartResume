@@ -19,7 +19,6 @@ interface MeResponse {
   id: string;
   email: string;
   full_name: string;
-  inbox_alias: string;
   created_at: string;
 }
 
@@ -398,14 +397,10 @@ export default function AccountSettingsPage() {
           <h2 className="font-bold">Account &amp; Sessions</h2>
         </div>
 
-        <div className="mt-4 grid gap-3 text-sm sm:grid-cols-3">
+        <div className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
           <div className="rounded-xl bg-zinc-50 p-3 dark:bg-[#09090b]/70">
             <div className="text-[11px] font-semibold uppercase text-zinc-500">Email</div>
             <div className="mt-0.5 truncate font-medium">{me?.email || "-"}</div>
-          </div>
-          <div className="rounded-xl bg-zinc-50 p-3 dark:bg-[#09090b]/70">
-            <div className="text-[11px] font-semibold uppercase text-zinc-500">Smart Inbox Alias</div>
-            <div className="mt-0.5 truncate font-mono-code text-xs">{me?.inbox_alias || "-"}</div>
           </div>
           <div className="rounded-xl bg-zinc-50 p-3 dark:bg-[#09090b]/70">
             <div className="text-[11px] font-semibold uppercase text-zinc-500">Current Plan</div>
@@ -433,7 +428,7 @@ export default function AccountSettingsPage() {
             {verifyMsg ? (
               <span className="font-semibold text-emerald-600">{verifyMsg}</span>
             ) : (
-              "Verify your email address to enable Smart Inbox forwarding and daily job alerts."
+              "Verify your email address to enable account alerts and password recovery."
             )}
           </div>
           <button

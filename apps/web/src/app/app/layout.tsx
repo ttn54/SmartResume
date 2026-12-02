@@ -46,7 +46,7 @@ const NAV_GROUPS = [
       { href: "/app/jobs", label: "Job Search", icon: Briefcase },
       { href: "/app/review-queue", label: "Review Queue", icon: FileCheck2 },
       { href: "/app/applications", label: "Applications", icon: Kanban },
-      { href: "/app/inbox", label: "Smart Inbox", icon: Inbox },
+      { href: "/app/inbox", label: "Reply Assistant", icon: Inbox },
     ],
   },
   {

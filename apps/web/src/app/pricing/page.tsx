@@ -50,7 +50,7 @@ const PLANS = [
     features: [
       "Everything in Pro",
       "250 non-expiring credits / month",
-      "Smart Reply Inbox with AI email triage & custom reply drafts",
+      "AI Reply Assistant for recruiter email triage, Kanban sync & reply drafts",
       "AI Answer Library grounded in your Master CV",
       "Prorated instant upgrades & formal Stripe PDF invoices",
       "One-click self-serve cancel - permanent data access",

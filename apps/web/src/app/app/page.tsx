@@ -19,7 +19,7 @@ interface KitLite {
 }
 
 export default function DashboardPage() {
-  const [user, setUser] = useState<{ full_name: string; inbox_alias: string } | null>(null);
+  const [user, setUser] = useState<{ full_name: string } | null>(null);
   const [profile, setProfile] = useState<{ credit_balance: number; plan_code: string } | null>(null);
   const [hasCv, setHasCv] = useState(false);
   const [kits, setKits] = useState<KitLite[]>([]);
@@ -27,7 +27,7 @@ export default function DashboardPage() {
 
   useEffect(() => {
     Promise.all([
-      apiFetch<{ full_name: string; inbox_alias: string }>("/api/v1/auth/me"),
+      apiFetch<{ full_name: string }>("/api/v1/auth/me"),
       apiFetch<{ credit_balance: number; plan_code: string }>("/api/v1/profile"),
       apiFetch<{ has_cv: boolean }>("/api/v1/experience-graph/meta").catch(() => ({ has_cv: false })),
       apiFetch<KitLite[]>("/api/v1/kits").catch(() => []),
@@ -249,16 +249,16 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      {/* Smart Reply Inbox Strip (Restrained) */}
+      {/* AI Reply Assistant Strip */}
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-zinc-200 bg-white px-5 py-4 dark:border-zinc-800 dark:bg-[#111114]">
         <div className="flex items-center gap-3">
           <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-200 bg-zinc-50 text-zinc-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300">
             <Mail className="h-4 w-4" />
           </span>
           <div>
-            <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">Smart Reply Alias</div>
-            <div className="font-mono-code text-xs font-medium text-zinc-900 dark:text-zinc-100">
-              {user?.inbox_alias || "provisioning..."}
+            <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">AI Reply Assistant</div>
+            <div className="text-xs font-medium text-zinc-900 dark:text-zinc-100">
+              Paste any recruiter email to auto-update Applications Kanban and draft a tailored reply.
             </div>
           </div>
         </div>
@@ -266,7 +266,7 @@ export default function DashboardPage() {
           href="/app/inbox"
           className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-3.5 py-1.5 text-xs font-medium text-zinc-800 transition hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
         >
-          Open Inbox <ArrowRight className="h-3.5 w-3.5" />
+          Open Reply Assistant <ArrowRight className="h-3.5 w-3.5" />
         </Link>
       </div>
     </div>

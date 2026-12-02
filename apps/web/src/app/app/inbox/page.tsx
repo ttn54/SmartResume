@@ -8,7 +8,6 @@ import {
   Copy,
   ExternalLink,
   Loader2,
-  Mail,
   Pencil,
   RefreshCw,
   Save,
@@ -19,6 +18,13 @@ import {
 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 
+function extractBareEmail(raw: string): string {
+  const angleMatch = raw.match(/<([^<>\s]+@[^<>\s]+)>/);
+  if (angleMatch) return angleMatch[1].trim();
+  const emailMatch = raw.match(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/i);
+  return emailMatch ? emailMatch[0].trim() : "";
+}
+
 interface InboxMessage {
   id: string;
   match_id?: string | null;
@@ -27,16 +33,14 @@ interface InboxMessage {
   body_snippet: string;
   classification: string;
   draft_reply?: string;
-  forwarded_at: string | null;
   received_at: string;
 }
 
 interface InboxData {
-  inbox_alias: string;
-  forwards_to: string;
-  webhook_configured?: boolean;
   messages: InboxMessage[];
 }
+
+type ReplyTone = "professional" | "enthusiastic" | "concise";
 
 const TAG_FILTERS = [
   "ALL",
@@ -59,10 +63,12 @@ const TAG_COLORS: Record<string, string> = {
 
 export default function InboxPage() {
   const [data, setData] = useState<InboxData | null>(null);
-  const [showTriageForm, setShowTriageForm] = useState(false);
+  const [showComposer, setShowComposer] = useState(true);
   const [senderInput, setSenderInput] = useState("");
   const [subjectInput, setSubjectInput] = useState("");
   const [bodyInput, setBodyInput] = useState("");
+  const [composeTone, setComposeTone] = useState<ReplyTone>("professional");
+  const [composeHint, setComposeHint] = useState("");
   const [triaging, setTriaging] = useState(false);
   const [simulating, setSimulating] = useState(false);
   const [statusMsg, setStatusMsg] = useState("");
@@ -75,7 +81,7 @@ export default function InboxPage() {
   // Per-message AI draft controls
   const [editingDraftId, setEditingDraftId] = useState<string | null>(null);
   const [draftEdits, setDraftEdits] = useState<Record<string, string>>({});
-  const [draftTone, setDraftTone] = useState<Record<string, "professional" | "enthusiastic" | "concise">>({});
+  const [draftTone, setDraftTone] = useState<Record<string, ReplyTone>>({});
   const [draftHint, setDraftHint] = useState<Record<string, string>>({});
   const [regenId, setRegenId] = useState<string | null>(null);
   const [savingDraftId, setSavingDraftId] = useState<string | null>(null);
@@ -91,7 +97,7 @@ export default function InboxPage() {
 
   const triageRealEmail = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!senderInput.trim() || !subjectInput.trim() || !bodyInput.trim()) return;
+    if (!bodyInput.trim()) return;
     setTriaging(true);
     setStatusMsg("");
     setIsError(false);
@@ -106,17 +112,19 @@ export default function InboxPage() {
           sender: senderInput.trim(),
           subject: subjectInput.trim(),
           body: bodyInput.trim(),
+          tone: composeTone,
+          instruction: composeHint.trim(),
         }),
       });
       setSenderInput("");
       setSubjectInput("");
       setBodyInput("");
-      setShowTriageForm(false);
+      setComposeHint("");
       const syncNote =
         res.kanban_updated_to && res.linked_company
-          ? ` and updated ${res.linked_company} on Applications Kanban to ${res.kanban_updated_to}`
+          ? ` and moved ${res.linked_company} on Applications Kanban to ${res.kanban_updated_to}`
           : "";
-      setStatusMsg(`Triaged as ${res.classification}${syncNote} and generated an AI reply draft.`);
+      setStatusMsg(`Classified as ${res.classification.replace("_", " ")}${syncNote} and generated an AI reply draft.`);
       load();
     } catch (err) {
       setIsError(true);
@@ -135,11 +143,11 @@ export default function InboxPage() {
         method: "POST",
         body: JSON.stringify({}),
       });
-      setStatusMsg("Added sample recruiter interview invite with AI draft reply.");
+      setStatusMsg("Added sample recruiter interview invite with AI reply draft.");
       load();
     } catch (err) {
       setIsError(true);
-      setStatusMsg(err instanceof Error ? err.message : "Simulation failed");
+      setStatusMsg(err instanceof Error ? err.message : "Failed to load sample");
     } finally {
       setSimulating(false);
     }
@@ -238,10 +246,10 @@ export default function InboxPage() {
       <div className="flex flex-wrap items-end justify-between gap-3 border-b border-zinc-200 pb-4 dark:border-zinc-800">
         <div>
           <h1 className="text-xl font-semibold tracking-tight text-zinc-950 dark:text-white">
-            Smart Reply Inbox
+            AI Reply Assistant
           </h1>
           <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
-            Triage recruiter emails, auto-update your Applications Kanban board, and generate tailored AI reply drafts.
+            Paste any recruiter email from Gmail or Outlook to classify it, auto-update Applications Kanban, and draft a tailored reply.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -252,16 +260,15 @@ export default function InboxPage() {
             className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
           >
             {simulating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
-            Sample Invite
+            Try Sample Invite
           </button>
           <button
             type="button"
-            onClick={() => setShowTriageForm((v) => !v)}
-            className="btn-brand inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium text-white"
+            onClick={() => setShowComposer((v) => !v)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
           >
-            <Send className="h-3.5 w-3.5" />
-            Paste &amp; Triage Email
-            {showTriageForm ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+            {showComposer ? "Hide Composer" : "New Recruiter Email"}
+            {showComposer ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
           </button>
         </div>
       </div>
@@ -278,82 +285,73 @@ export default function InboxPage() {
         </div>
       )}
 
-      {data && (
-        <div className="rounded-xl border border-zinc-200 bg-white p-4 text-xs dark:border-zinc-800 dark:bg-[#111114]">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2 font-medium text-zinc-900 dark:text-zinc-100">
-              <Mail className="h-4 w-4 text-zinc-500" />
-              <span>Smart Alias:</span>
-              <code className="rounded bg-zinc-100 px-2 py-0.5 font-mono-code text-[11px] dark:bg-zinc-800">
-                {data.inbox_alias}
-              </code>
-              <button
-                type="button"
-                onClick={() => copyText("alias", data.inbox_alias)}
-                className="rounded-md border border-zinc-200 bg-zinc-50 px-2 py-0.5 text-[11px] font-medium text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
-              >
-                {copiedId === "alias" ? "Copied" : "Copy"}
-              </button>
-            </div>
-            <span
-              className={`rounded-md border px-2 py-0.5 text-[11px] font-medium ${
-                data.webhook_configured
-                  ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
-                  : "border-zinc-200 bg-zinc-50 text-zinc-600 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-400"
-              }`}
-            >
-              {data.webhook_configured
-                ? "Auto-Inbound Webhook Active"
-                : "Manual Paste Active (Optional MX Webhook Ready)"}
-            </span>
-          </div>
-          <div className="mt-1.5 text-[11px] text-zinc-500">
-            Forwards to <strong>{data.forwards_to}</strong> · Webhook endpoint:{" "}
-            <code>POST /api/v1/inbox/webhook/inbound</code> (Cloudflare Email Routing / Resend Inbound + HMAC)
-          </div>
-        </div>
-      )}
-
-      {showTriageForm && (
+      {showComposer && (
         <form
           onSubmit={triageRealEmail}
-          className="space-y-3 rounded-xl border border-zinc-300 bg-white p-5 shadow-2xs dark:border-zinc-700 dark:bg-[#111114]"
+          className="space-y-3 rounded-xl border border-zinc-200 bg-white p-5 shadow-2xs dark:border-zinc-800 dark:bg-[#111114]"
         >
-          <div className="text-xs font-semibold text-zinc-900 dark:text-white">
-            Paste Any Recruiter Email for Instant AI Triage, Kanban Sync &amp; Custom Reply Draft
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="text-xs font-semibold text-zinc-900 dark:text-white">
+              Paste Recruiter Email
+            </div>
+            <div className="flex items-center gap-1">
+              {(["professional", "enthusiastic", "concise"] as const).map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => setComposeTone(t)}
+                  className={`rounded-md border px-2 py-0.5 text-[11px] font-medium capitalize transition ${
+                    composeTone === t
+                      ? "border-zinc-900 bg-zinc-950 text-white dark:border-white dark:bg-white dark:text-zinc-950"
+                      : "border-zinc-200 bg-zinc-50 text-zinc-600 hover:bg-zinc-100 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300"
+                  }`}
+                >
+                  {t}
+                </button>
+              ))}
+            </div>
           </div>
-          <div className="grid gap-3 md:grid-cols-2">
-            <input
-              required
-              value={senderInput}
-              onChange={(e) => setSenderInput(e.target.value)}
-              placeholder="From (e.g. recruiter@brave.com)"
-              className="rounded-lg border border-zinc-300 bg-transparent px-3 py-2 text-xs dark:border-zinc-700"
-            />
-            <input
-              required
-              value={subjectInput}
-              onChange={(e) => setSubjectInput(e.target.value)}
-              placeholder="Subject (e.g. Next steps: SWE Intern Interview at Brave)"
-              className="rounded-lg border border-zinc-300 bg-transparent px-3 py-2 text-xs dark:border-zinc-700"
-            />
-          </div>
+
           <textarea
             required
-            rows={4}
+            rows={5}
             value={bodyInput}
             onChange={(e) => setBodyInput(e.target.value)}
-            placeholder="Paste the recruiter email body here..."
+            placeholder="Paste the recruiter email here (you can include From: and Subject: lines from Gmail and we will extract them automatically)..."
             className="w-full rounded-lg border border-zinc-300 bg-transparent p-3 text-xs leading-relaxed dark:border-zinc-700"
           />
-          <button
-            type="submit"
-            disabled={triaging}
-            className="btn-brand inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-medium text-white disabled:opacity-50"
-          >
-            {triaging ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
-            {triaging ? "Classifying & Drafting..." : "Classify & Generate AI Reply"}
-          </button>
+
+          <div className="grid gap-3 md:grid-cols-2">
+            <input
+              value={senderInput}
+              onChange={(e) => setSenderInput(e.target.value)}
+              placeholder="Sender email (optional, e.g. recruiter@brave.com)"
+              className="rounded-lg border border-zinc-200 bg-transparent px-3 py-2 text-xs dark:border-zinc-800"
+            />
+            <input
+              value={subjectInput}
+              onChange={(e) => setSubjectInput(e.target.value)}
+              placeholder="Subject (optional, auto-detected if blank)"
+              className="rounded-lg border border-zinc-200 bg-transparent px-3 py-2 text-xs dark:border-zinc-800"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <input
+              value={composeHint}
+              onChange={(e) => setComposeHint(e.target.value)}
+              placeholder="Optional note for AI (e.g. Available Thu/Fri 1-4pm PT, ask about team tech stack)"
+              className="min-w-[240px] flex-1 rounded-lg border border-zinc-200 bg-transparent px-3 py-2 text-xs dark:border-zinc-800"
+            />
+            <button
+              type="submit"
+              disabled={triaging || !bodyInput.trim()}
+              className="btn-brand inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-medium text-white disabled:opacity-50"
+            >
+              {triaging ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
+              {triaging ? "Drafting Reply..." : "Classify & Draft Reply"}
+            </button>
+          </div>
         </form>
       )}
 
@@ -397,9 +395,12 @@ export default function InboxPage() {
         {filteredMessages.map((m) => {
           const isEditing = editingDraftId === m.id;
           const draftText = isEditing ? (draftEdits[m.id] ?? m.draft_reply ?? "") : (m.draft_reply || "");
-          const mailtoHref = `mailto:${encodeURIComponent(m.sender)}?subject=${encodeURIComponent(
-            m.subject.toLowerCase().startsWith("re:") ? m.subject : `Re: ${m.subject}`
-          )}&body=${encodeURIComponent(draftText)}`;
+          const replyAddress = extractBareEmail(m.sender);
+          const mailtoHref = replyAddress
+            ? `mailto:${encodeURIComponent(replyAddress)}?subject=${encodeURIComponent(
+                m.subject.toLowerCase().startsWith("re:") ? m.subject : `Re: ${m.subject}`
+              )}&body=${encodeURIComponent(draftText)}`
+            : "";
           return (
             <div
               key={m.id}
@@ -455,7 +456,7 @@ export default function InboxPage() {
                       onChange={(e) =>
                         setDraftTone((prev) => ({
                           ...prev,
-                          [m.id]: e.target.value as "professional" | "enthusiastic" | "concise",
+                          [m.id]: e.target.value as ReplyTone,
                         }))
                       }
                       className="rounded-md border border-zinc-300 bg-white px-2 py-1 text-[11px] dark:border-zinc-700 dark:bg-zinc-900"
@@ -501,12 +502,14 @@ export default function InboxPage() {
                           {copiedId === m.id ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
                           {copiedId === m.id ? "Copied" : "Copy"}
                         </button>
-                        <a
-                          href={mailtoHref}
-                          className="inline-flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-medium text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300"
-                        >
-                          <ExternalLink className="h-3 w-3" /> Open in Mail
-                        </a>
+                        {mailtoHref && (
+                          <a
+                            href={mailtoHref}
+                            className="inline-flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-medium text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300"
+                          >
+                            <ExternalLink className="h-3 w-3" /> Open in Mail
+                          </a>
+                        )}
                       </>
                     )}
                   </div>
@@ -556,11 +559,10 @@ export default function InboxPage() {
         })}
 
         {data && filteredMessages.length === 0 && (
-          <div className="rounded-xl border border-dashed border-zinc-300 p-10 text-center text-xs text-zinc-500 dark:border-zinc-700">
+          <div className="rounded-xl border border-dashed border-zinc-300 p-8 text-center text-xs text-zinc-500 dark:border-zinc-700">
             {messages.length === 0 ? (
               <>
-                No employer replies yet. Click <strong>Paste &amp; Triage Email</strong> above to classify any real
-                recruiter email and draft a reply, or try <strong>Sample Invite</strong>.
+                No saved recruiter emails yet. Paste any recruiter email above or click <strong>Try Sample Invite</strong> to see how it works.
               </>
             ) : (
               <>No messages match the current filter.</>
