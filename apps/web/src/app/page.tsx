@@ -50,9 +50,128 @@ const METRICS = [
   { value: "100%", label: "Permanent candidate-owned export history" },
 ];
 
+const WORKFLOW_STEPS = [
+  {
+    step: "STEP 01",
+    title: "Upload Your Master CV Once",
+    detail:
+      "Upload any PDF, DOCX, TXT, or resume image (and optionally import public GitHub repositories) to build a single verified Experience Graph.",
+  },
+  {
+    step: "STEP 02",
+    title: "Paste Any Job URL or Search Live Roles",
+    detail:
+      "Drop in a direct job posting link or browse live company boards. SmartResume scores your honest fit, ranks your strongest projects, and rewrites bullets using only verified claims.",
+  },
+  {
+    step: "STEP 03",
+    title: "Export 1-Page PDF, Cover Letter & Track",
+    detail:
+      "Download a print-ready 1-page PDF, DOCX, or 5-file Application Packet .zip, publish a tracked /r/{slug} link, and track stages on your Applications Kanban board.",
+  },
+];
+
+const COMPARISON_ROWS = [
+  {
+    feature: "Zero hallucinated skills or invented metrics",
+    smartresume: "Strict citation grounding + honest gap list",
+    chatgpt: "Frequently invents tools & numbers you never used",
+  },
+  {
+    feature: "Strict 1-page US Letter PDF formatting",
+    smartresume: "4 executive templates with automatic 1-page fit",
+    chatgpt: "Plain text output requiring manual Word/LaTeX cleanup",
+  },
+  {
+    feature: "Live ATS keyword audit & inline bullet editor",
+    smartresume: "Real-time score recalculation as you edit",
+    chatgpt: "No deterministic ATS parser or visual diff",
+  },
+  {
+    feature: "Persistent profile + GitHub project ranking",
+    smartresume: "One Experience Graph reused across every role",
+    chatgpt: "Re-paste your resume and projects in every new chat",
+  },
+  {
+    feature: "End-to-end application workflow",
+    smartresume: "5-file .zip packet, /r/{slug} analytics, Kanban & STAR coach",
+    chatgpt: "Disconnected chat threads with no tracking or exports",
+  },
+];
+
+const FAQS = [
+  {
+    q: "Will SmartResume ever invent skills or experience I do not have?",
+    a: "Never in Grounded Mode. Every tailored bullet and skill must trace directly to your verified Experience Graph. Missing job requirements are flagged transparently in an honest gaps list rather than fabricated on your resume.",
+  },
+  {
+    q: "What is Stretch + Study Guide mode?",
+    a: "When you want to apply to ambitious roles where you are missing 1 to 3 adjacent skills, optional Stretch mode highlights transferable framing and generates a structured interview study guide so you know exactly what to prepare before your call.",
+  },
+  {
+    q: "Does every resume really fit on 1 page?",
+    a: "Yes. Our PDF renderer automatically balances typography and spacing on US Letter so your tailored resume stays crisp, scannable, and strictly 1 page across LaTeX SWE, Harvard, Modern, and Classic layouts.",
+  },
+  {
+    q: "Does SmartResume work outside software engineering?",
+    a: "Yes. SmartResume automatically adapts keyword extraction, cover letters, and STAR mock interviews across software engineering, finance, healthcare, retail operations, sales, marketing, and internships.",
+  },
+  {
+    q: "How does Pro billing and cancellation work?",
+    a: "Start free with 10 tailored resumes, 5 cover letters, and 2 mock interviews per month. Pro is $10/month ($8/month billed annually) for unlimited access, cancels in one click inside Stripe Billing Portal, and never locks you out of your previously generated exports.",
+  },
+  {
+    q: "Can I export or permanently delete all of my data?",
+    a: "Yes. From Account Settings you can download a full JSON archive of your profile, Experience Graph, kits, and application history, or permanently delete your account and all stored files in one click.",
+  },
+];
+
+const JSON_LD = [
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    name: "SmartResume",
+    url: "https://smartresume.dev",
+    applicationCategory: "BusinessApplication",
+    operatingSystem: "Web",
+    description:
+      "Fact-grounded AI resume tailoring platform with strict 1-page PDF templates, live ATS keyword audits, formal cover letters, hosted resume links, and STAR interview coaching.",
+    offers: [
+      {
+        "@type": "Offer",
+        name: "Free Beta",
+        price: "0",
+        priceCurrency: "USD",
+      },
+      {
+        "@type": "Offer",
+        name: "Pro Unlimited",
+        price: "10",
+        priceCurrency: "USD",
+      },
+    ],
+  },
+  {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    mainEntity: FAQS.map((item) => ({
+      "@type": "Question",
+      name: item.q,
+      acceptedAnswer: {
+        "@type": "Answer",
+        text: item.a,
+      },
+    })),
+  },
+];
+
 export default function HomePage() {
   return (
     <div className="min-h-screen bg-[#fafafa] text-zinc-950 dark:bg-[#09090b] dark:text-zinc-50">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(JSON_LD) }}
+      />
       <PublicNavbar />
 
       {/* Editorial Enterprise Hero */}
@@ -197,6 +316,35 @@ export default function HomePage() {
         </div>
       </section>
 
+      {/* How It Works in 3 Steps */}
+      <section className="mx-auto max-w-6xl px-4 pt-16 sm:px-6 lg:pt-20">
+        <div className="max-w-2xl">
+          <div className="font-mono-code text-[11px] font-medium uppercase tracking-widest text-zinc-500">
+            How It Works
+          </div>
+          <h2 className="mt-2 text-2xl font-semibold tracking-[-0.02em] text-zinc-950 dark:text-white sm:text-3xl">
+            From Master CV to tailored 1-page PDF in under 60 seconds.
+          </h2>
+        </div>
+
+        <div className="mt-8 grid gap-4 md:grid-cols-3">
+          {WORKFLOW_STEPS.map((item) => (
+            <div
+              key={item.step}
+              className="rounded-xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-[#111114]"
+            >
+              <div className="font-mono-code text-[11px] font-semibold tracking-wider text-emerald-700 dark:text-emerald-400">
+                {item.step}
+              </div>
+              <h3 className="mt-2.5 text-base font-semibold tracking-tight text-zinc-950 dark:text-white">
+                {item.title}
+              </h3>
+              <p className="mt-2 text-xs leading-relaxed text-zinc-600 dark:text-zinc-400">{item.detail}</p>
+            </div>
+          ))}
+        </div>
+      </section>
+
       {/* Core Capabilities - Hairline Enterprise Grid */}
       <section className="mx-auto max-w-6xl px-4 py-16 sm:px-6 lg:py-20">
         <div className="max-w-2xl">
@@ -233,8 +381,75 @@ export default function HomePage() {
           })}
         </div>
 
+        {/* SmartResume vs Generic ChatGPT Comparison */}
+        <div className="mt-16">
+          <div className="max-w-2xl">
+            <div className="font-mono-code text-[11px] font-medium uppercase tracking-widest text-zinc-500">
+              Why Not Generic Chat Prompts
+            </div>
+            <h2 className="mt-2 text-2xl font-semibold tracking-[-0.02em] text-zinc-950 dark:text-white sm:text-3xl">
+              SmartResume vs pasting your resume into ChatGPT.
+            </h2>
+          </div>
+
+          <div className="mt-6 overflow-x-auto rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#111114]">
+            <table className="w-full min-w-[600px] border-collapse text-left text-xs">
+              <thead>
+                <tr className="border-b border-zinc-200 bg-zinc-50/80 dark:border-zinc-800 dark:bg-zinc-900/60">
+                  <th className="px-5 py-3.5 font-semibold text-zinc-700 dark:text-zinc-300">Capability</th>
+                  <th className="px-5 py-3.5 font-semibold text-emerald-700 dark:text-emerald-400">SmartResume</th>
+                  <th className="px-5 py-3.5 font-semibold text-zinc-500">Generic ChatGPT</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-zinc-200/80 dark:divide-zinc-800/80">
+                {COMPARISON_ROWS.map((row) => (
+                  <tr key={row.feature}>
+                    <td className="px-5 py-3.5 font-medium text-zinc-900 dark:text-zinc-100">{row.feature}</td>
+                    <td className="px-5 py-3.5 text-zinc-800 dark:text-zinc-200">
+                      <span className="inline-flex items-start gap-2">
+                        <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                        <span>{row.smartresume}</span>
+                      </span>
+                    </td>
+                    <td className="px-5 py-3.5 text-zinc-500 dark:text-zinc-400">
+                      <span className="inline-flex items-start gap-2">
+                        <X className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-500" />
+                        <span>{row.chatgpt}</span>
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        {/* Frequently Asked Questions */}
+        <div className="mt-16">
+          <div className="max-w-2xl">
+            <div className="font-mono-code text-[11px] font-medium uppercase tracking-widest text-zinc-500">
+              FAQ
+            </div>
+            <h2 className="mt-2 text-2xl font-semibold tracking-[-0.02em] text-zinc-950 dark:text-white sm:text-3xl">
+              Straight answers before you sign up.
+            </h2>
+          </div>
+
+          <div className="mt-6 grid gap-4 md:grid-cols-2">
+            {FAQS.map((item) => (
+              <div
+                key={item.q}
+                className="rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-[#111114]"
+              >
+                <h3 className="text-sm font-semibold text-zinc-950 dark:text-white">{item.q}</h3>
+                <p className="mt-2 text-xs leading-relaxed text-zinc-600 dark:text-zinc-400">{item.a}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+
         {/* Bottom Enterprise CTA Banner */}
-        <div className="mt-12 flex flex-wrap items-center justify-between gap-6 rounded-xl border border-zinc-200 bg-white px-7 py-6 dark:border-zinc-800 dark:bg-[#111114]">
+        <div className="mt-14 flex flex-wrap items-center justify-between gap-6 rounded-xl border border-zinc-200 bg-white px-7 py-6 dark:border-zinc-800 dark:bg-[#111114]">
           <div>
             <h3 className="text-lg font-semibold tracking-tight text-zinc-950 dark:text-white">
               Test your resume against any live job posting in 60 seconds.
@@ -285,6 +500,9 @@ export default function HomePage() {
             <Link href="/terms" className="transition hover:text-zinc-950 dark:hover:text-white">
               Terms
             </Link>
+            <a href="mailto:support@smartresume.dev" className="transition hover:text-zinc-950 dark:hover:text-white">
+              support@smartresume.dev
+            </a>
           </div>
         </div>
       </footer>
