@@ -14,7 +14,6 @@ from smartresume.config import Settings
 from smartresume.db.models import User
 from smartresume.db.session import get_db_session
 from smartresume.services.billing_service import (
-    CREDIT_PACKS,
     PRICING_CATALOG,
     BillingService,
     verify_stripe_signature,
@@ -37,15 +36,11 @@ async def public_pricing() -> dict:
     return {
         "currency": "USD",
         "guarantees": [
-            "Non-expiring credits",
-            "Automatic +1 credit refund on failed or closed submissions",
-            "One-click self-serve cancel - permanent free read & export access to your history",
+            "10 free tailored resumes/month with no credit card required",
+            "Zero fabricated skills or unverified claims",
+            "One-click self-serve cancel with permanent free read & export access to your history",
         ],
         "plans": [asdict(p) for p in PRICING_CATALOG],
-        "credit_packs": [
-            {"code": code, "credits": creds, "price_usd": price}
-            for code, (creds, price) in CREDIT_PACKS.items()
-        ],
     }
 
 

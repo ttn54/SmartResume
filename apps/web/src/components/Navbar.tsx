@@ -1,9 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { Moon, Sun } from "lucide-react";
+import { Menu, Moon, Sun, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { BrandMark } from "@/components/BrandMark";
+
+const PUBLIC_NAV_LINKS = [
+  { href: "/start", label: "Live Demo" },
+  { href: "/tools", label: "ATS Tools" },
+  { href: "/pricing", label: "Pricing" },
+  { href: "/app", label: "Workspace" },
+];
 
 export function ThemeToggle() {
   const [dark, setDark] = useState(false);
@@ -34,28 +41,31 @@ export function ThemeToggle() {
 }
 
 export function PublicNavbar() {
+  const [mobileOpen, setMobileOpen] = useState(false);
+
   return (
     <header className="sticky top-0 z-40 border-b border-zinc-200/80 bg-white/90 backdrop-blur-md dark:border-zinc-800/80 dark:bg-zinc-950/90">
       <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-4 sm:px-6">
         <div className="flex items-center gap-8">
-          <Link href="/" className="flex items-center gap-2.5 text-[15px] font-semibold tracking-tight text-zinc-950 dark:text-white">
+          <Link
+            href="/"
+            onClick={() => setMobileOpen(false)}
+            className="flex items-center gap-2.5 text-[15px] font-semibold tracking-tight text-zinc-950 dark:text-white"
+          >
             <BrandMark size={24} />
             <span>SmartResume</span>
           </Link>
 
           <nav className="hidden items-center gap-6 text-[13px] font-medium text-zinc-600 dark:text-zinc-400 md:flex">
-            <Link href="/start" className="transition hover:text-zinc-950 dark:hover:text-white">
-              Live Demo
-            </Link>
-            <Link href="/tools" className="transition hover:text-zinc-950 dark:hover:text-white">
-              ATS Tools
-            </Link>
-            <Link href="/pricing" className="transition hover:text-zinc-950 dark:hover:text-white">
-              Pricing
-            </Link>
-            <Link href="/app" className="transition hover:text-zinc-950 dark:hover:text-white">
-              Workspace
-            </Link>
+            {PUBLIC_NAV_LINKS.map((item) => (
+              <Link
+                key={item.href}
+                href={item.href}
+                className="transition hover:text-zinc-950 dark:hover:text-white"
+              >
+                {item.label}
+              </Link>
+            ))}
           </nav>
         </div>
 
@@ -63,7 +73,7 @@ export function PublicNavbar() {
           <ThemeToggle />
           <Link
             href="/login"
-            className="rounded-lg px-3 py-1.5 text-[13px] font-medium text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-white"
+            className="hidden rounded-lg px-3 py-1.5 text-[13px] font-medium text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-950 sm:inline-flex dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-white"
           >
             Sign in
           </Link>
@@ -73,8 +83,50 @@ export function PublicNavbar() {
           >
             Get started
           </Link>
+          <button
+            type="button"
+            onClick={() => setMobileOpen((v) => !v)}
+            aria-label={mobileOpen ? "Close menu" : "Open menu"}
+            aria-expanded={mobileOpen}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-700 transition hover:bg-zinc-100 md:hidden dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+          >
+            {mobileOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+          </button>
         </div>
       </div>
+
+      {mobileOpen && (
+        <div className="border-t border-zinc-200/80 bg-white px-4 py-3 md:hidden dark:border-zinc-800/80 dark:bg-zinc-950">
+          <nav className="flex flex-col space-y-1 text-sm font-medium text-zinc-700 dark:text-zinc-300">
+            {PUBLIC_NAV_LINKS.map((item) => (
+              <Link
+                key={item.href}
+                href={item.href}
+                onClick={() => setMobileOpen(false)}
+                className="rounded-lg px-3 py-2 transition hover:bg-zinc-100 hover:text-zinc-950 dark:hover:bg-zinc-900 dark:hover:text-white"
+              >
+                {item.label}
+              </Link>
+            ))}
+            <div className="mt-2 flex items-center gap-2 border-t border-zinc-100 pt-3 dark:border-zinc-800/80">
+              <Link
+                href="/login"
+                onClick={() => setMobileOpen(false)}
+                className="flex-1 rounded-lg border border-zinc-300 px-3 py-2 text-center text-xs font-medium text-zinc-800 dark:border-zinc-700 dark:text-zinc-200"
+              >
+                Sign in
+              </Link>
+              <Link
+                href="/signup"
+                onClick={() => setMobileOpen(false)}
+                className="btn-brand flex-1 rounded-lg px-3 py-2 text-center text-xs font-medium"
+              >
+                Create Free Account
+              </Link>
+            </div>
+          </nav>
+        </div>
+      )}
     </header>
   );
 }
