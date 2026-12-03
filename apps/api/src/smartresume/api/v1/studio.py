@@ -641,6 +641,33 @@ async def host_kit(
     return _serialize_hosted(hosted)
 
 
+@router.get("/r/{slug}/meta")
+async def view_hosted_resume_meta(
+    slug: str,
+    session: AsyncSession = Depends(get_db_session),
+) -> dict:
+    """Read-only metadata for OpenGraph link previews without incrementing recruiter view_count."""
+    res = await session.execute(
+        select(HostedResume).where(HostedResume.slug == slug, HostedResume.is_public.is_(True))
+    )
+    hosted = res.scalar_one_or_none()
+    if hosted is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Hosted resume not found.")
+    kit_res = await session.execute(
+        select(ApplicationKit).where(ApplicationKit.id == hosted.kit_id)
+    )
+    kit = kit_res.scalar_one_or_none()
+    if kit is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Resume kit missing.")
+    contact = kit.ai_json.get("contact") or {}
+    return {
+        "slug": hosted.slug,
+        "candidate_name": str(contact.get("full_name") or "").strip(),
+        "role": str(kit.ai_json.get("role") or "").strip(),
+        "company": str(kit.ai_json.get("company") or "").strip(),
+    }
+
+
 @router.get("/r/{slug}")
 async def view_hosted_resume(
     slug: str,

@@ -1,6 +1,19 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { Check, ShieldCheck } from "lucide-react";
 import { PublicNavbar } from "@/components/Navbar";
+
+export const metadata: Metadata = {
+  title: "Pricing",
+  description:
+    "Simple transparent pricing for SmartResume: Free Beta (10 tailored resumes/month) and Pro ($10/month unlimited). Cancel anytime with permanent export access.",
+  openGraph: {
+    title: "Pricing | SmartResume",
+    description:
+      "Start free with 10 tailored resumes/month or upgrade to Pro ($10/mo, $8/mo annual) for unlimited resumes, cover letters, hosted links, and mock interviews.",
+    url: "https://smartresume.dev/pricing",
+  },
+};
 
 const PLANS = [
   {

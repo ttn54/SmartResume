@@ -304,6 +304,12 @@ async def test_phase8_security_hardening_docs_health_upload_rate_limit_and_bot_v
         assert bot_view.status_code == 200
         assert bot_view.json()["view_count"] == 0
 
+        # Read-only OpenGraph metadata endpoint never increments view_count
+        meta_res = await client.get("/api/v1/r/bot-guard-resume/meta")
+        assert meta_res.status_code == 200
+        assert meta_res.json()["role"] == "Backend Engineer"
+        assert meta_res.json()["company"] == "Linear"
+
         li_bot = await client.get(
             "/api/v1/r/bot-guard-resume",
             headers={"User-Agent": "LinkedInBot/1.0 (compatible; Mozilla/5.0)"},
