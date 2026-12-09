@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
   BookOpenCheck,
@@ -30,93 +30,353 @@ const TEMPLATE_OPTIONS: Array<{ id: DemoTemplate; label: string; dot: string }> 
   { id: "classic", label: "Classic", dot: "bg-slate-600" },
 ];
 
-const HERO_EXAMPLES: Record<
-  DemoRole,
-  {
-    tabLabel: string;
-    name: string;
-    contact: string;
-    targetRole: string;
+interface HeroResumeExample {
+  tabLabel: string;
+  name: string;
+  contact: string[];
+  targetRole: string;
+  company: string;
+  atsBefore: number;
+  atsAfter: number;
+  summary: string;
+  skills: Array<{ cat: string; items: string }>;
+  experiences: Array<{
+    title: string;
     company: string;
-    atsBefore: number;
-    atsAfter: number;
-    skillsLabel: string;
-    skillsValue: string;
-    expTitle: string;
-    expCompany: string;
-    expDate: string;
-    originalBullet: string;
-    tailoredParts: Array<{ text: string; bold?: boolean }>;
-    secondBullet: string;
-    education: string;
-    certification: string;
-    matchedKeywords: string[];
-    honestGap: string;
-  }
-> = {
+    location: string;
+    dates: string;
+    bullets: string[];
+  }>;
+  projectSectionTitle: string;
+  project: {
+    name: string;
+    meta: string;
+    date: string;
+    bullets: string[];
+  };
+  education: {
+    school: string;
+    degree: string;
+    location: string;
+    dates: string;
+    coursework: string;
+  };
+  certifications: string[];
+  originalBullet: string;
+  tailoredBulletHtml: string;
+  matchedKeywords: string[];
+  honestGap: string;
+}
+
+const HERO_EXAMPLES: Record<DemoRole, HeroResumeExample> = {
   swe: {
     tabLabel: "Software Engineer",
     name: "Minh Nguyen",
-    contact: "Vancouver, BC | (604) 555-0192 | minh@example.com | github.com/minhdev",
+    contact: ["Vancouver, BC", "(604) 555-0192", "minh.nguyen@example.com", "github.com/minhdev", "linkedin.com/in/minhdev"],
     targetRole: "Backend Engineer",
     company: "Northstar Cloud",
     atsBefore: 58,
     atsAfter: 92,
-    skillsLabel: "Languages & Cloud",
-    skillsValue: "Python, TypeScript, FastAPI, PostgreSQL, Redis, Docker",
-    expTitle: "Software Engineer",
-    expCompany: "CloudFlow Inc.",
-    expDate: "May 2024 - Present",
-    originalBullet:
-      "Built Python and FastAPI backend services using PostgreSQL and Redis that cut API latency by 42% for 25k users.",
-    tailoredParts: [
-      { text: "Engineered async " },
-      { text: "Python", bold: true },
-      { text: " and " },
-      { text: "FastAPI", bold: true },
-      { text: " microservices backed by " },
-      { text: "PostgreSQL", bold: true },
-      { text: " and Redis, reducing API latency by " },
-      { text: "42%", bold: true },
-      { text: " across 25k active users." },
+    summary:
+      "Backend software engineer specializing in <strong>Python</strong>, <strong>FastAPI</strong>, and <strong>PostgreSQL</strong> systems with production experience reducing API latency and automating Docker CI/CD pipelines.",
+    skills: [
+      { cat: "Languages & Backend", items: "Python, TypeScript, SQL, FastAPI, Node.js, REST APIs" },
+      { cat: "Data & Infrastructure", items: "PostgreSQL, Redis, Docker, GitHub Actions, Linux, Pytest" },
     ],
-    secondBullet: "Automated Docker CI/CD test pipelines across 4 staging environments.",
-    education: "B.Sc. Computer Science, Simon Fraser University (GPA 3.8)",
-    certification: "AWS Certified Developer - Associate",
-    matchedKeywords: ["Python", "FastAPI", "PostgreSQL", "Redis", "Docker"],
-    honestGap: "Kubernetes (flagged as gap, never added)",
+    experiences: [
+      {
+        title: "Software Engineer",
+        company: "CloudFlow Inc.",
+        location: "Vancouver, BC",
+        dates: "May 2024 - Present",
+        bullets: [
+          "Engineered async <strong>Python</strong> and <strong>FastAPI</strong> microservices backed by <strong>PostgreSQL</strong> and <strong>Redis</strong>, reducing p95 API latency by <strong>42%</strong> across 25k active users.",
+          "Automated <strong>Docker</strong> and GitHub Actions CI/CD test suites across 4 staging environments, cutting release verification time from 45 minutes to 8 minutes.",
+          "Designed idempotent webhook ingestion workers with structured logging and retry backoff to process 120k daily events reliably.",
+        ],
+      },
+      {
+        title: "Software Developer Intern",
+        company: "Pacific Labs",
+        location: "Burnaby, BC",
+        dates: "Sep 2023 - Apr 2024",
+        bullets: [
+          "Built internal analytics endpoints in <strong>Python</strong> and <strong>PostgreSQL</strong>, indexing reporting queries to cut dashboard load times by <strong>60%</strong>.",
+          "Collaborated with 5 engineers on API schema contracts, automated unit tests, and production incident triage.",
+        ],
+      },
+    ],
+    projectSectionTitle: "Technical Projects",
+    project: {
+      name: "QueuePulse",
+      meta: "Python, FastAPI, Redis, PostgreSQL, Docker",
+      date: "2025",
+      bullets: [
+        "Built a distributed background task scheduler with dead-letter queues and Prometheus metrics handling 5,000 jobs/sec in load tests.",
+      ],
+    },
+    education: {
+      school: "Simon Fraser University",
+      degree: "B.Sc. in Computer Science - GPA: 3.84/4.0",
+      location: "Burnaby, BC",
+      dates: "Sep 2020 - Apr 2025",
+      coursework: "Distributed Systems, Database Systems, Operating Systems, Algorithms",
+    },
+    certifications: ["AWS Certified Developer - Associate", "Docker Certified Associate"],
+    originalBullet:
+      "Built Python and FastAPI backend services using PostgreSQL and Redis that cut p95 API latency by 42% for 25k users.",
+    tailoredBulletHtml:
+      "Engineered async <strong>Python</strong> and <strong>FastAPI</strong> microservices backed by <strong>PostgreSQL</strong> and <strong>Redis</strong>, reducing p95 API latency by <strong>42%</strong> across 25k active users.",
+    matchedKeywords: ["Python", "FastAPI", "PostgreSQL", "Redis", "Docker", "CI/CD"],
+    honestGap: "Kubernetes (kept off resume)",
   },
   retail: {
     tabLabel: "Retail & Operations",
     name: "Jordan Lee",
-    contact: "Burnaby, BC | (604) 555-0148 | jordan.lee@example.com",
+    contact: ["Burnaby, BC", "(604) 555-0148", "jordan.lee@example.com", "linkedin.com/in/jordanlee"],
     targetRole: "Operations Specialist",
     company: "WestCoast Athletics",
     atsBefore: 54,
     atsAfter: 90,
-    skillsLabel: "Operations & Floor",
-    skillsValue: "Inventory Management, Replenishment, Order Fulfillment, POS Systems",
-    expTitle: "Sales & Operations Associate",
-    expCompany: "Pacific Sporting Goods",
-    expDate: "Jan 2024 - Present",
+    summary:
+      "Detail-oriented operations associate with proven strengths in <strong>inventory accuracy</strong>, high-volume <strong>replenishment</strong>, POS operations, and customer-first floor execution.",
+    skills: [
+      { cat: "Operations & Inventory", items: "Inventory Accuracy, Cycle Counts, Replenishment, Order Fulfillment, Shipping & Receiving" },
+      { cat: "Floor & Customer Experience", items: "POS Systems, Merchandising Floor Sets, Team Onboarding, Customer Service" },
+    ],
+    experiences: [
+      {
+        title: "Sales & Operations Associate",
+        company: "Pacific Sporting Goods",
+        location: "Burnaby, BC",
+        dates: "Jan 2024 - Present",
+        bullets: [
+          "Executed daily <strong>replenishment</strong> and <strong>inventory accuracy</strong> counts at <strong>99%</strong> across 3 departments while assisting 60+ customers per shift.",
+          "Coordinated seasonal <strong>merchandising</strong> floor sets and backroom organization ahead of peak weekend promotions, reducing stockroom retrieval time by <strong>30%</strong>.",
+          "Processed high-volume <strong>POS</strong> checkouts, returns, and online-to-store <strong>order fulfillment</strong> with zero cash drawer discrepancies.",
+        ],
+      },
+      {
+        title: "Stock & Customer Support Associate",
+        company: "Harbour Market",
+        location: "Vancouver, BC",
+        dates: "May 2022 - Dec 2023",
+        bullets: [
+          "Received and logged 400+ weekly inbound SKU cartons while maintaining safe backroom staging standards.",
+          "Trained 6 new seasonal associates on scanner workflows, shelf tagging, and store opening procedures.",
+        ],
+      },
+    ],
+    projectSectionTitle: "Leadership & Community",
+    project: {
+      name: "Campus Orientation Logistics Lead",
+      meta: "Event Operations & Volunteer Coordination",
+      date: "2024",
+      bullets: [
+        "Managed supply check-in and schedule coordination for 18 volunteers supporting 450+ incoming students.",
+      ],
+    },
+    education: {
+      school: "Langara College",
+      degree: "Diploma in Business Operations - GPA: 3.7/4.0",
+      location: "Vancouver, BC",
+      dates: "Sep 2022 - Apr 2024",
+      coursework: "Supply Chain Fundamentals, Retail Merchandising, Business Analytics",
+    },
+    certifications: ["Occupational First Aid Level 1", "WHMIS Workplace Safety"],
     originalBullet:
       "Restocked shelves, ran inventory counts at 99% accuracy across 3 departments, and helped 60+ daily customers on the floor.",
-    tailoredParts: [
-      { text: "Executed daily " },
-      { text: "replenishment", bold: true },
-      { text: " and " },
-      { text: "inventory accuracy", bold: true },
-      { text: " counts at " },
-      { text: "99%", bold: true },
-      { text: " across 3 departments while assisting 60+ customers per shift." },
-    ],
-    secondBullet: "Processed POS checkouts and seasonal floor-set resets ahead of weekend promotions.",
-    education: "Diploma in Business Operations, Langara College",
-    certification: "Occupational First Aid Level 1",
-    matchedKeywords: ["Replenishment", "Inventory Accuracy", "POS Systems", "Customer Experience"],
-    honestGap: "Forklift Certification (flagged as gap, never added)",
+    tailoredBulletHtml:
+      "Executed daily <strong>replenishment</strong> and <strong>inventory accuracy</strong> counts at <strong>99%</strong> across 3 departments while assisting 60+ customers per shift.",
+    matchedKeywords: ["Replenishment", "Inventory Accuracy", "Merchandising", "POS Systems", "Order Fulfillment"],
+    honestGap: "Forklift Certification (kept off resume)",
   },
 };
+
+function buildHeroResumeHtml(ex: HeroResumeExample, template: DemoTemplate): string {
+  const styles: Record<
+    DemoTemplate,
+    {
+      font: string;
+      accent: string;
+      headerAlign: string;
+      border: string;
+      headerBg: string;
+      headerPad: string;
+      headerBorder: string;
+      headerRadius: string;
+      h2Variant: string;
+      h2Bg: string;
+      h2Pad: string;
+      topBar: string;
+    }
+  > = {
+    latex_swe: {
+      font: "'Georgia', 'Times New Roman', serif",
+      accent: "#0f172a",
+      headerAlign: "center",
+      border: "1.5px solid #0f172a",
+      headerBg: "transparent",
+      headerPad: "0",
+      headerBorder: "none",
+      headerRadius: "0",
+      h2Variant: "normal",
+      h2Bg: "transparent",
+      h2Pad: "0 0 2px 0",
+      topBar: "none",
+    },
+    harvard: {
+      font: "'Times New Roman', Times, serif",
+      accent: "#111111",
+      headerAlign: "center",
+      border: "2.5px double #111111",
+      headerBg: "transparent",
+      headerPad: "0 0 8px 0",
+      headerBorder: "border-bottom: 3px double #111111;",
+      headerRadius: "0",
+      h2Variant: "small-caps",
+      h2Bg: "transparent",
+      h2Pad: "0 0 2px 0",
+      topBar: "none",
+    },
+    modern: {
+      font: "'Inter', -apple-system, BlinkMacSystemFont, sans-serif",
+      accent: "#4F46E5",
+      headerAlign: "left",
+      border: "2px solid #4F46E5",
+      headerBg: "#EEF2FF",
+      headerPad: "12px 16px",
+      headerBorder: "border-left: 5px solid #4F46E5;",
+      headerRadius: "8px",
+      h2Variant: "normal",
+      h2Bg: "#F8FAFC",
+      h2Pad: "3px 8px",
+      topBar: "none",
+    },
+    classic: {
+      font: "'Helvetica Neue', Arial, sans-serif",
+      accent: "#334155",
+      headerAlign: "left",
+      border: "1px solid #CBD5E1",
+      headerBg: "transparent",
+      headerPad: "0 0 8px 0",
+      headerBorder: "border-bottom: 2px solid #334155;",
+      headerRadius: "0",
+      h2Variant: "normal",
+      h2Bg: "transparent",
+      h2Pad: "0 0 2px 0",
+      topBar: "5px solid #334155",
+    },
+  };
+
+  const s = styles[template];
+  const skillsHtml = ex.skills
+    .map((sk) => `<div class="skills-row"><strong>${sk.cat}:</strong> ${sk.items}</div>`)
+    .join("");
+  const expHtml = ex.experiences
+    .map(
+      (e) => `
+      <div class="entry">
+        <div class="entry-head"><span>${e.title}</span><span class="date">${e.dates}</span></div>
+        <div class="entry-sub"><span>${e.company}</span><span>${e.location}</span></div>
+        <ul>${e.bullets.map((b) => `<li>${b}</li>`).join("")}</ul>
+      </div>`
+    )
+    .join("");
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="color-scheme" content="only light" />
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: #ffffff !important; color: #111827 !important; overflow: hidden; }
+  body {
+    font-family: ${s.font};
+    font-size: 9.8pt;
+    line-height: 1.38;
+    width: 816px;
+    height: 980px;
+    padding: 30px 42px;
+    border-top: ${s.topBar};
+  }
+  header {
+    text-align: ${s.headerAlign};
+    margin-bottom: 11px;
+    background: ${s.headerBg};
+    padding: ${s.headerPad};
+    border-radius: ${s.headerRadius};
+    ${s.headerBorder}
+  }
+  h1 { font-size: 20pt; color: ${s.accent}; letter-spacing: -0.02em; font-weight: 700; }
+  .contact { font-size: 8.8pt; color: #475569; margin-top: 3px; }
+  section { margin-top: 10px; }
+  h2 {
+    font-size: 10pt;
+    text-transform: uppercase;
+    font-variant: ${s.h2Variant};
+    letter-spacing: 0.06em;
+    color: ${s.accent};
+    border-bottom: ${s.border};
+    background: ${s.h2Bg};
+    padding: ${s.h2Pad};
+    margin-bottom: 5px;
+    font-weight: 700;
+  }
+  .entry { margin-bottom: 7px; }
+  .entry-head { display: flex; justify-content: space-between; gap: 12px; font-weight: 700; font-size: 9.8pt; }
+  .entry-head .date { font-weight: 500; font-style: italic; color: #334155; white-space: nowrap; }
+  .entry-head .meta { font-weight: 400; font-style: italic; color: #475569; }
+  .entry-sub { display: flex; justify-content: space-between; font-size: 9pt; color: #475569; font-style: italic; }
+  ul { margin-left: 16px; margin-top: 2.5px; }
+  li { margin-bottom: 2px; }
+  .skills-row { margin-bottom: 2.5px; }
+  strong { font-weight: 700; color: #0f172a; }
+</style>
+</head>
+<body>
+  <header>
+    <h1>${ex.name}</h1>
+    <div class="contact">${ex.contact.join(" &nbsp;|&nbsp; ")}</div>
+  </header>
+  <section>
+    <h2>Summary</h2>
+    <p>${ex.summary}</p>
+  </section>
+  <section>
+    <h2>Skills</h2>
+    ${skillsHtml}
+  </section>
+  <section>
+    <h2>Experience</h2>
+    ${expHtml}
+  </section>
+  <section>
+    <h2>${ex.projectSectionTitle}</h2>
+    <div class="entry">
+      <div class="entry-head">
+        <span>${ex.project.name} | <span class="meta">${ex.project.meta}</span></span>
+        <span class="date">${ex.project.date}</span>
+      </div>
+      <ul>${ex.project.bullets.map((b) => `<li>${b}</li>`).join("")}</ul>
+    </div>
+  </section>
+  <section>
+    <h2>Education</h2>
+    <div class="entry">
+      <div class="entry-head"><span>${ex.education.school}</span><span class="date">${ex.education.dates}</span></div>
+      <div class="entry-sub"><span>${ex.education.degree}</span><span>${ex.education.location}</span></div>
+      <ul><li><strong>Relevant Coursework:</strong> ${ex.education.coursework}</li></ul>
+    </div>
+  </section>
+  <section>
+    <h2>Certifications</h2>
+    <div class="skills-row">${ex.certifications.join(" &nbsp;&middot;&nbsp; ")}</div>
+  </section>
+</body>
+</html>`;
+}
 
 export function HeroActions() {
   const signedIn = useIsSignedIn();
@@ -155,72 +415,37 @@ export function HeroActions() {
   );
 }
 
+const SHEET_W = 816;
+const SHEET_H = 980;
+
 export function HeroResumeDemo() {
   const [roleKey, setRoleKey] = useState<DemoRole>("swe");
   const [template, setTemplate] = useState<DemoTemplate>("latex_swe");
   const [view, setView] = useState<"resume" | "diff">("resume");
+  const paperHostRef = useRef<HTMLDivElement | null>(null);
+  const [hostWidth, setHostWidth] = useState<number>(500);
+
+  useEffect(() => {
+    const el = paperHostRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const update = () => {
+      if (el.clientWidth > 0) setHostWidth(el.clientWidth);
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [view]);
 
   const ex = HERO_EXAMPLES[roleKey];
-  const isSerif = template === "latex_swe" || template === "harvard";
-
-  const headerClass =
-    template === "modern"
-      ? "rounded-md border-l-4 border-indigo-600 bg-indigo-50/90 px-3 py-2 text-left"
-      : template === "classic"
-        ? "border-t-4 border-slate-700 pt-2 pb-1.5 text-left border-b border-slate-300"
-        : template === "harvard"
-          ? "border-b-4 border-double border-neutral-900 pb-2 text-center"
-          : "pb-1.5 text-center";
-
-  const headingClass =
-    template === "modern"
-      ? "bg-slate-50 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-indigo-700 border-b border-indigo-600"
-      : template === "harvard"
-        ? "text-[9px] font-bold uppercase tracking-widest text-neutral-900 border-b-2 border-double border-neutral-900 pb-0.5"
-        : template === "classic"
-          ? "text-[9px] font-bold uppercase tracking-wider text-slate-700 border-b border-slate-300 pb-0.5"
-          : "text-[9px] font-bold uppercase tracking-wider text-slate-900 border-b border-slate-900 pb-0.5";
-
-  const nameColor =
-    template === "modern"
-      ? "text-indigo-700"
-      : template === "classic"
-        ? "text-slate-800"
-        : "text-slate-950";
+  const htmlDoc = useMemo(() => buildHeroResumeHtml(ex, template), [ex, template]);
+  const scale = Math.min(1, hostWidth / SHEET_W);
+  const scaledHeight = Math.round(SHEET_H * scale);
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-md dark:border-zinc-800 dark:bg-[#111114]">
-      {/* Top Interactive Controls */}
+    <div className="overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-lg dark:border-zinc-800 dark:bg-[#111114]">
+      {/* Single Clean Studio Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 bg-zinc-50/90 px-3.5 py-2.5 dark:border-zinc-800 dark:bg-zinc-900/70">
-        <div className="flex items-center gap-1 rounded-lg border border-zinc-200 bg-white p-0.5 text-[11px] dark:border-zinc-700 dark:bg-zinc-950">
-          {(["swe", "retail"] as DemoRole[]).map((key) => (
-            <button
-              key={key}
-              type="button"
-              onClick={() => setRoleKey(key)}
-              className={`rounded-md px-2 py-1 font-medium transition ${
-                roleKey === key
-                  ? "bg-zinc-950 text-white dark:bg-white dark:text-zinc-950"
-                  : "text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white"
-              }`}
-            >
-              {HERO_EXAMPLES[key].tabLabel}
-            </button>
-          ))}
-        </div>
-
-        <div className="flex items-center gap-2 font-mono-code text-[11px] tabular-nums">
-          <span className="text-zinc-500">ATS</span>
-          <span className="text-zinc-400">{ex.atsBefore}</span>
-          <span className="text-zinc-400">→</span>
-          <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-semibold text-emerald-700 dark:text-emerald-400">
-            {ex.atsAfter} (+{ex.atsAfter - ex.atsBefore})
-          </span>
-        </div>
-      </div>
-
-      {/* Template Switcher + View Toggle */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200/80 px-3.5 py-2 dark:border-zinc-800/80">
         <div className="flex flex-wrap items-center gap-1">
           {TEMPLATE_OPTIONS.map((tpl) => (
             <button
@@ -230,10 +455,10 @@ export function HeroResumeDemo() {
                 setTemplate(tpl.id);
                 setView("resume");
               }}
-              className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition ${
+              className={`inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[11px] font-medium transition ${
                 template === tpl.id && view === "resume"
-                  ? "bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950"
-                  : "border border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300"
+                  ? "bg-zinc-950 text-white shadow-2xs dark:bg-white dark:text-zinc-950"
+                  : "text-zinc-600 hover:bg-zinc-200/70 hover:text-zinc-950 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
               }`}
             >
               <span className={`h-1.5 w-1.5 rounded-full ${tpl.dot}`} />
@@ -242,97 +467,56 @@ export function HeroResumeDemo() {
           ))}
         </div>
 
-        <div className="flex items-center gap-1 text-[11px]">
+        <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => setView("resume")}
-            className={`rounded-md px-2 py-1 font-medium transition ${
-              view === "resume"
-                ? "bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300"
-                : "text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200"
-            }`}
-          >
-            1-Page Preview
-          </button>
-          <button
-            type="button"
-            onClick={() => setView("diff")}
-            className={`rounded-md px-2 py-1 font-medium transition ${
+            onClick={() => setView((v) => (v === "resume" ? "diff" : "resume"))}
+            className={`rounded-md border px-2.5 py-1 text-[11px] font-medium transition ${
               view === "diff"
-                ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
-                : "text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200"
+                ? "border-emerald-600 bg-emerald-600 text-white"
+                : "border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-300 dark:hover:bg-zinc-800"
             }`}
           >
-            Fact-Check Diff
+            {view === "diff" ? "Back to 1-Page Sheet" : "Inspect Fact-Check"}
           </button>
+          <span className="rounded-md bg-emerald-500/15 px-2 py-1 font-mono-code text-[11px] font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">
+            ATS {ex.atsBefore} → {ex.atsAfter}
+          </span>
         </div>
       </div>
 
-      {/* Main Preview Body */}
-      <div className="bg-zinc-100/70 p-3.5 dark:bg-zinc-950/60">
+      {/* Main Sheet / Fact-Check Area */}
+      <div className="bg-zinc-200/60 p-3 sm:p-4 dark:bg-zinc-950/80">
         {view === "resume" ? (
           <div
-            className={`rounded-lg border border-zinc-200 bg-white p-4 text-zinc-900 shadow-xs ${
-              isSerif ? "font-serif" : "font-sans"
-            }`}
+            ref={paperHostRef}
+            style={{ height: `${scaledHeight}px` }}
+            className="relative mx-auto w-full overflow-hidden rounded-md bg-white shadow-[0_12px_32px_rgba(0,0,0,0.16)] ring-1 ring-black/10"
           >
-            <div className={headerClass}>
-              <div className={`text-[15px] font-bold tracking-tight ${nameColor}`}>{ex.name}</div>
-              <div className="mt-0.5 text-[9.5px] text-slate-600">{ex.contact}</div>
-            </div>
-
-            <div className="mt-2.5 space-y-2.5 text-[10.5px] leading-snug">
-              <div>
-                <div className={headingClass}>Skills</div>
-                <p className="mt-1 text-slate-800">
-                  <strong className="font-semibold">{ex.skillsLabel}:</strong> {ex.skillsValue}
-                </p>
-              </div>
-
-              <div>
-                <div className={headingClass}>Experience</div>
-                <div className="mt-1 flex items-baseline justify-between gap-2 font-semibold text-slate-900">
-                  <span>
-                    {ex.expTitle} - <span className="font-normal italic text-slate-600">{ex.expCompany}</span>
-                  </span>
-                  <span className="shrink-0 text-[9.5px] font-normal italic text-slate-500">{ex.expDate}</span>
-                </div>
-                <ul className="mt-1 list-disc space-y-1 pl-3.5 text-slate-800">
-                  <li>
-                    {ex.tailoredParts.map((part, idx) =>
-                      part.bold ? (
-                        <strong key={idx} className="font-semibold text-slate-950">
-                          {part.text}
-                        </strong>
-                      ) : (
-                        <span key={idx}>{part.text}</span>
-                      )
-                    )}
-                  </li>
-                  <li>{ex.secondBullet}</li>
-                </ul>
-              </div>
-
-              <div className="grid gap-2 sm:grid-cols-2">
-                <div>
-                  <div className={headingClass}>Education</div>
-                  <p className="mt-1 text-slate-800">{ex.education}</p>
-                </div>
-                <div>
-                  <div className={headingClass}>Certifications</div>
-                  <p className="mt-1 text-slate-800">{ex.certification}</p>
-                </div>
-              </div>
-            </div>
+            <iframe
+              title={`${ex.name} - ${template} 1-page resume`}
+              srcDoc={htmlDoc}
+              scrolling="no"
+              tabIndex={-1}
+              style={{
+                width: `${SHEET_W}px`,
+                height: `${SHEET_H}px`,
+                transform: `scale(${scale})`,
+                transformOrigin: "top left",
+                colorScheme: "light",
+                backgroundColor: "#ffffff",
+              }}
+              className="pointer-events-none block border-0 bg-white"
+            />
           </div>
         ) : (
-          <div className="space-y-2.5 rounded-lg border border-zinc-200 bg-white p-3.5 text-xs dark:border-zinc-800 dark:bg-[#111114]">
+          <div className="space-y-3 rounded-xl border border-zinc-200 bg-white p-4 text-xs dark:border-zinc-800 dark:bg-[#111114]">
             <div>
               <div className="flex items-center justify-between text-[11px] text-zinc-500">
                 <span className="font-semibold uppercase tracking-wide">Original CV Bullet</span>
-                <span>100% Real Source</span>
+                <span>Master Profile Source</span>
               </div>
-              <p className="mt-1.5 rounded-md border border-zinc-200 bg-zinc-50 px-3 py-2 text-zinc-500 line-through dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-400">
+              <p className="mt-1.5 rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 text-zinc-500 line-through dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-400">
                 {ex.originalBullet}
               </p>
             </div>
@@ -342,42 +526,54 @@ export function HeroResumeDemo() {
                 <span className="font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-400">
                   Tailored for {ex.targetRole} @ {ex.company}
                 </span>
-                <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
-                  Zero Added Claims
+                <span className="rounded bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                  100% Grounded
                 </span>
               </div>
-              <p className="mt-1.5 rounded-md border border-emerald-200 bg-emerald-50/50 px-3 py-2 leading-relaxed text-zinc-900 dark:border-emerald-900/60 dark:bg-emerald-950/20 dark:text-zinc-100">
-                {ex.tailoredParts.map((part, idx) =>
-                  part.bold ? (
-                    <strong key={idx} className="font-semibold">
-                      {part.text}
-                    </strong>
-                  ) : (
-                    <span key={idx}>{part.text}</span>
-                  )
-                )}
-              </p>
+              <p
+                className="mt-1.5 rounded-lg border border-emerald-200 bg-emerald-50/50 px-3.5 py-2.5 leading-relaxed text-zinc-900 dark:border-emerald-900/60 dark:bg-emerald-950/20 dark:text-zinc-100"
+                dangerouslySetInnerHTML={{ __html: ex.tailoredBulletHtml }}
+              />
             </div>
 
-            <div className="flex flex-wrap gap-1.5 pt-0.5">
-              {ex.matchedKeywords.map((kw) => (
-                <span
-                  key={kw}
-                  className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
-                >
-                  <Check className="h-3 w-3" /> {kw}
-                </span>
-              ))}
+            <div>
+              <div className="text-[11px] font-semibold text-zinc-500">Verified JD Keywords Matched</div>
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {ex.matchedKeywords.map((kw) => (
+                  <span
+                    key={kw}
+                    className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-medium text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+                  >
+                    <Check className="h-3 w-3" /> {kw}
+                  </span>
+                ))}
+              </div>
             </div>
           </div>
         )}
       </div>
 
-      {/* Honest Gap Footer */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-200/80 bg-zinc-50/80 px-3.5 py-2.5 text-[11px] dark:border-zinc-800/80 dark:bg-zinc-900/50">
-        <span className="font-medium text-zinc-600 dark:text-zinc-400">Missing job requirement:</span>
+      {/* Compact Footer: Role Switcher + Honest Gap Badge */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-200/80 bg-zinc-50/90 px-3.5 py-2 text-[11px] dark:border-zinc-800/80 dark:bg-zinc-900/60">
+        <div className="flex items-center gap-1">
+          <span className="text-zinc-500">Sample:</span>
+          {(["swe", "retail"] as DemoRole[]).map((key) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setRoleKey(key)}
+              className={`rounded px-2 py-0.5 font-medium transition ${
+                roleKey === key
+                  ? "bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950"
+                  : "text-zinc-600 hover:bg-zinc-200/70 dark:text-zinc-400 dark:hover:bg-zinc-800"
+              }`}
+            >
+              {HERO_EXAMPLES[key].tabLabel}
+            </button>
+          ))}
+        </div>
         <span className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 font-medium text-amber-800 dark:border-amber-900/70 dark:bg-amber-950/40 dark:text-amber-300">
-          <X className="h-3 w-3" /> {ex.honestGap}
+          <X className="h-3 w-3" /> Gap: {ex.honestGap}
         </span>
       </div>
     </div>
@@ -531,7 +727,7 @@ export function WorkspaceTour() {
             </ul>
           </div>
 
-          <div className="mt-6 pt-4 border-t border-zinc-100 dark:border-zinc-800">
+          <div className="mt-6 border-t border-zinc-100 pt-4 dark:border-zinc-800">
             <Link
               href="/start"
               className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-950 hover:underline dark:text-white"
@@ -584,7 +780,7 @@ export function WorkspaceTour() {
                 <div className="flex items-center justify-between">
                   <span className="font-semibold text-zinc-900 dark:text-white">Cover Letter · Confident Tone</span>
                   <span className="rounded-md bg-zinc-900 px-2 py-0.5 text-[11px] text-white dark:bg-white dark:text-zinc-950">
-                    1-Page PDF & DOCX
+                    1-Page PDF &amp; DOCX
                   </span>
                 </div>
                 <div className="space-y-2 rounded-lg border border-zinc-200 bg-white p-4 font-serif text-[11.5px] leading-relaxed text-zinc-800 dark:border-zinc-800 dark:bg-[#111114] dark:text-zinc-200">
@@ -731,7 +927,9 @@ export function WorkspaceTour() {
                     <Globe className="h-3.5 w-3.5 text-emerald-600" />
                     <div>
                       <div className="font-semibold text-zinc-900 dark:text-white">smartresume.dev/r/minh-swe</div>
-                      <div className="text-[10px] text-zinc-500">Pro · Recruiter views &amp; PDF downloads tracked privately</div>
+                      <div className="text-[10px] text-zinc-500">
+                        Pro · Recruiter views &amp; PDF downloads tracked privately
+                      </div>
                     </div>
                   </div>
                   <Sparkles className="h-4 w-4 text-indigo-500" />

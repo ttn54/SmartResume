@@ -189,13 +189,13 @@ export default function HomePage() {
                 Zero fabricated skills · Works for any industry
               </div>
 
-              <h1 className="mt-5 text-4xl font-semibold tracking-[-0.03em] text-zinc-950 dark:text-white sm:text-5xl sm:leading-[1.08]">
-                Tailor a 1-page resume for every job in 60 seconds, without AI making things up.
+              <h1 className="mt-5 text-4xl font-semibold tracking-[-0.03em] text-zinc-950 dark:text-white sm:text-5xl sm:leading-[1.06]">
+                Tailor a truthful 1-page resume for any job in 60 seconds.
               </h1>
 
-              <p className="mt-4 max-w-xl text-[15px] leading-relaxed text-zinc-600 dark:text-zinc-400">
-                Upload your CV once (PDF, DOCX, or photo). Generate truthful 1-page resumes and cover letters, search
-                live jobs with honest match scores, track every application, and practice interviews in one workspace.
+              <p className="mt-4 max-w-lg text-[15px] leading-relaxed text-zinc-600 dark:text-zinc-400">
+                Upload your CV once (PDF, DOCX, or photo). Generate ATS-ready 1-page resumes and cover letters with zero
+                invented skills, search live jobs with match scores, track applications, and practice STAR interviews.
               </p>
 
               <HeroActions />
