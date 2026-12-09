@@ -144,7 +144,10 @@ export default function ResumesStudioPage() {
   };
 
   useEffect(() => {
-    loadAll().catch(() => undefined);
+    loadAll().catch((err) => {
+      setIsError(true);
+      setStatusMsg(err instanceof Error ? err.message : "Could not load Resume Studio data. Refresh to retry.");
+    });
     if (typeof window !== "undefined") {
       const importUrl = new URLSearchParams(window.location.search).get("import_url");
       if (importUrl) {

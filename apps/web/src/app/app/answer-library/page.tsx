@@ -66,7 +66,12 @@ export default function AnswerLibraryPage() {
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const load = () => {
-    apiFetch<AnswerEntry[]>("/api/v1/answers").then(setEntries).catch(() => undefined);
+    apiFetch<AnswerEntry[]>("/api/v1/answers")
+      .then(setEntries)
+      .catch((err) => {
+        setIsError(true);
+        setStatusMsg(err instanceof Error ? err.message : "Could not load Answer Library.");
+      });
   };
 
   useEffect(() => {

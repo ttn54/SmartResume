@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Archive,
   BookOpen,
@@ -18,6 +18,7 @@ import {
   Minimize2,
   Pencil,
   Plus,
+  RotateCcw,
   Save,
   Sparkles,
   Trash2,
@@ -313,6 +314,57 @@ export function ResumePreviewPane({
   const [rewritingKey, setRewritingKey] = useState<string | null>(null);
   const [rewriteVariants, setRewriteVariants] = useState<Record<string, string[]>>({});
   const [rewriteInstruction, setRewriteInstruction] = useState("");
+
+  const savedEditSnapshot = useMemo(
+    () =>
+      JSON.stringify({
+        payload: kit.payload,
+        showSummary: kit.style_options?.show_summary !== false,
+        accentColor: kit.style_options?.accent_color || "",
+      }),
+    [kit.payload, kit.style_options]
+  );
+
+  const isEditDirty = useMemo(
+    () =>
+      JSON.stringify({
+        payload: editPayload,
+        showSummary,
+        accentColor,
+      }) !== savedEditSnapshot,
+    [editPayload, showSummary, accentColor, savedEditSnapshot]
+  );
+
+  useEffect(() => {
+    if (!isEditDirty || typeof window === "undefined") return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [isEditDirty]);
+
+  const revertPayloadEdits = () => {
+    setEditPayload(kit.payload);
+    setShowSummary(kit.style_options?.show_summary !== false);
+    setAccentColor(kit.style_options?.accent_color || "");
+    setRewriteVariants({});
+    setEditMsg("");
+    setEditIsError(false);
+  };
+
+  const switchViewMode = (nextMode: "preview" | "edit" | "diff" | "cover_letter") => {
+    if (
+      viewMode === "edit" &&
+      nextMode !== "edit" &&
+      isEditDirty &&
+      !window.confirm("You have unsaved resume edits. Switch tabs anyway? (Your draft stays until you switch resumes.)")
+    ) {
+      return;
+    }
+    setViewMode(nextMode);
+  };
 
   // Inline Cover Letter state
   const [clTone, setClTone] = useState<"confident" | "professional" | "friendly">("confident");
@@ -1114,7 +1166,7 @@ export function ResumePreviewPane({
         <div className="flex flex-wrap items-center gap-0.5 rounded-lg border border-zinc-200 bg-white p-0.5 dark:border-zinc-800 dark:bg-zinc-900">
           <button
             type="button"
-            onClick={() => setViewMode("preview")}
+            onClick={() => switchViewMode("preview")}
             className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium ${
               viewMode === "preview"
                 ? "bg-zinc-950 text-white dark:bg-white dark:text-zinc-950"
@@ -1125,18 +1177,18 @@ export function ResumePreviewPane({
           </button>
           <button
             type="button"
-            onClick={() => setViewMode("edit")}
+            onClick={() => switchViewMode("edit")}
             className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium ${
               viewMode === "edit"
                 ? "bg-zinc-950 text-white dark:bg-white dark:text-zinc-950"
                 : "text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200"
             }`}
           >
-            <Edit3 className="h-3 w-3" /> Edit
+            <Edit3 className="h-3 w-3" /> Edit {isEditDirty ? "•" : ""}
           </button>
           <button
             type="button"
-            onClick={() => setViewMode("diff")}
+            onClick={() => switchViewMode("diff")}
             className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium ${
               viewMode === "diff"
                 ? "bg-zinc-950 text-white dark:bg-white dark:text-zinc-950"
@@ -1147,7 +1199,7 @@ export function ResumePreviewPane({
           </button>
           <button
             type="button"
-            onClick={() => setViewMode("cover_letter")}
+            onClick={() => switchViewMode("cover_letter")}
             className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium ${
               viewMode === "cover_letter"
                 ? "bg-zinc-950 text-white dark:bg-white dark:text-zinc-950"
@@ -1203,15 +1255,31 @@ export function ResumePreviewPane({
                 className="w-60 rounded-lg border border-zinc-300 bg-transparent px-2.5 py-1 text-xs dark:border-zinc-700"
               />
             </div>
-            <button
-              type="button"
-              onClick={savePayloadEdits}
-              disabled={savingPayload}
-              className="btn-brand inline-flex items-center gap-1.5 rounded-lg px-4 py-1.5 text-xs font-semibold text-white"
-            >
-              {savingPayload ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
-              {savingPayload ? "Saving & Rescoring..." : "Save & Update PDF"}
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              {isEditDirty && (
+                <>
+                  <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800 dark:bg-amber-950/70 dark:text-amber-300">
+                    Unsaved edits
+                  </span>
+                  <button
+                    type="button"
+                    onClick={revertPayloadEdits}
+                    className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 px-2.5 py-1.5 text-xs font-medium text-zinc-600 hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" /> Revert
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                onClick={savePayloadEdits}
+                disabled={savingPayload}
+                className="btn-brand inline-flex items-center gap-1.5 rounded-lg px-4 py-1.5 text-xs font-semibold text-white"
+              >
+                {savingPayload ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+                {savingPayload ? "Saving & Rescoring..." : "Save & Update PDF"}
+              </button>
+            </div>
           </div>
 
           {editMsg && (

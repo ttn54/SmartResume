@@ -49,7 +49,9 @@ export default function PreferencesPage() {
         setUsAuth(rawUs || (p.allowed_countries?.length && !p.allowed_countries.includes("US") ? "NONE" : "ANY"));
         setCaAuth(rawCa || (p.allowed_countries?.length && !p.allowed_countries.includes("CA") ? "NONE" : "ANY"));
       })
-      .catch(() => undefined);
+      .catch((err) => {
+        setErrorMsg(err instanceof Error ? err.message : "Could not load saved preferences.");
+      });
   }, []);
 
   const toggleWorkMode = (wm: string) => {

@@ -70,7 +70,12 @@ export default function BillingPage() {
   const [isError, setIsError] = useState(false);
 
   const load = () => {
-    apiFetch<BillingSummary>("/api/v1/billing/summary").then(setSummary).catch(() => undefined);
+    apiFetch<BillingSummary>("/api/v1/billing/summary")
+      .then(setSummary)
+      .catch((err) => {
+        setIsError(true);
+        setMsg(err instanceof Error ? err.message : "Could not load billing summary. Refresh to retry.");
+      });
     apiFetch<{ invoices: BillingInvoice[] }>("/api/v1/billing/invoices")
       .then((res) => setInvoices(res.invoices || []))
       .catch(() => setInvoices([]));

@@ -87,7 +87,9 @@ export default function AccountSettingsPage() {
         setGithubUrl(p.github_url || "");
         setPortfolioUrl(p.portfolio_url || "");
       })
-      .catch(() => undefined);
+      .catch((err) => {
+        setProfileErr(err instanceof Error ? err.message : "Could not load account profile.");
+      });
 
     if (typeof window !== "undefined") {
       const vt = new URLSearchParams(window.location.search).get("verify_token");

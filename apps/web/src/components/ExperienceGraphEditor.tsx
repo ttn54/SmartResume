@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { ArrowDown, ArrowUp, Loader2, Plus, Save, Trash2, X } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { ArrowDown, ArrowUp, Loader2, Plus, RotateCcw, Save, Trash2, X } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 
 export interface ExperienceGraphPayload {
@@ -62,7 +62,7 @@ const SKILL_CATEGORIES = [
 ];
 
 export function ExperienceGraphEditor({ initialGraph, onSaved, onClose }: Props) {
-  const [graph, setGraph] = useState<ExperienceGraphPayload>(() => ({
+  const buildInitial = () => ({
     contact: initialGraph.contact || {},
     summary: initialGraph.summary || "",
     skills: initialGraph.skills ? initialGraph.skills.map((s) => ({ ...s })) : [],
@@ -81,7 +81,33 @@ export function ExperienceGraphEditor({ initialGraph, onSaved, onClose }: Props)
       ? initialGraph.educations.map((e) => ({ ...e, coursework: [...(e.coursework || [])] }))
       : [],
     certifications: [...(initialGraph.certifications || [])],
-  }));
+  });
+
+  const [graph, setGraph] = useState<ExperienceGraphPayload>(buildInitial);
+  const initialSnapshot = useMemo(() => JSON.stringify(buildInitial()), [initialGraph]); // eslint-disable-line react-hooks/exhaustive-deps
+  const isDirty = useMemo(() => JSON.stringify(graph) !== initialSnapshot, [graph, initialSnapshot]);
+
+  useEffect(() => {
+    if (!isDirty || typeof window === "undefined") return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [isDirty]);
+
+  const handleClose = () => {
+    if (isDirty && !window.confirm("You have unsaved Master Profile changes. Discard them and close?")) {
+      return;
+    }
+    onClose();
+  };
+
+  const revertChanges = () => {
+    setGraph(buildInitial());
+    setError("");
+  };
 
   const [newSkill, setNewSkill] = useState("");
   const [newSkillCat, setNewSkillCat] = useState("Core Skills");
@@ -179,10 +205,24 @@ export function ExperienceGraphEditor({ initialGraph, onSaved, onClose }: Props)
             Fix any parsed detail, add skills, or reorder roles. All future tailored resumes pull strictly from this verified graph.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {isDirty && (
+            <>
+              <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800 dark:bg-amber-950/70 dark:text-amber-300">
+                Unsaved changes
+              </span>
+              <button
+                type="button"
+                onClick={revertChanges}
+                className="inline-flex items-center gap-1 rounded-full border border-zinc-200 px-3 py-1.5 text-xs font-semibold text-zinc-600 hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-300"
+              >
+                <RotateCcw className="h-3.5 w-3.5" /> Revert
+              </button>
+            </>
+          )}
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleClose}
             className="inline-flex items-center gap-1 rounded-full border border-zinc-200 px-3 py-1.5 text-xs font-semibold text-zinc-600 hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-300"
           >
             <X className="h-3.5 w-3.5" /> Close

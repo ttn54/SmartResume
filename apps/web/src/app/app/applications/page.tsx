@@ -61,7 +61,11 @@ export default function ApplicationsKanbanPage() {
   const [statusMsg, setStatusMsg] = useState("");
 
   const load = () => {
-    apiFetch<ApplicationRow[]>("/api/v1/applications").then(setRows).catch(() => undefined);
+    apiFetch<ApplicationRow[]>("/api/v1/applications")
+      .then(setRows)
+      .catch((err) => {
+        setStatusMsg(err instanceof Error ? err.message : "Could not load applications. Refresh to retry.");
+      });
   };
 
   useEffect(() => {

@@ -88,7 +88,12 @@ export default function InboxPage() {
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const load = () => {
-    apiFetch<InboxData>("/api/v1/inbox").then(setData).catch(() => undefined);
+    apiFetch<InboxData>("/api/v1/inbox")
+      .then(setData)
+      .catch((err) => {
+        setIsError(true);
+        setStatusMsg(err instanceof Error ? err.message : "Could not load Reply Assistant history.");
+      });
   };
 
   useEffect(() => {

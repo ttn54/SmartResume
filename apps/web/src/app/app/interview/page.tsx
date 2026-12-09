@@ -62,17 +62,22 @@ export default function InterviewCoachPage() {
 
   useEffect(() => {
     Promise.all([
-      apiFetch<InterviewSession[]>("/api/v1/interviews").catch(() => []),
+      apiFetch<InterviewSession[]>("/api/v1/interviews"),
       apiFetch<KitOption[]>("/api/v1/kits").catch(() => []),
-    ]).then(([hist, kitList]) => {
-      setSessions(hist);
-      setKits(kitList);
-      if (hist.length > 0) {
-        setSession(hist[0]);
-      } else {
+    ])
+      .then(([hist, kitList]) => {
+        setSessions(hist);
+        setKits(kitList);
+        if (hist.length > 0) {
+          setSession(hist[0]);
+        } else {
+          setShowNewForm(true);
+        }
+      })
+      .catch((err) => {
+        setErrorMsg(err instanceof Error ? err.message : "Could not load interview sessions.");
         setShowNewForm(true);
-      }
-    });
+      });
   }, []);
 
   const pickKit = (kitId: string) => {
