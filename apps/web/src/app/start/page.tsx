@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRef, useState } from "react";
 import { ArrowRight, CheckCircle2, Eye, FileUp, GitCompare, Loader2, Sparkles, XCircle } from "lucide-react";
 import { PublicNavbar } from "@/components/Navbar";
-import { ScaledLetterPreview } from "@/components/ResumePreviewPane";
+import { RESUME_TEMPLATES, ScaledLetterPreview, TemplateId } from "@/components/ResumePreviewPane";
 import { apiFetch } from "@/lib/api";
 
 interface PreviewResponse {
@@ -93,6 +93,7 @@ export default function InstantStartPage() {
   const [targetRole, setTargetRole] = useState(PRESETS[0].role);
   const [company, setCompany] = useState(PRESETS[0].company);
   const [jobDescription, setJobDescription] = useState(PRESETS[0].jd);
+  const [template, setTemplate] = useState<TemplateId>("latex_swe");
   const [uploadedFile, setUploadedFile] = useState<File | null>(null);
   const [tab, setTab] = useState<"preview" | "diff">("preview");
   const [loading, setLoading] = useState(false);
@@ -110,7 +111,8 @@ export default function InstantStartPage() {
     setPreview(null);
   };
 
-  const runPreview = async () => {
+  const runPreview = async (overrideTemplate?: TemplateId) => {
+    const activeTpl = overrideTemplate || template;
     setLoading(true);
     setError("");
     try {
@@ -121,7 +123,7 @@ export default function InstantStartPage() {
         fd.append("target_role", targetRole);
         fd.append("company", company);
         fd.append("job_description", jobDescription);
-        fd.append("template_name", "latex_swe");
+        fd.append("template_name", activeTpl);
         data = await apiFetch<PreviewResponse>("/api/v1/tools/instant-preview-file", {
           method: "POST",
           body: fd,
@@ -134,7 +136,7 @@ export default function InstantStartPage() {
             target_role: targetRole,
             company,
             job_description: jobDescription,
-            template_name: "latex_swe",
+            template_name: activeTpl,
           }),
         });
       }
@@ -142,13 +144,22 @@ export default function InstantStartPage() {
       if (typeof window !== "undefined" && data.extracted_resume_text) {
         window.sessionStorage.setItem("sr_demo_resume_text", data.extracted_resume_text);
       }
-      setTimeout(() => {
-        previewRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-      }, 60);
+      if (!overrideTemplate) {
+        setTimeout(() => {
+          previewRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+        }, 60);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to run live preview");
     } finally {
       setLoading(false);
+    }
+  };
+
+  const selectTemplate = (nextTpl: TemplateId) => {
+    setTemplate(nextTpl);
+    if (preview && !loading) {
+      void runPreview(nextTpl);
     }
   };
 
@@ -254,12 +265,27 @@ export default function InstantStartPage() {
           {error && <p className="text-sm font-medium text-rose-600">{error}</p>}
 
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <span className="text-xs text-zinc-500">
-              Every tailored bullet stays 100% truthful to your resume - zero invented skills.
-            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-semibold uppercase tracking-wide text-zinc-500">Layout:</span>
+              {RESUME_TEMPLATES.map((tpl) => (
+                <button
+                  key={tpl.id}
+                  type="button"
+                  onClick={() => selectTemplate(tpl.id)}
+                  className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                    template === tpl.id
+                      ? "bg-zinc-950 text-white dark:bg-white dark:text-zinc-950"
+                      : "border border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                  }`}
+                >
+                  <span className={`h-1.5 w-1.5 rounded-full ${tpl.accent}`} />
+                  {tpl.name}
+                </button>
+              ))}
+            </div>
             <button
               type="button"
-              onClick={runPreview}
+              onClick={() => runPreview()}
               disabled={loading}
               className="btn-brand inline-flex items-center gap-2 rounded-lg px-6 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
             >
@@ -360,6 +386,24 @@ export default function InstantStartPage() {
                     <GitCompare className="h-3.5 w-3.5" /> Grounded Bullet Diff ({preview.tailored_diff_preview.length})
                   </button>
                 </div>
+                <div className="flex flex-wrap items-center gap-1">
+                  {RESUME_TEMPLATES.map((tpl) => (
+                    <button
+                      key={tpl.id}
+                      type="button"
+                      disabled={loading}
+                      onClick={() => selectTemplate(tpl.id)}
+                      className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition ${
+                        template === tpl.id
+                          ? "bg-zinc-950 text-white dark:bg-white dark:text-zinc-950"
+                          : "border border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
+                      }`}
+                    >
+                      <span className={`h-1.5 w-1.5 rounded-full ${tpl.accent}`} />
+                      {tpl.name}
+                    </button>
+                  ))}
+                </div>
               </div>
 
               {tab === "preview" ? (
@@ -367,8 +411,8 @@ export default function InstantStartPage() {
                   title="Live 1-Page Tailored Resume Preview"
                   htmlDoc={preview.html_preview}
                   compact={false}
-                  loading={false}
-                  templateName="LaTeX SWE"
+                  loading={loading}
+                  templateName={RESUME_TEMPLATES.find((t) => t.id === template)?.name || "LaTeX SWE"}
                 />
               ) : (
                 <div className="space-y-2.5">
