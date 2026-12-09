@@ -22,12 +22,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from smartresume.ai.router import ModelRouter
 from smartresume.api.deps import (
+    get_app_settings,
     get_current_user,
     get_model_router,
     get_storage,
     read_upload_bounded,
 )
 from smartresume.api.rate_limit import rate_limit
+from smartresume.config import Settings
 from smartresume.db.models import (
     ApplicationKit,
     ExperienceGraph,
@@ -41,7 +43,11 @@ from smartresume.documents.renderer import render_resume_html, render_resume_pdf
 from smartresume.domain.experience import ExperienceGraphData, TailoredResumePayload
 from smartresume.integrations.job_scraper import UnsafeURLError, fetch_and_extract_job_url
 from smartresume.integrations.storage import StorageBackend
-from smartresume.services.billing_service import BillingService, QuotaExceededError
+from smartresume.services.billing_service import (
+    BillingService,
+    ProFeatureRequiredError,
+    QuotaExceededError,
+)
 from smartresume.services.studio_service import StudioService
 
 router = APIRouter(tags=["studio"])
@@ -490,8 +496,16 @@ async def download_kit_cover_letter(
 )
 async def extract_job_from_url(
     payload: ExtractJobUrlRequest,
-    _current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    cfg: Settings = Depends(get_app_settings),
 ) -> dict:
+    try:
+        await BillingService(session).enforce_pro_feature(
+            current_user.id, "job_url_extractor", "Direct Job URL Extractor", cfg=cfg
+        )
+    except ProFeatureRequiredError as exc:
+        raise HTTPException(status_code=status.HTTP_402_PAYMENT_REQUIRED, detail=exc.to_http_detail()) from exc
     try:
         extracted = await fetch_and_extract_job_url(payload.url)
     except UnsafeURLError as exc:
@@ -538,7 +552,14 @@ async def rewrite_kit_bullet(
     session: AsyncSession = Depends(get_db_session),
     storage: StorageBackend = Depends(get_storage),
     router_ai: ModelRouter = Depends(get_model_router),
+    cfg: Settings = Depends(get_app_settings),
 ) -> dict:
+    try:
+        await BillingService(session).enforce_pro_feature(
+            current_user.id, "ai_bullet_rewrite", "AI Bullet Rewriter", cfg=cfg
+        )
+    except ProFeatureRequiredError as exc:
+        raise HTTPException(status_code=status.HTTP_402_PAYMENT_REQUIRED, detail=exc.to_http_detail()) from exc
     res = await session.execute(
         select(ApplicationKit).where(
             ApplicationKit.id == kit_id, ApplicationKit.user_id == current_user.id
@@ -568,7 +589,14 @@ async def download_application_packet(
     session: AsyncSession = Depends(get_db_session),
     storage: StorageBackend = Depends(get_storage),
     router_ai: ModelRouter = Depends(get_model_router),
+    cfg: Settings = Depends(get_app_settings),
 ) -> Response:
+    try:
+        await BillingService(session).enforce_pro_feature(
+            current_user.id, "application_packet_zip", "5-File Application Packet (.zip)", cfg=cfg
+        )
+    except ProFeatureRequiredError as exc:
+        raise HTTPException(status_code=status.HTTP_402_PAYMENT_REQUIRED, detail=exc.to_http_detail()) from exc
     res = await session.execute(
         select(ApplicationKit).where(
             ApplicationKit.id == kit_id, ApplicationKit.user_id == current_user.id
@@ -624,7 +652,18 @@ async def host_kit(
     session: AsyncSession = Depends(get_db_session),
     storage: StorageBackend = Depends(get_storage),
     router_ai: ModelRouter = Depends(get_model_router),
+    cfg: Settings = Depends(get_app_settings),
 ) -> dict:
+    if payload.is_public:
+        try:
+            await BillingService(session).enforce_pro_feature(
+                current_user.id,
+                "hosted_resume",
+                "Hosted Resume Links (/r/{slug}) & Recruiter Analytics",
+                cfg=cfg,
+            )
+        except ProFeatureRequiredError as exc:
+            raise HTTPException(status_code=status.HTTP_402_PAYMENT_REQUIRED, detail=exc.to_http_detail()) from exc
     res = await session.execute(
         select(ApplicationKit).where(
             ApplicationKit.id == kit_id, ApplicationKit.user_id == current_user.id
@@ -699,13 +738,15 @@ async def view_hosted_resume(
         user_agent=request.headers.get("user-agent", ""),
     )
 
+    contact = kit.ai_json.get("contact") or {}
     payload = TailoredResumePayload.model_validate(kit.ai_json["payload"])
     style_options = kit.ai_json.get("style_options") or {}
     html = render_resume_html(
-        kit.ai_json.get("contact", {}), payload, kit.template_name, style_options=style_options
+        contact, payload, kit.template_name, style_options=style_options
     )
     return {
         "slug": hosted.slug,
+        "candidate_name": str(contact.get("full_name") or "").strip(),
         "view_count": hosted.view_count,
         "last_viewed_at": hosted.last_viewed_at.isoformat() if hosted.last_viewed_at else None,
         "allow_download": hosted.allow_download,

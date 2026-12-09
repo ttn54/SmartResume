@@ -137,7 +137,7 @@ export async function apiFetch<T>(
         detail = errBody.detail.message || JSON.stringify(errBody.detail);
         if (
           res.status === 402 &&
-          errBody.detail.code === "QUOTA_EXCEEDED" &&
+          (errBody.detail.code === "QUOTA_EXCEEDED" || errBody.detail.code === "PRO_REQUIRED") &&
           typeof window !== "undefined"
         ) {
           window.dispatchEvent(new CustomEvent("smartresume:quota-exceeded", { detail: errBody.detail }));
@@ -176,7 +176,25 @@ export async function apiFetchBlob(path: string, timeoutMs = DEFAULT_TIMEOUT_MS)
     }
   }
   if (!res.ok) {
-    throw new Error(`Download failed (${res.status})`);
+    let detail = `Download failed (${res.status})`;
+    try {
+      const errBody = await res.json();
+      if (errBody?.detail && typeof errBody.detail === "object") {
+        detail = errBody.detail.message || detail;
+        if (
+          res.status === 402 &&
+          (errBody.detail.code === "QUOTA_EXCEEDED" || errBody.detail.code === "PRO_REQUIRED") &&
+          typeof window !== "undefined"
+        ) {
+          window.dispatchEvent(new CustomEvent("smartresume:quota-exceeded", { detail: errBody.detail }));
+        }
+      } else if (errBody?.detail) {
+        detail = String(errBody.detail);
+      }
+    } catch {
+      // keep default message
+    }
+    throw new Error(detail);
   }
   return res.blob();
 }

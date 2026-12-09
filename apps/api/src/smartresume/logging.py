@@ -51,3 +51,5 @@ def configure_logging(cfg: Settings) -> None:
     root_logger.handlers.clear()
     root_logger.addHandler(handler)
     root_logger.setLevel(logging.INFO if cfg.app_env != "test" else logging.WARNING)
+    # Suppress verbose glyph subsetting INFO logs from fontTools during Unicode PDF generation
+    logging.getLogger("fontTools").setLevel(logging.WARNING)

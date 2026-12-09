@@ -135,6 +135,26 @@ class QuotaExceededError(Exception):
         }
 
 
+class ProFeatureRequiredError(Exception):
+    def __init__(self, feature: str, feature_label: str, plan_code: str) -> None:
+        self.feature = feature
+        self.feature_label = feature_label
+        self.plan_code = plan_code
+        super().__init__(
+            f"{feature_label} is included in SmartResume Pro ($10/mo, or $8/mo billed annually). Upgrade to unlock unlimited access."
+        )
+
+    def to_http_detail(self) -> dict[str, object]:
+        return {
+            "code": "PRO_REQUIRED",
+            "feature": self.feature,
+            "feature_label": self.feature_label,
+            "plan_code": self.plan_code,
+            "message": str(self),
+            "upgrade_url": "/app/billing",
+        }
+
+
 def verify_stripe_signature(payload_bytes: bytes, sig_header: str, webhook_secret: str) -> bool:
     """Verify Stripe-Signature header (HMAC-SHA256) with 5-minute replay tolerance."""
     if not sig_header or not webhook_secret:
@@ -204,6 +224,21 @@ class BillingService:
         if sub is None or sub.status not in {"active", "trialing"}:
             return PlanCode.FREE.value
         return sub.plan_code
+
+    async def enforce_pro_feature(
+        self,
+        user_id: uuid.UUID,
+        feature: str,
+        feature_label: str,
+        cfg: Settings | None = None,
+    ) -> None:
+        plan_code = await self.get_plan_code(user_id, cfg)
+        if plan_code == PlanCode.FREE.value:
+            raise ProFeatureRequiredError(
+                feature=feature,
+                feature_label=feature_label,
+                plan_code=plan_code,
+            )
 
     async def get_monthly_usage(self, user_id: uuid.UUID) -> dict:
         plan_code = await self.get_plan_code(user_id)

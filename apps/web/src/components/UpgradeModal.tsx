@@ -7,8 +7,9 @@ import { ArrowRight, Check, ShieldCheck, X } from "lucide-react";
 interface QuotaDetail {
   code: string;
   feature: string;
-  limit: number;
-  used: number;
+  feature_label?: string;
+  limit?: number;
+  used?: number;
   plan_code: string;
   message: string;
   upgrade_url?: string;
@@ -27,6 +28,7 @@ export function UpgradeModal() {
   }, []);
 
   if (!detail) return null;
+  const isProFeature = detail.code === "PRO_REQUIRED";
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/60 p-4 backdrop-blur-xs">
@@ -44,15 +46,15 @@ export function UpgradeModal() {
           <ShieldCheck className="h-4 w-4" />
         </div>
         <h2 className="mt-3 text-lg font-semibold tracking-tight text-zinc-950 dark:text-white">
-          Monthly allowance reached
+          {isProFeature ? `Unlock ${detail.feature_label || "Pro feature"}` : "Monthly allowance reached"}
         </h2>
         <p className="mt-1.5 text-xs leading-relaxed text-zinc-600 dark:text-zinc-400">{detail.message}</p>
 
         <ul className="mt-4 space-y-2 border-t border-zinc-100 pt-4 text-xs text-zinc-700 dark:border-zinc-800 dark:text-zinc-300">
           {[
-            "Unlimited tailored 1-page resumes & live ATS inline editor",
+            "Unlimited tailored 1-page resumes & AI bullet rewriter",
             "Unlimited formal 1-page Cover Letters (PDF & DOCX) + 5-file Packet .zip",
-            "Direct Job URL extractor + Hosted Resume recruiter analytics",
+            "Direct Job URL extractor + Hosted Resume links (/r/{slug}) & analytics",
             "Unlimited STAR Mock Interviews, AI Reply Assistant & Answer Library",
           ].map((item) => (
             <li key={item} className="flex items-start gap-2">
