@@ -78,6 +78,7 @@ async def test_phase8_multi_industry_tailoring_and_kit_delete(
         json={"email": "deletekit@smartresume.dev", "password": "Password123!", "full_name": "Del Tester"},
     )
     assert reg.status_code == 201
+    assert (await client.post("/api/v1/billing/plan", json={"plan_code": "pro_monthly"})).status_code == 200
     kit = await client.post(
         "/api/v1/kits/tailor",
         json={
@@ -210,7 +211,11 @@ async def test_phase8_security_hardening_docs_health_upload_rate_limit_and_bot_v
 
     # 2. Production disables /docs, /redoc, /openapi.json and sanitizes /api/v1/health/ready
     prod_cfg = test_settings.model_copy(
-        update={"app_env": "production", "jwt_secret_key": "s" * 64}
+        update={
+            "app_env": "production",
+            "jwt_secret_key": "s" * 64,
+            "admin_emails": "botguard@smartresume.dev",
+        }
     )
     prod_app = create_app(prod_cfg)
     prod_app.dependency_overrides[get_app_settings] = lambda: prod_cfg

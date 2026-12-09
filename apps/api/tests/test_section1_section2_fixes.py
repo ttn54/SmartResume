@@ -520,3 +520,84 @@ async def test_retired_legacy_routes_return_410_in_production_and_verify_url_is_
             v = await client.post("/api/v1/auth/send-verification")
         assert v.status_code == 200
         assert captured_links and "https://smartresume.dev/verify-email?token=" in captured_links[0]
+
+
+@pytest.mark.asyncio
+async def test_pro_feature_gating_blocks_free_and_allows_pro_and_unpublish(
+    client: AsyncClient,
+) -> None:
+    reg = await client.post(
+        "/api/v1/auth/register",
+        json={"email": "gate_user@smartresume.dev", "password": "Password123!", "full_name": "Jordan Park"},
+    )
+    assert reg.status_code == 201
+
+    await client.put(
+        "/api/v1/experience-graph",
+        json={
+            "skills": [{"name": "Python", "category": "Languages", "source": "user"}],
+            "work_experiences": [
+                {
+                    "title": "Software Engineer",
+                    "company": "Northstar",
+                    "start_date": "2024",
+                    "end_date": "Present",
+                    "bullets": ["Built FastAPI services backed by PostgreSQL."],
+                }
+            ],
+        },
+    )
+    kit_res = await client.post(
+        "/api/v1/kits/tailor",
+        json={
+            "role": "Backend Engineer",
+            "company": "Stripe",
+            "job_description": "Seeking Backend Engineer skilled in Python, FastAPI, and PostgreSQL.",
+        },
+    )
+    assert kit_res.status_code == 201
+    kit = kit_res.json()
+    kit_id = kit["id"]
+
+    # Free users CAN manually edit payload and download PDF
+    manual_edit = await client.patch(
+        f"/api/v1/kits/{kit_id}/payload",
+        json={"payload": kit["payload"], "style_options": {"show_summary": True}},
+    )
+    assert manual_edit.status_code == 200
+    assert (await client.get(f"/api/v1/kits/{kit_id}/download?format=pdf")).status_code == 200
+
+    # Free users receive 402 PRO_REQUIRED on the 4 Pro-only workflow accelerators
+    for resp in [
+        await client.post("/api/v1/jobs/extract-url", json={"url": "https://example.com/job"}),
+        await client.post(
+            f"/api/v1/kits/{kit_id}/rewrite-bullet",
+            json={"section": "experience", "item_index": 0, "bullet_index": 0},
+        ),
+        await client.get(f"/api/v1/kits/{kit_id}/packet.zip"),
+        await client.post(f"/api/v1/kits/{kit_id}/host", json={"is_public": True}),
+    ]:
+        assert resp.status_code == 402
+        assert resp.json()["detail"]["code"] == "PRO_REQUIRED"
+
+    # Upgrade to Pro -> all Pro features succeed + /r/{slug} exposes candidate_name
+    assert (await client.post("/api/v1/billing/plan", json={"plan_code": "pro_monthly"})).status_code == 200
+    assert (await client.get(f"/api/v1/kits/{kit_id}/packet.zip")).status_code == 200
+    rw = await client.post(
+        f"/api/v1/kits/{kit_id}/rewrite-bullet",
+        json={"section": "experience", "item_index": 0, "bullet_index": 0},
+    )
+    assert rw.status_code == 200
+    host = await client.post(f"/api/v1/kits/{kit_id}/host", json={"is_public": True})
+    assert host.status_code == 200
+    slug = host.json()["slug"]
+    pub = await client.get(f"/api/v1/r/{slug}")
+    assert pub.status_code == 200
+    assert pub.json()["candidate_name"] == "Jordan Park"
+
+    # Downgrade back to Free -> user can STILL disable their previously published link (no dark patterns)
+    assert (await client.post("/api/v1/billing/plan", json={"plan_code": "free"})).status_code == 200
+    unpub = await client.patch(f"/api/v1/kits/{kit_id}/hosted", json={"is_public": False})
+    assert unpub.status_code == 200
+    assert unpub.json()["is_public"] is False
+

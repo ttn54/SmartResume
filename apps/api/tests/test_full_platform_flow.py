@@ -108,7 +108,9 @@ async def test_studio_tailor_diff_export_and_hosted_link(client: AsyncClient) ->
     assert cl.status_code == 200
     assert "Stripe" in cl.json()["body"]
 
-    # Hosted shareable link increments public view count
+    # Hosted shareable link requires Pro -> upgrade in test env then verify public view count
+    assert (await client.post(f"/api/v1/kits/{kit_id}/host", json={"is_public": True})).status_code == 402
+    assert (await client.post("/api/v1/billing/plan", json={"plan_code": "pro_monthly"})).status_code == 200
     host = await client.post(f"/api/v1/kits/{kit_id}/host", json={"is_public": True})
     assert host.status_code == 200
     slug = host.json()["slug"]

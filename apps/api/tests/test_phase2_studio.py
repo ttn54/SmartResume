@@ -48,6 +48,7 @@ async def test_phase2_inline_edit_rewrite_packet_zip_and_hosted_analytics(client
         json={"email": "phase2@smartresume.dev", "password": "Password123!", "full_name": "Taylor Chen"},
     )
     assert reg.status_code == 201
+    assert (await client.post("/api/v1/billing/plan", json={"plan_code": "pro_monthly"})).status_code == 200
 
     # Seed ExperienceGraph
     await client.put(
