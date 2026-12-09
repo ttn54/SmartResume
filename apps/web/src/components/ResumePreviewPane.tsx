@@ -119,6 +119,7 @@ export interface KitSummary {
       gpa?: string;
       coursework?: string[];
     }>;
+    certifications?: string[];
     ats_score_before: number;
     ats_score_after: number;
     missing_skills: string[];
@@ -1478,6 +1479,25 @@ export function ResumePreviewPane({
               })}
             </div>
           ))}
+
+          {/* Certifications Inline Editor */}
+          <div className="space-y-2 rounded-xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-[#111114]">
+            <div className="flex items-center justify-between text-xs">
+              <strong className="uppercase text-zinc-500">Certifications (one per line)</strong>
+            </div>
+            <textarea
+              rows={Math.max(2, (editPayload.certifications || []).length)}
+              value={(editPayload.certifications || []).join("\n")}
+              onChange={(e) =>
+                setEditPayload((prev) => ({
+                  ...prev,
+                  certifications: e.target.value.split("\n"),
+                }))
+              }
+              placeholder="Optional: AWS Solutions Architect, CPA, BLS/CPR..."
+              className="w-full rounded-lg border border-zinc-300 bg-transparent p-2 text-xs dark:border-zinc-700"
+            />
+          </div>
         </div>
       ) : viewMode === "diff" ? (
         <div className="max-h-[680px] space-y-2.5 overflow-y-auto rounded-xl border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-800 dark:bg-[#09090b]/70">

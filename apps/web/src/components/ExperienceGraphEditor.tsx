@@ -85,8 +85,30 @@ export function ExperienceGraphEditor({ initialGraph, onSaved, onClose }: Props)
 
   const [newSkill, setNewSkill] = useState("");
   const [newSkillCat, setNewSkillCat] = useState("Core Skills");
+  const [newCert, setNewCert] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+
+  const addCert = () => {
+    const clean = newCert.trim();
+    if (!clean) return;
+    if ((graph.certifications || []).some((c) => c.toLowerCase() === clean.toLowerCase())) {
+      setNewCert("");
+      return;
+    }
+    setGraph((prev) => ({
+      ...prev,
+      certifications: [...(prev.certifications || []), clean],
+    }));
+    setNewCert("");
+  };
+
+  const removeCert = (cert: string) => {
+    setGraph((prev) => ({
+      ...prev,
+      certifications: (prev.certifications || []).filter((c) => c !== cert),
+    }));
+  };
 
   const addSkill = () => {
     const clean = newSkill.trim();
@@ -134,6 +156,7 @@ export function ExperienceGraphEditor({ initialGraph, onSaved, onClose }: Props)
           bullets: p.bullets.map((b) => b.trim()).filter(Boolean),
           tech_stack: p.tech_stack.map((t) => t.trim()).filter(Boolean),
         })),
+        certifications: (graph.certifications || []).map((c) => c.trim()).filter(Boolean),
       };
       const saved = await apiFetch<ExperienceGraphPayload>("/api/v1/experience-graph", {
         method: "PUT",
@@ -583,6 +606,52 @@ export function ExperienceGraphEditor({ initialGraph, onSaved, onClose }: Props)
             </button>
           </div>
         ))}
+      </div>
+
+      {/* Certifications & Licenses */}
+      <div className="space-y-2">
+        <label className="text-xs font-bold uppercase tracking-wide text-zinc-500">
+          Certifications &amp; Licenses ({(graph.certifications || []).length})
+        </label>
+        <div className="flex flex-wrap gap-1.5">
+          {(graph.certifications || []).map((cert) => (
+            <span
+              key={cert}
+              className="inline-flex items-center gap-1 rounded-full bg-zinc-100 px-2.5 py-1 text-xs font-medium dark:bg-zinc-800"
+            >
+              {cert}
+              <button
+                type="button"
+                onClick={() => removeCert(cert)}
+                aria-label={`Remove ${cert}`}
+                className="text-zinc-400 hover:text-rose-600"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </span>
+          ))}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            value={newCert}
+            onChange={(e) => setNewCert(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                addCert();
+              }
+            }}
+            placeholder="Add a certification (e.g. AWS Solutions Architect, RN License, CPA)..."
+            className="min-w-[220px] flex-1 rounded-xl border border-zinc-300 bg-transparent px-3 py-1.5 text-xs dark:border-zinc-700"
+          />
+          <button
+            type="button"
+            onClick={addCert}
+            className="inline-flex items-center gap-1 rounded-full bg-zinc-950 px-3 py-1.5 text-xs font-medium text-white dark:bg-white dark:text-zinc-950"
+          >
+            <Plus className="h-3.5 w-3.5" /> Add
+          </button>
+        </div>
       </div>
     </div>
   );

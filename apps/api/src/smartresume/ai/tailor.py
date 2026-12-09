@@ -981,6 +981,19 @@ def validate_and_build_diff(
                 if not edu.end_date and src_edu.end_date:
                     edu.end_date = src_edu.end_date
 
+    # 2b. Preserve verified certifications strictly grounded to graph.certifications
+    graph_certs = [_scrub_em_dash(c.strip()) for c in (graph.certifications or []) if (c or "").strip()]
+    if graph_certs:
+        allowed_certs_lower = {c.lower(): c for c in graph_certs}
+        kept_certs = [
+            allowed_certs_lower[c.strip().lower()]
+            for c in (payload.certifications or [])
+            if (c or "").strip().lower() in allowed_certs_lower
+        ]
+        payload.certifications = list(dict.fromkeys(kept_certs or graph_certs))[:8]
+    else:
+        payload.certifications = []
+
     proj_by_id = {p.node_id: p for p in graph.projects}
     proj_by_name = {p.name.lower(): p for p in graph.projects}
     for proj in payload.projects:
@@ -1374,6 +1387,7 @@ def _deterministic_tailor(
         experiences=tailored_exps,
         projects=scored_projects[:max_projects],
         educations=graph.educations[:2],
+        certifications=[_scrub_em_dash(c.strip()) for c in (graph.certifications or []) if (c or "").strip()][:8],
         missing_skills=missing,
         ats_score_before=scan_before.score,
         ats_score_after=max(scan_before.score, scan_after.score),
@@ -1505,7 +1519,7 @@ class TailorEngine:
             + "- STRICTLY FORBIDDEN AI-SLOP FILLER: Never append hollow participial fluff like ', showcasing strong teamwork' or ', ensuring robust operational practices', and NEVER use em-dashes (U+2014) anywhere (use commas, colons, or standard hyphens instead). End every bullet on a real fact or concrete metric.\n"
             "- BOLDING RULE: Wrap ONLY 5–8 concrete JD-relevant skills/responsibilities (or real metrics like **50%**, **10%**, **75+ lbs**, **10x**) in **double asterisks**. Never bold random filler words.\n"
             "- Every TailoredBullet MUST cite the exact `source_node_id`, include verbatim `original_text`, and list in `added_keywords` ONLY concrete skills/requirements present in the JOB DESCRIPTION.\n"
-            "- Preserve exact dates, URLs, titles, companies, GPA, and complete coursework.\n\n"
+            "- Preserve exact dates, URLs, titles, companies, GPA, complete coursework, and any verified `certifications` from the ExperienceGraph.\n\n"
             "RULE 2 - CLEAN DOMAIN-APPROPRIATE SKILLS:\n"
             + skills_rule
         )

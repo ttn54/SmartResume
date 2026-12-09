@@ -228,6 +228,7 @@ class TailoredResumePayload(BaseModel):
     experiences: list[TailoredExperienceOut] = Field(default_factory=list)
     projects: list[TailoredProjectOut] = Field(default_factory=list)
     educations: list[EducationNode] = Field(default_factory=list)
+    certifications: list[str] = Field(default_factory=list)
     missing_skills: list[str] = Field(default_factory=list)
     study_checklist: list[StudySkillItem] = Field(default_factory=list)
     ats_score_before: int = 0
@@ -239,7 +240,7 @@ class TailoredResumePayload(BaseModel):
         return _coerce_nulls(
             data,
             ("domain_detected", "tailored_summary"),
-            ("experiences", "projects", "educations", "missing_skills", "study_checklist"),
+            ("experiences", "projects", "educations", "certifications", "missing_skills", "study_checklist"),
         )
 
 

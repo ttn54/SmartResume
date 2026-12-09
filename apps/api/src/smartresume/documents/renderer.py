@@ -4,10 +4,14 @@ from __future__ import annotations
 
 import io
 import re
+from pathlib import Path
 from typing import Literal
 
 from docx import Document
-from docx.shared import Inches, Pt
+from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_TAB_ALIGNMENT
+from docx.oxml import OxmlElement
+from docx.oxml.ns import qn
+from docx.shared import Inches, Pt, RGBColor
 from fpdf import FPDF
 from jinja2 import BaseLoader, Environment
 from markupsafe import Markup, escape
@@ -330,6 +334,15 @@ _RESUME_HTML_TEMPLATE = """<!DOCTYPE html>
     {% endfor %}
   </section>
   {% endif %}
+
+  {% if resume.certifications %}
+  <section>
+    <h2>Certifications</h2>
+    <ul>
+      {% for cert in resume.certifications %}<li>{{ cert | mdbold }}</li>{% endfor %}
+    </ul>
+  </section>
+  {% endif %}
 </body>
 </html>
 """
@@ -339,11 +352,77 @@ _jinja.filters["mdbold"] = _mdbold_html
 _jinja.filters["fmtgpa"] = _format_gpa
 
 
+_FONT_SEARCH_DIRS = (
+    Path("/usr/share/fonts/truetype/dejavu"),
+    Path("/usr/share/fonts/dejavu"),
+    Path("/usr/share/fonts/TTF"),
+    Path("/Library/Fonts"),
+)
+
+_RESOLVED_UNICODE_FONTS: dict[bool, dict[str, Path] | None] = {}
+
+
+def _find_unicode_font_files(use_serif: bool) -> dict[str, Path] | None:
+    """Locate DejaVu Serif/Sans TTF files for full Unicode (Vietnamese, European, symbols) PDF support."""
+    if use_serif in _RESOLVED_UNICODE_FONTS:
+        return _RESOLVED_UNICODE_FONTS[use_serif]
+
+    if use_serif:
+        names = {
+            "": ("DejaVuSerif.ttf",),
+            "B": ("DejaVuSerif-Bold.ttf",),
+            "I": ("DejaVuSerif-Italic.ttf", "DejaVuSerif.ttf"),
+            "BI": ("DejaVuSerif-BoldItalic.ttf", "DejaVuSerif-Bold.ttf"),
+        }
+    else:
+        names = {
+            "": ("DejaVuSans.ttf",),
+            "B": ("DejaVuSans-Bold.ttf",),
+            "I": ("DejaVuSans-Oblique.ttf", "DejaVuSans-Italic.ttf", "DejaVuSans.ttf"),
+            "BI": ("DejaVuSans-BoldOblique.ttf", "DejaVuSans-BoldItalic.ttf", "DejaVuSans-Bold.ttf"),
+        }
+
+    found: dict[str, Path] = {}
+    for style, candidates in names.items():
+        for directory in _FONT_SEARCH_DIRS:
+            for fname in candidates:
+                cand = directory / fname
+                if cand.is_file():
+                    found[style] = cand
+                    break
+            if style in found:
+                break
+
+    result = found if "" in found and "B" in found else None
+    _RESOLVED_UNICODE_FONTS[use_serif] = result
+    return result
+
+
+def _configure_pdf_fonts(pdf: FPDF, use_serif: bool) -> tuple[str, bool]:
+    """Register Unicode TTF fonts on the PDF instance, falling back to core fonts if unavailable."""
+    font_files = _find_unicode_font_files(use_serif)
+    if not font_files:
+        return ("Times" if use_serif else "Helvetica"), False
+
+    family = "SRSerif" if use_serif else "SRSans"
+    for style in ("", "B", "I", "BI"):
+        path = font_files.get(style) or (font_files["B"] if "B" in style else font_files[""])
+        pdf.add_font(family, style=style, fname=str(path))
+    return family, True
+
+
+def _parse_hex_rgb(hex_color: str) -> tuple[int, int, int] | None:
+    cleaned = (hex_color or "").strip()
+    if not re.fullmatch(r"#[0-9a-fA-F]{6}", cleaned):
+        return None
+    return (int(cleaned[1:3], 16), int(cleaned[3:5], 16), int(cleaned[5:7], 16))
+
+
 def _ascii_safe(text: str) -> str:
-    """Normalize unicode dashes/bullets for core PDF Latin-1 fonts."""
+    """Normalize unicode dashes/bullets for core PDF Latin-1 fallback fonts."""
     return (
-        text.replace("\u2013", "-")
-        .replace("\u2014", "-")
+        _scrub_em_dash(text or "")
+        .replace("\u2013", "-")
         .replace("\u2018", "'")
         .replace("\u2019", "'")
         .replace("\u201c", '"')
@@ -352,6 +431,11 @@ def _ascii_safe(text: str) -> str:
         .encode("latin-1", errors="ignore")
         .decode("latin-1")
     )
+
+
+def _pdf_text(text: str, is_unicode: bool) -> str:
+    cleaned = _scrub_em_dash(text or "")
+    return cleaned if is_unicode else _ascii_safe(cleaned)
 
 
 def render_resume_html(
@@ -446,66 +530,210 @@ def render_resume_txt(contact: dict[str, str], resume: TailoredResumePayload) ->
     if resume.experiences:
         _emit_edu()
 
+    if resume.certifications:
+        lines.append("CERTIFICATIONS")
+        for cert in resume.certifications:
+            lines.append(f"  - {_strip_md(cert)}")
+        lines.append("")
+
     return _scrub_em_dash("\n".join(lines)).encode("utf-8")
 
 
-def render_resume_docx(contact: dict[str, str], resume: TailoredResumePayload) -> bytes:
+def _add_md_runs(paragraph, text: str, *, font_name: str, font_pt: float) -> None:
+    """Render **bold** markdown spans cleanly into Word runs without em-dashes."""
+    clean = _scrub_em_dash(text or "")
+    pos = 0
+    for m in _MD_BOLD_RE.finditer(clean):
+        if m.start() > pos:
+            r = paragraph.add_run(clean[pos : m.start()])
+            r.font.name = font_name
+            r.font.size = Pt(font_pt)
+        rb = paragraph.add_run(m.group(1))
+        rb.bold = True
+        rb.font.name = font_name
+        rb.font.size = Pt(font_pt)
+        pos = m.end()
+    if pos < len(clean):
+        r = paragraph.add_run(clean[pos:])
+        r.font.name = font_name
+        r.font.size = Pt(font_pt)
+
+
+def _set_paragraph_bottom_border(paragraph, color_hex: str) -> None:
+    p_pr = paragraph._p.get_or_add_pPr()
+    p_bdr = OxmlElement("w:pBdr")
+    bottom = OxmlElement("w:bottom")
+    bottom.set(qn("w:val"), "single")
+    bottom.set(qn("w:sz"), "8")
+    bottom.set(qn("w:space"), "2")
+    bottom.set(qn("w:color"), color_hex.lstrip("#").upper())
+    p_bdr.append(bottom)
+    p_pr.append(p_bdr)
+
+
+def render_resume_docx(
+    contact: dict[str, str],
+    resume: TailoredResumePayload,
+    template_name: str = "latex_swe",
+    style_options: dict[str, object] | None = None,
+) -> bytes:
+    opts = style_options or {}
+    effective_resume = (
+        resume.model_copy(update={"tailored_summary": ""})
+        if opts.get("show_summary") is False
+        else resume
+    )
+    use_serif = template_name in {"latex_swe", "harvard"}
+    font_name = "Times New Roman" if use_serif else "Calibri"
+    default_hex = {
+        "latex_swe": "#0f172a",
+        "harvard": "#111111",
+        "modern": "#4F46E5",
+        "classic": "#334155",
+    }.get(template_name, "#0f172a")
+    custom_hex = str(opts.get("accent_color") or "").strip()
+    accent_hex = custom_hex if _parse_hex_rgb(custom_hex) else default_hex
+    accent_rgb = RGBColor(*(_parse_hex_rgb(accent_hex) or (15, 23, 42)))
+
     doc = Document()
-    title = doc.add_heading(contact.get("full_name") or "Candidate Name", level=0)
-    for run in title.runs:
-        run.font.size = Pt(18)
+    for sec in doc.sections:
+        sec.top_margin = Inches(0.5)
+        sec.bottom_margin = Inches(0.5)
+        sec.left_margin = Inches(0.55)
+        sec.right_margin = Inches(0.55)
 
-    p_contact = doc.add_paragraph(" | ".join(label for label, _ in _contact_items(contact)))
-    if p_contact.runs:
-        p_contact.runs[0].font.size = Pt(9.5)
+    p_name = doc.add_paragraph()
+    p_name.alignment = WD_ALIGN_PARAGRAPH.CENTER if use_serif else WD_ALIGN_PARAGRAPH.LEFT
+    p_name.paragraph_format.space_before = Pt(0)
+    p_name.paragraph_format.space_after = Pt(2)
+    r_name = p_name.add_run(_scrub_em_dash(contact.get("full_name") or "Candidate Name"))
+    r_name.bold = True
+    r_name.font.name = font_name
+    r_name.font.size = Pt(18)
+    r_name.font.color.rgb = accent_rgb
 
-    if resume.tailored_summary:
-        doc.add_heading("Summary", level=1)
-        doc.add_paragraph(_strip_md(resume.tailored_summary))
+    p_contact = doc.add_paragraph()
+    p_contact.alignment = WD_ALIGN_PARAGRAPH.CENTER if use_serif else WD_ALIGN_PARAGRAPH.LEFT
+    p_contact.paragraph_format.space_before = Pt(0)
+    p_contact.paragraph_format.space_after = Pt(6)
+    r_contact = p_contact.add_run(" | ".join(label for label, _ in _contact_items(contact)))
+    r_contact.font.name = font_name
+    r_contact.font.size = Pt(9.2)
+    r_contact.font.color.rgb = RGBColor(71, 85, 105)
 
-    headings = _section_titles(resume.domain_detected)
+    def _add_section_header(title: str) -> None:
+        p = doc.add_paragraph()
+        p.paragraph_format.space_before = Pt(7)
+        p.paragraph_format.space_after = Pt(3)
+        r = p.add_run(title.upper())
+        r.bold = True
+        r.font.name = font_name
+        r.font.size = Pt(10.2)
+        r.font.color.rgb = accent_rgb
+        _set_paragraph_bottom_border(p, accent_hex)
+
+    def _add_two_col_row(left: str, right: str, *, bold_left: bool = True, italic_all: bool = False, extra_left_italic: str = "") -> None:
+        p = doc.add_paragraph()
+        p.paragraph_format.space_before = Pt(3 if bold_left else 0)
+        p.paragraph_format.space_after = Pt(1)
+        p.paragraph_format.tab_stops.add_tab_stop(Inches(7.4), WD_TAB_ALIGNMENT.RIGHT)
+        rl = p.add_run(_scrub_em_dash(left))
+        rl.bold = bold_left
+        rl.italic = italic_all
+        rl.font.name = font_name
+        rl.font.size = Pt(9.8 if bold_left else 9.2)
+        if italic_all:
+            rl.font.color.rgb = RGBColor(71, 85, 105)
+        if extra_left_italic:
+            re_run = p.add_run(_scrub_em_dash(f" | {extra_left_italic}"))
+            re_run.italic = True
+            re_run.font.name = font_name
+            re_run.font.size = Pt(9.2)
+            re_run.font.color.rgb = RGBColor(71, 85, 105)
+        if right:
+            rr = p.add_run(f"\t{_scrub_em_dash(right)}")
+            rr.italic = True
+            rr.font.name = font_name
+            rr.font.size = Pt(9.2)
+            rr.font.color.rgb = RGBColor(71, 85, 105)
+
+    def _add_bullet(text: str) -> None:
+        p = doc.add_paragraph(style="List Bullet")
+        p.paragraph_format.space_before = Pt(0)
+        p.paragraph_format.space_after = Pt(1.5)
+        p.paragraph_format.line_spacing = 1.12
+        _add_md_runs(p, text, font_name=font_name, font_pt=9.6)
+
+    if effective_resume.tailored_summary:
+        _add_section_header("Summary")
+        p_sum = doc.add_paragraph()
+        p_sum.paragraph_format.space_before = Pt(0)
+        p_sum.paragraph_format.space_after = Pt(3)
+        p_sum.paragraph_format.line_spacing = 1.15
+        _add_md_runs(p_sum, effective_resume.tailored_summary, font_name=font_name, font_pt=9.6)
+
+    headings = _section_titles(effective_resume.domain_detected)
 
     def _emit_edu_docx() -> None:
-        if resume.educations:
-            doc.add_heading("Education", level=1)
-            for edu in resume.educations:
-                gpa = f" - {_format_gpa(edu.gpa)}" if edu.gpa else ""
-                doc.add_paragraph(f"{edu.institution} - {edu.degree}{gpa} ({edu.start_date} – {edu.end_date})")
+        if effective_resume.educations:
+            _add_section_header("Education")
+            for edu in effective_resume.educations:
+                date_str = f"{edu.start_date} - {edu.end_date}".strip(" -")
+                _add_two_col_row(edu.institution, date_str, bold_left=True)
+                sub_left = f"{edu.degree}" + (f" | {_format_gpa(edu.gpa)}" if edu.gpa else "")
+                if sub_left or edu.location:
+                    _add_two_col_row(sub_left, edu.location, bold_left=False, italic_all=True)
                 if edu.coursework:
-                    doc.add_paragraph(f"Relevant Coursework: {', '.join(edu.coursework)}", style="List Bullet")
+                    _add_bullet(f"**Relevant Coursework:** {', '.join(edu.coursework)}")
 
-    if not resume.experiences:
+    if not effective_resume.experiences:
         _emit_edu_docx()
 
-    if resume.skills_by_category:
-        doc.add_heading(headings["skills"], level=1)
-        for cat, items in resume.skills_by_category.items():
+    if effective_resume.skills_by_category:
+        _add_section_header(headings["skills"])
+        for cat, items in effective_resume.skills_by_category.items():
             p = doc.add_paragraph()
+            p.paragraph_format.space_before = Pt(0)
+            p.paragraph_format.space_after = Pt(1.5)
             r_cat = p.add_run(f"{cat}: ")
             r_cat.bold = True
-            p.add_run(", ".join(items))
+            r_cat.font.name = font_name
+            r_cat.font.size = Pt(9.6)
+            r_vals = p.add_run(_scrub_em_dash(", ".join(items)))
+            r_vals.font.name = font_name
+            r_vals.font.size = Pt(9.6)
 
-    if resume.experiences:
-        doc.add_heading(headings["experience"], level=1)
-        for exp in resume.experiences:
-            p = doc.add_paragraph()
-            r = p.add_run(_scrub_em_dash(f"{exp.title} - {exp.company}  ({exp.start_date} – {exp.end_date})"))
-            r.bold = True
+    if effective_resume.experiences:
+        _add_section_header(headings["experience"])
+        for exp in effective_resume.experiences:
+            date_str = f"{exp.start_date} - {exp.end_date}".strip(" -")
+            _add_two_col_row(exp.title, date_str, bold_left=True)
+            if exp.company or exp.location:
+                _add_two_col_row(exp.company, exp.location, bold_left=False, italic_all=True)
             for b in exp.bullets:
-                doc.add_paragraph(_strip_md(b.text), style="List Bullet")
+                _add_bullet(b.text)
 
-    if resume.projects:
-        doc.add_heading(headings["projects"], level=1)
-        for proj in resume.projects:
-            p = doc.add_paragraph()
-            tech = f" | {', '.join(proj.tech_stack)}" if (proj.tech_stack and resume.domain_detected in {"swe", "data_ml", "hardware_ce"}) else ""
-            r = p.add_run(_scrub_em_dash(f"{_format_project_title(proj.name, proj.url)}{tech}  ({proj.date})"))
-            r.bold = True
+    if effective_resume.projects:
+        _add_section_header(headings["projects"])
+        is_tech_domain = effective_resume.domain_detected in {"swe", "data_ml", "hardware_ce"}
+        for proj in effective_resume.projects:
+            tech = ", ".join(proj.tech_stack[:6]) if (proj.tech_stack and is_tech_domain) else ""
+            _add_two_col_row(
+                _format_project_title(proj.name, proj.url),
+                proj.date,
+                bold_left=True,
+                extra_left_italic=tech,
+            )
             for b in proj.bullets:
-                doc.add_paragraph(_strip_md(b.text), style="List Bullet")
+                _add_bullet(b.text)
 
-    if resume.experiences:
+    if effective_resume.experiences:
         _emit_edu_docx()
+
+    if effective_resume.certifications:
+        _add_section_header("Certifications")
+        for cert in effective_resume.certifications:
+            _add_bullet(cert)
 
     buf = io.BytesIO()
     doc.save(buf)
@@ -527,6 +755,7 @@ def _build_pdf_with_density(
     sec_gap: float,
     entry_gap: float,
     bullet_gap: float,
+    accent_rgb: tuple[int, int, int] | None = None,
 ) -> tuple[bytes, int, float]:
     """Render one pass of the PDF and return (pdf_bytes, page_count, final_y_pt)."""
     pdf = FPDF(orientation="P", unit="pt", format="Letter")
@@ -535,66 +764,91 @@ def _build_pdf_with_density(
     pdf.add_page()
 
     use_serif = template_name in {"latex_swe", "harvard"}
-    font_family = "Times" if use_serif else "Helvetica"
+    font_family, is_unicode = _configure_pdf_fonts(pdf, use_serif)
     accent_map = {
         "latex_swe": (15, 23, 42),
         "harvard": (17, 17, 17),
         "modern": (79, 70, 229),
         "classic": (51, 65, 85),
     }
-    accent = accent_map.get(template_name, (15, 23, 42))
+    accent = accent_rgb or accent_map.get(template_name, (15, 23, 42))
 
     # Top visual cue for Classic template
     if template_name == "classic":
         pdf.set_fill_color(*accent)
         pdf.rect(0, 0, pdf.w, 6, style="F")
 
+    # Pre-measure contact rows so 5-6 contact items wrap cleanly onto 2 lines instead of clipping off the right margin
+    c_items = _contact_items(contact)
+    contact_pt = max(8.0, body_pt - 0.6)
+    pdf.set_font(font_family, "", contact_pt)
+    sep = "  |  "
+    sep_w = pdf.get_string_width(sep)
+    max_contact_w = pdf.epw - (20.0 if template_name == "modern" else 0.0)
+    contact_rows: list[list[tuple[str, str | None]]] = []
+    cur_row: list[tuple[str, str | None]] = []
+    cur_w = 0.0
+    for item in c_items:
+        w_item = pdf.get_string_width(_pdf_text(item[0], is_unicode))
+        needed = w_item if not cur_row else sep_w + w_item
+        if cur_row and cur_w + needed > max_contact_w:
+            contact_rows.append(cur_row)
+            cur_row = [item]
+            cur_w = w_item
+        else:
+            cur_row.append(item)
+            cur_w += needed
+    if cur_row:
+        contact_rows.append(cur_row)
+
     # Modern Indigo tinted header banner with left accent stripe
     if template_name == "modern":
         box_y = pdf.get_y() - 4
-        box_h = name_pt + line_h + 14
+        box_h = name_pt + max(1, len(contact_rows)) * line_h + 14
         pdf.set_fill_color(238, 242, 255)
         pdf.rect(pdf.l_margin, box_y, pdf.epw, box_h, style="F")
         pdf.set_fill_color(*accent)
         pdf.rect(pdf.l_margin, box_y, 4, box_h, style="F")
         pdf.set_xy(pdf.l_margin + 12, box_y + 5)
 
-    # Header: Candidate Name + Pipe-Separated Contact Bar
+    # Header: Candidate Name + Wrapped Pipe-Separated Contact Bar
     pdf.set_text_color(*accent)
     pdf.set_font(font_family, "B", name_pt)
     pdf.cell(
         0,
         name_pt + 2,
-        _ascii_safe(contact.get("full_name") or "Candidate Name"),
+        _pdf_text(contact.get("full_name") or "Candidate Name", is_unicode),
         new_x="LMARGIN",
         new_y="NEXT",
         align="C" if use_serif else "L",
     )
 
-    c_items = _contact_items(contact)
     pdf.set_text_color(51, 65, 85)
-    contact_pt = max(8.2, body_pt - 0.5)
     pdf.set_font(font_family, "", contact_pt)
-    sep = "  |  "
-    sep_w = pdf.get_string_width(sep)
-    total_w = sum(pdf.get_string_width(_ascii_safe(lbl)) for lbl, _ in c_items) + sep_w * max(0, len(c_items) - 1)
-    if use_serif:
-        start_x = pdf.l_margin + max(0.0, (pdf.epw - total_w) / 2.0)
-    elif template_name == "modern":
-        start_x = pdf.l_margin + 12
-    else:
-        start_x = pdf.l_margin
-    pdf.set_x(start_x)
-    for idx_c, (lbl, href) in enumerate(c_items):
-        if idx_c > 0:
-            pdf.cell(sep_w, line_h, sep)
-        safe_lbl = _ascii_safe(lbl)
-        w_lbl = pdf.get_string_width(safe_lbl)
-        if href:
-            pdf.cell(w_lbl, line_h, safe_lbl, link=href)
+    for row_items in contact_rows:
+        total_w = (
+            sum(pdf.get_string_width(_pdf_text(lbl, is_unicode)) for lbl, _ in row_items)
+            + sep_w * max(0, len(row_items) - 1)
+        )
+        if use_serif:
+            start_x = pdf.l_margin + max(0.0, (pdf.epw - total_w) / 2.0)
+        elif template_name == "modern":
+            start_x = pdf.l_margin + 12
         else:
-            pdf.cell(w_lbl, line_h, safe_lbl)
-    pdf.ln(line_h)
+            start_x = pdf.l_margin
+        pdf.set_x(start_x)
+        for idx_c, (lbl, href) in enumerate(row_items):
+            if idx_c > 0:
+                pdf.cell(sep_w, line_h, sep)
+            safe_lbl = _pdf_text(lbl, is_unicode)
+            w_lbl = pdf.get_string_width(safe_lbl)
+            if href:
+                pdf.cell(w_lbl, line_h, safe_lbl, link=href)
+            else:
+                pdf.cell(w_lbl, line_h, safe_lbl)
+        pdf.ln(line_h)
+    if not contact_rows:
+        pdf.ln(line_h * 0.5)
     if template_name == "harvard":
         y_hdr = pdf.get_y() + 2
         pdf.set_draw_color(*accent)
@@ -641,7 +895,7 @@ def _build_pdf_with_density(
         pdf.set_text_color(15, 23, 42)
 
     def _fit_text(text: str, max_w: float) -> str:
-        s = _ascii_safe(text)
+        s = _pdf_text(text, is_unicode)
         if pdf.get_string_width(s) <= max_w:
             return s
         while len(s) > 8 and pdf.get_string_width(s + "...") > max_w:
@@ -650,8 +904,8 @@ def _build_pdf_with_density(
 
     def _header_row(left_bold: str, left_italic: str, right_text: str) -> None:
         pdf.set_x(pdf.l_margin)
-        right_safe = _ascii_safe(right_text)
-        pdf.set_font(font_family, "I" if use_serif else "", max(8.2, head_pt - 0.5))
+        right_safe = _pdf_text(right_text, is_unicode)
+        pdf.set_font(font_family, "I" if use_serif else "", max(8.0, head_pt - 0.5))
         right_w = min(145.0, pdf.get_string_width(right_safe) + 8.0) if right_safe else 0.0
         left_w = max(120.0, pdf.epw - right_w - (6.0 if right_safe else 0.0))
         y_start = pdf.get_y()
@@ -663,14 +917,14 @@ def _build_pdf_with_density(
         pdf.cell(bold_w, row_h, bold_txt, align="L")
 
         if left_italic and (left_w - bold_w) > 36.0:
-            pdf.set_font(font_family, "I", max(8.0, head_pt - 0.6))
+            pdf.set_font(font_family, "I", max(7.8, head_pt - 0.6))
             rem_w = left_w - bold_w
             ital_txt = _fit_text(f" | {left_italic}", rem_w)
             pdf.cell(rem_w, row_h, ital_txt, align="L")
 
         if right_safe:
             pdf.set_xy(pdf.w - pdf.r_margin - right_w, y_start)
-            pdf.set_font(font_family, "I" if use_serif else "", max(8.2, head_pt - 0.5))
+            pdf.set_font(font_family, "I" if use_serif else "", max(8.0, head_pt - 0.5))
             pdf.cell(right_w, row_h, right_safe, align="R", new_x="LMARGIN", new_y="NEXT")
         else:
             pdf.ln(row_h)
@@ -679,8 +933,8 @@ def _build_pdf_with_density(
         if not left_italic and not right_italic:
             return
         pdf.set_x(pdf.l_margin)
-        pdf.set_font(font_family, "I", max(8.0, body_pt - 0.2))
-        right_safe = _ascii_safe(right_italic)
+        pdf.set_font(font_family, "I", max(7.8, body_pt - 0.2))
+        right_safe = _pdf_text(right_italic, is_unicode)
         right_w = min(135.0, pdf.get_string_width(right_safe) + 8.0) if right_safe else 0.0
         left_w = max(120.0, pdf.epw - right_w - (6.0 if right_safe else 0.0))
         left_safe = _fit_text(left_italic, left_w) if left_italic else ""
@@ -691,13 +945,15 @@ def _build_pdf_with_density(
         else:
             pdf.ln(line_h)
 
+    bullet_prefix = "•  " if is_unicode else "-  "
+
     def _bullet(text: str) -> None:
         pdf.set_x(pdf.l_margin + 10)
         pdf.set_font(font_family, "", body_pt)
         pdf.multi_cell(
             pdf.epw - 10,
             line_h,
-            _ascii_safe(f"-  {text}"),
+            _pdf_text(f"{bullet_prefix}{text}", is_unicode),
             markdown=True,
             new_x="LMARGIN",
             new_y="NEXT",
@@ -726,7 +982,7 @@ def _build_pdf_with_density(
         pdf.multi_cell(
             pdf.epw,
             line_h,
-            _ascii_safe(resume.tailored_summary),
+            _pdf_text(resume.tailored_summary, is_unicode),
             markdown=True,
             new_x="LMARGIN",
             new_y="NEXT",
@@ -746,7 +1002,7 @@ def _build_pdf_with_density(
             pdf.multi_cell(
                 pdf.epw,
                 line_h,
-                _ascii_safe(f"**{cat}:** {', '.join(items)}"),
+                _pdf_text(f"**{cat}:** {', '.join(items)}", is_unicode),
                 markdown=True,
                 new_x="LMARGIN",
                 new_y="NEXT",
@@ -786,6 +1042,12 @@ def _build_pdf_with_density(
 
     if resume.experiences:
         _render_education()
+
+    if resume.certifications:
+        _section_heading("Certifications")
+        for cert in resume.certifications[:8]:
+            _bullet(cert)
+        pdf.ln(sec_gap * 0.4)
 
     return bytes(pdf.output()), pdf.page_no(), float(pdf.get_y())
 
@@ -832,11 +1094,13 @@ def render_resume_pdf(
     opts = style_options or {}
     if opts.get("show_summary") is False:
         resume = resume.model_copy(update={"tailored_summary": ""})
+    accent_rgb = _parse_hex_rgb(str(opts.get("accent_color") or ""))
+
     # Start at standard Jake's-Resume density (index 2), then expand if too short or tighten if > 1 page.
     best_bytes: bytes = b""
     standard_idx = 2
     pdf_bytes, pages, final_y = _build_pdf_with_density(
-        contact, resume, template_name, **_DENSITY_PROFILES[standard_idx]
+        contact, resume, template_name, accent_rgb=accent_rgb, **_DENSITY_PROFILES[standard_idx]
     )
     if pages == 1 and final_y >= 705.0:
         return pdf_bytes
@@ -845,7 +1109,9 @@ def render_resume_pdf(
         # Progressively tighten until it fits strictly on 1 single page
         best_bytes = pdf_bytes
         for profile in _DENSITY_PROFILES[standard_idx + 1 :]:
-            cand_bytes, cand_pages, _ = _build_pdf_with_density(contact, resume, template_name, **profile)
+            cand_bytes, cand_pages, _ = _build_pdf_with_density(
+                contact, resume, template_name, accent_rgb=accent_rgb, **profile
+            )
             best_bytes = cand_bytes
             if cand_pages == 1:
                 return cand_bytes
@@ -857,7 +1123,9 @@ def render_resume_pdf(
             if nxt is None:
                 break
             working = nxt
-            cand_bytes, cand_pages, _ = _build_pdf_with_density(contact, working, template_name, **tightest)
+            cand_bytes, cand_pages, _ = _build_pdf_with_density(
+                contact, working, template_name, accent_rgb=accent_rgb, **tightest
+            )
             best_bytes = cand_bytes
             if cand_pages == 1:
                 return cand_bytes
@@ -867,7 +1135,7 @@ def render_resume_pdf(
     best_bytes = pdf_bytes
     for idx in range(standard_idx - 1, -1, -1):
         cand_bytes, cand_pages, cand_y = _build_pdf_with_density(
-            contact, resume, template_name, **_DENSITY_PROFILES[idx]
+            contact, resume, template_name, accent_rgb=accent_rgb, **_DENSITY_PROFILES[idx]
         )
         if cand_pages == 1:
             best_bytes = cand_bytes
@@ -975,16 +1243,17 @@ def render_cover_letter_pdf(body: str) -> bytes:
         pdf.set_auto_page_break(auto=True, margin=margin_y + 18)
         pdf.set_margins(margin_x, margin_y, margin_x)
         pdf.add_page()
+        font_family, is_unicode = _configure_pdf_fonts(pdf, use_serif=True)
         pdf.set_text_color(17, 24, 39)
 
         for block in blocks:
             is_re = block.startswith("Re:")
             pdf.set_x(pdf.l_margin)
-            pdf.set_font("Times", "B" if is_re else "", font_pt)
+            pdf.set_font(font_family, "B" if is_re else "", font_pt)
             pdf.multi_cell(
                 pdf.epw,
                 line_h,
-                _ascii_safe(block),
+                _pdf_text(block, is_unicode),
                 new_x="LMARGIN",
                 new_y="NEXT",
             )
@@ -994,7 +1263,7 @@ def render_cover_letter_pdf(body: str) -> bytes:
         if pdf.page_no() == 1:
             pdf.set_auto_page_break(auto=False)
             pdf.set_xy(pdf.l_margin, pdf.h - 36)
-            pdf.set_font("Times", "B", 9.5)
+            pdf.set_font(font_family, "B", 9.5)
             pdf.set_text_color(71, 85, 105)
             pdf.cell(pdf.epw, 12, "1", align="C")
             return bytes(pdf.output())
