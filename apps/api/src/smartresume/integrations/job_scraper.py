@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import html as html_lib
 import ipaddress
 import json
 import re
 import socket
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urljoin, urlparse
 
 import httpx
 from pydantic import BaseModel
@@ -70,8 +71,8 @@ def _is_forbidden_ip(ip_str: str) -> bool:
     )
 
 
-def validate_public_http_url(url: str) -> str:
-    """Validate URL is public http/https and does not resolve to private/loopback/metadata IPs."""
+def _validate_url_syntax(url: str) -> tuple[str, str, int]:
+    """Validate URL scheme/hostname/IP literal without DNS I/O; return (raw, host, port)."""
     raw = (url or "").strip()
     if not raw:
         raise UnsafeURLError("URL is required.")
@@ -82,7 +83,6 @@ def validate_public_http_url(url: str) -> str:
     if not host or host in {"localhost", "0.0.0.0"} or host.endswith(".local") or host.endswith(".internal"):
         raise UnsafeURLError("Local or internal hostnames are not allowed.")
 
-    # Direct IP literal check (only when host is an actual IP literal, not a domain name)
     try:
         ipaddress.ip_address(host)
     except ValueError:
@@ -92,20 +92,38 @@ def validate_public_http_url(url: str) -> str:
     if is_ip_literal and _is_forbidden_ip(host):
         raise UnsafeURLError("Private, loopback, or link-local IP addresses are not allowed.")
 
-    # DNS resolution check to prevent DNS rebinding to internal IPs
-    try:
-        infos = socket.getaddrinfo(
-            host, parsed.port or (443 if parsed.scheme == "https" else 80), type=socket.SOCK_STREAM
-        )
-    except OSError as exc:
-        raise UnsafeURLError(f"Could not resolve hostname '{host}'.") from exc
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    return raw, host, port
 
+
+def _check_resolved_infos(host: str, infos: list) -> None:
     if not infos:
         raise UnsafeURLError(f"Hostname '{host}' resolved to no addresses.")
     for info in infos:
         sockaddr = info[4]
         if sockaddr and _is_forbidden_ip(str(sockaddr[0])):
             raise UnsafeURLError("Target URL resolves to a restricted network address.")
+
+
+def validate_public_http_url(url: str) -> str:
+    """Validate URL is public http/https and does not resolve to private/loopback/metadata IPs."""
+    raw, host, port = _validate_url_syntax(url)
+    try:
+        infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    except OSError as exc:
+        raise UnsafeURLError(f"Could not resolve hostname '{host}'.") from exc
+    _check_resolved_infos(host, infos)
+    return raw
+
+
+async def validate_public_http_url_async(url: str) -> str:
+    """Async SSRF validator that resolves DNS off the event loop."""
+    raw, host, port = _validate_url_syntax(url)
+    try:
+        infos = await asyncio.to_thread(socket.getaddrinfo, host, port, 0, socket.SOCK_STREAM)
+    except OSError as exc:
+        raise UnsafeURLError(f"Could not resolve hostname '{host}'.") from exc
+    _check_resolved_infos(host, infos)
     return raw
 
 
@@ -447,13 +465,37 @@ async def _try_ats_public_api(client: httpx.AsyncClient, url: str) -> ExtractedJ
     return None
 
 
+_REDIRECT_STATUSES = {301, 302, 303, 307, 308}
+
+
+async def _get_with_validated_redirects(
+    client: httpx.AsyncClient,
+    url: str,
+    *,
+    headers: dict[str, str] | None = None,
+    max_redirects: int = 5,
+) -> httpx.Response:
+    """Perform GET while validating every redirect target BEFORE opening a connection to it."""
+    current = await validate_public_http_url_async(url)
+    for _ in range(max_redirects + 1):
+        resp = await client.get(current, headers=headers)
+        if resp.status_code in _REDIRECT_STATUSES:
+            location = (resp.headers.get("location") or "").strip()
+            if not location:
+                return resp
+            next_url = urljoin(current, location)
+            current = await validate_public_http_url_async(next_url)
+            continue
+        return resp
+    raise ValueError("Too many redirects while fetching job posting URL.")
+
+
 async def fetch_and_extract_job_url(url: str) -> ExtractedJobPosting:
     """Safely fetch a public job posting URL and extract structured fields."""
-    safe_url = validate_public_http_url(url)
+    safe_url = await validate_public_http_url_async(url)
     async with httpx.AsyncClient(
         timeout=12.0,
-        follow_redirects=True,
-        max_redirects=5,
+        follow_redirects=False,
         headers=_BROWSER_HEADERS,
     ) as client:
         # 1. Try fast, clean public ATS APIs first (Greenhouse, Lever, Ashby, SmartRecruiters, LinkedIn guest)
@@ -464,9 +506,8 @@ async def fetch_and_extract_job_url(url: str) -> ExtractedJobPosting:
         except Exception:
             pass
 
-        # 2. Fetch page directly with browser-like headers + post-redirect SSRF check
-        resp = await client.get(safe_url)
-        validate_public_http_url(str(resp.url))
+        # 2. Fetch page directly with browser-like headers + pre-hop SSRF validation on every redirect
+        resp = await _get_with_validated_redirects(client, safe_url, max_redirects=5)
         if resp.status_code in {401, 403, 429}:
             raise ValueError(
                 f"This site returned HTTP {resp.status_code} (login or bot protection). "

@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from smartresume.ai.router import ModelRouter
 from smartresume.api.deps import get_current_user, get_model_router
+from smartresume.api.rate_limit import rate_limit
 from smartresume.db.models import User
 from smartresume.db.session import get_db_session
 from smartresume.services.billing_service import BillingService, QuotaExceededError
@@ -44,7 +45,11 @@ async def list_interviews(
     return await InterviewService(session, router_ai).list_sessions(current_user.id)
 
 
-@router.post("/start", status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/start",
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(rate_limit("interview_start", limit=15, window_seconds=60))],
+)
 async def start_interview(
     payload: StartInterviewRequest,
     current_user: User = Depends(get_current_user),
@@ -81,7 +86,10 @@ async def delete_interview(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
 
 
-@router.post("/{session_id}/thank-you")
+@router.post(
+    "/{session_id}/thank-you",
+    dependencies=[Depends(rate_limit("interview_thank_you", limit=15, window_seconds=60))],
+)
 async def generate_thank_you(
     session_id: uuid.UUID,
     payload: ThankYouRequest = ThankYouRequest(),
@@ -100,7 +108,10 @@ async def generate_thank_you(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
 
 
-@router.post("/{session_id}/answer")
+@router.post(
+    "/{session_id}/answer",
+    dependencies=[Depends(rate_limit("interview_answer", limit=30, window_seconds=60))],
+)
 async def answer_interview(
     session_id: uuid.UUID,
     payload: AnswerInterviewRequest,

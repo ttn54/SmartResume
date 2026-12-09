@@ -30,6 +30,9 @@ _GEMINI_FALLBACK_CASCADE = (
 # Process-wide cooldown keyed by (key_idx, model_name) so a 429/404 on one key instantly fails over to other keys
 _RATE_LIMITED_UNTIL: dict[tuple[int, str], float] = {}
 _GEMINI_RR_COUNTER = itertools.count()
+_TOTAL_CASCADE_BUDGET_SECONDS = 48.0
+_MAX_CASCADE_ATTEMPTS = 4
+_SINGLE_ATTEMPT_TIMEOUT_SECONDS = 25.0
 
 
 @dataclass(frozen=True)
@@ -255,10 +258,15 @@ class ModelRouter:
 
         seen: set[str] = set()
         cascade = [m for m in (model, *_GEMINI_FALLBACK_CASCADE) if not (m in seen or seen.add(m))]
-        attempts = self._iter_gemini_attempts(cascade)
+        attempts = self._iter_gemini_attempts(cascade)[:_MAX_CASCADE_ATTEMPTS]
+        deadline = time.monotonic() + _TOTAL_CASCADE_BUDGET_SECONDS
 
         last_err: Exception | None = None
         for key_idx, api_key, candidate in attempts:
+            remaining = deadline - time.monotonic()
+            if remaining <= 2.0:
+                last_err = last_err or TimeoutError("LLM cascade exceeded total latency budget.")
+                break
             client = self._get_gemini(api_key)
             cfg_kwargs: dict[str, object] = {"temperature": temperature}
             if "gemini" in candidate:
@@ -272,7 +280,7 @@ class ModelRouter:
                         contents=prompt,
                         config=gen_cfg,
                     ),
-                    timeout=28.0,
+                    timeout=min(_SINGLE_ATTEMPT_TIMEOUT_SECONDS, remaining),
                 )
                 raw = _strip_json_fences(resp.text or "")
                 parsed = response_model.model_validate_json(raw)
@@ -312,14 +320,17 @@ class ModelRouter:
             f"{system_prompt}\n\n"
             f"Respond with ONLY a single valid JSON object conforming strictly to this JSON schema:\n{schema_json}"
         )
-        completion = await client.chat.completions.create(
-            model=model,
-            temperature=temperature,
-            response_format={"type": "json_object"},
-            messages=[
-                {"role": "system", "content": sys_full},
-                {"role": "user", "content": user_prompt},
-            ],
+        completion = await asyncio.wait_for(
+            client.chat.completions.create(
+                model=model,
+                temperature=temperature,
+                response_format={"type": "json_object"},
+                messages=[
+                    {"role": "system", "content": sys_full},
+                    {"role": "user", "content": user_prompt},
+                ],
+            ),
+            timeout=28.0,
         )
         raw = _strip_json_fences(completion.choices[0].message.content or "")
         parsed = response_model.model_validate_json(raw)
@@ -344,14 +355,17 @@ class ModelRouter:
         started: float,
     ) -> tuple[T, LLMCallMetadata]:
         client = self._get_openai()
-        completion = await client.beta.chat.completions.parse(
-            model=model,
-            temperature=temperature,
-            messages=[
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_prompt},
-            ],
-            response_format=response_model,
+        completion = await asyncio.wait_for(
+            client.beta.chat.completions.parse(
+                model=model,
+                temperature=temperature,
+                messages=[
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_prompt},
+                ],
+                response_format=response_model,
+            ),
+            timeout=28.0,
         )
         parsed = completion.choices[0].message.parsed
         if parsed is None:
@@ -373,18 +387,26 @@ class ModelRouter:
 
         if self.cfg.embedding_provider == "openai":
             client = self._get_openai()
-            resp = await client.embeddings.create(
-                model=self.cfg.embedding_model,
-                input=texts,
-                dimensions=self.cfg.embedding_dimensions,
+            resp = await asyncio.wait_for(
+                client.embeddings.create(
+                    model=self.cfg.embedding_model,
+                    input=texts,
+                    dimensions=self.cfg.embedding_dimensions,
+                ),
+                timeout=25.0,
             )
             return [list(item.embedding) for item in resp.data]
 
         from google.genai import types as gtypes
 
-        attempts = self._iter_gemini_attempts([self.cfg.embedding_model])
+        attempts = self._iter_gemini_attempts([self.cfg.embedding_model])[:3]
+        deadline = time.monotonic() + 30.0
         last_err: Exception | None = None
         for key_idx, api_key, emb_model in attempts:
+            remaining = deadline - time.monotonic()
+            if remaining <= 2.0:
+                last_err = last_err or TimeoutError("Embedding cascade exceeded latency budget.")
+                break
             client = self._get_gemini(api_key)
             try:
                 resp = await asyncio.wait_for(
@@ -396,7 +418,7 @@ class ModelRouter:
                             output_dimensionality=self.cfg.embedding_dimensions,
                         ),
                     ),
-                    timeout=25.0,
+                    timeout=min(20.0, remaining),
                 )
                 return [list(emb.values) for emb in resp.embeddings]
             except Exception as exc:
@@ -428,9 +450,14 @@ class ModelRouter:
                 for m in (self.select_model("fast"), *_GEMINI_FALLBACK_CASCADE)
                 if "gemini" in m and not (m in seen or seen.add(m))
             ]
-            attempts = self._iter_gemini_attempts(cascade)
+            attempts = self._iter_gemini_attempts(cascade)[:_MAX_CASCADE_ATTEMPTS]
+            deadline = time.monotonic() + _TOTAL_CASCADE_BUDGET_SECONDS
             last_err: Exception | None = None
             for key_idx, api_key, candidate in attempts:
+                remaining = deadline - time.monotonic()
+                if remaining <= 2.0:
+                    last_err = last_err or TimeoutError("Vision OCR exceeded total latency budget.")
+                    break
                 client = self._get_gemini(api_key)
                 try:
                     resp = await asyncio.wait_for(
@@ -442,7 +469,7 @@ class ModelRouter:
                                 prompt,
                             ],
                         ),
-                        timeout=28.0,
+                        timeout=min(_SINGLE_ATTEMPT_TIMEOUT_SECONDS, remaining),
                     )
                     txt = (resp.text or "").strip()
                     if txt:
@@ -457,18 +484,21 @@ class ModelRouter:
 
         async def _via_openai_compat(client, model: str) -> str:
             b64 = base64.b64encode(data).decode("ascii")
-            resp = await client.chat.completions.create(
-                model=model,
-                temperature=0.0,
-                messages=[
-                    {
-                        "role": "user",
-                        "content": [
-                            {"type": "text", "text": prompt},
-                            {"type": "image_url", "image_url": {"url": f"data:{mime_type};base64,{b64}"}},
-                        ],
-                    }
-                ],
+            resp = await asyncio.wait_for(
+                client.chat.completions.create(
+                    model=model,
+                    temperature=0.0,
+                    messages=[
+                        {
+                            "role": "user",
+                            "content": [
+                                {"type": "text", "text": prompt},
+                                {"type": "image_url", "image_url": {"url": f"data:{mime_type};base64,{b64}"}},
+                            ],
+                        }
+                    ],
+                ),
+                timeout=28.0,
             )
             return (resp.choices[0].message.content or "").strip()
 

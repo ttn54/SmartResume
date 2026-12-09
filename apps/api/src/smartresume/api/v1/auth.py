@@ -440,6 +440,11 @@ async def create_extension_token(
     session: AsyncSession = Depends(get_db_session),
     cfg: Settings = Depends(get_app_settings),
 ) -> dict:
+    if cfg.app_env == "production":
+        raise HTTPException(
+            status_code=status.HTTP_410_GONE,
+            detail="Browser extension API tokens have been retired.",
+        )
     return await AuthService(session, cfg).create_extension_token(current_user.id, payload.label)
 
 

@@ -17,6 +17,12 @@ from smartresume.domain.experience import ExperienceGraphData
 logger = structlog.get_logger(__name__)
 
 
+def _scrub_em_dash(text: str) -> str:
+    if "\u2014" not in (text or ""):
+        return text or ""
+    return re.sub(r"\s*\u2014\s*", " - ", text).strip()
+
+
 class InterviewQuestionBank(BaseModel):
     questions: list[str] = Field(..., min_length=3, max_length=6)
 
@@ -200,7 +206,8 @@ class InterviewService:
                         f"You are an experienced hiring manager for the {role} role at {company}. "
                         "Generate 4 sharp, realistic domain-specific and behavioral interview questions tailored to the "
                         "target industry, job description, and the candidate's actual experience from their profile. "
-                        "Never assume software engineering unless the role is in software/tech."
+                        "Never assume software engineering unless the role is in software/tech. "
+                        "NEVER use em-dashes (U+2014); use commas, colons, or standard hyphens (-) instead."
                     ),
                     user_prompt=(
                         f"COMPANY: {company}\nROLE: {role}\n"
@@ -212,7 +219,7 @@ class InterviewService:
                     temperature=0.4,
                 )
                 if bank.questions:
-                    questions = bank.questions
+                    questions = [_scrub_em_dash(q) for q in bank.questions if (q or "").strip()]
                     model_used = meta.model_name
             except Exception as exc:
                 logger.warning("interview_questions_llm_fallback", error=str(exc))
@@ -347,7 +354,8 @@ class InterviewService:
                         f"You are an expert hiring manager & interview coach for a {target_role} role at {company}. "
                         "Score 0-100 across STAR (`situation`, `task`, `action`, `result`), list 2-3 specific strengths, "
                         "2-3 crisp improvements, rewrite a stronger grounded `suggested_upgrade` using ONLY facts the "
-                        "candidate mentioned, and provide the `next_question`."
+                        "candidate mentioned, and provide the `next_question`. "
+                        "NEVER use em-dashes (U+2014) anywhere; use commas, colons, or standard hyphens (-) instead."
                     ),
                     user_prompt=(
                         f"TARGET: {target_role} @ {company}\n"
@@ -362,6 +370,14 @@ class InterviewService:
                     response_model=AnswerEvaluation,
                     tier="fast",
                     temperature=0.3,
+                )
+                evaluation = evaluation.model_copy(
+                    update={
+                        "strengths": [_scrub_em_dash(s) for s in evaluation.strengths],
+                        "improvements": [_scrub_em_dash(s) for s in evaluation.improvements],
+                        "suggested_upgrade": _scrub_em_dash(evaluation.suggested_upgrade),
+                        "next_question": _scrub_em_dash(evaluation.next_question),
+                    }
                 )
                 meta["model_used"] = llm_meta.model_name
             except Exception as exc:

@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from smartresume.ai.router import ModelRouter
 from smartresume.api.deps import get_app_settings, get_current_user, get_model_router
+from smartresume.api.rate_limit import rate_limit
 from smartresume.config import Settings
 from smartresume.db.models import User
 from smartresume.db.session import get_db_session
@@ -56,7 +57,11 @@ async def get_inbox(
     return {"messages": messages}
 
 
-@router.post("/inbox/triage", status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/inbox/triage",
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(rate_limit("inbox_triage", limit=20, window_seconds=60))],
+)
 async def triage_recruiter_email(
     payload: TriageEmailRequest,
     current_user: User = Depends(get_current_user),
@@ -74,7 +79,11 @@ async def triage_recruiter_email(
     )
 
 
-@router.post("/inbox/simulate-reply", status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/inbox/simulate-reply",
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(rate_limit("inbox_triage", limit=20, window_seconds=60))],
+)
 async def simulate_reply(
     payload: SampleInviteRequest,
     current_user: User = Depends(get_current_user),
@@ -92,7 +101,10 @@ async def simulate_reply(
     )
 
 
-@router.post("/inbox/{email_id}/regenerate-draft")
+@router.post(
+    "/inbox/{email_id}/regenerate-draft",
+    dependencies=[Depends(rate_limit("inbox_triage", limit=20, window_seconds=60))],
+)
 async def regenerate_inbox_draft(
     email_id: uuid.UUID,
     payload: RegenerateDraftRequest,

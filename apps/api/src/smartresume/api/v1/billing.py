@@ -94,6 +94,11 @@ async def checkout_credits(
     session: AsyncSession = Depends(get_db_session),
     cfg: Settings = Depends(get_app_settings),
 ) -> dict:
+    if cfg.app_env == "production":
+        raise HTTPException(
+            status_code=status.HTTP_410_GONE,
+            detail="Credit packs have been retired in favor of Pro Unlimited.",
+        )
     try:
         return await BillingService(session).create_stripe_checkout(
             user=current_user, cfg=cfg, mode="payment", pack_code=payload.pack_code

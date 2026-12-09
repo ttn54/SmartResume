@@ -204,7 +204,11 @@ async def upload_cv(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
 
-@router.post("/experience-graph/enrich-github", response_model=ExperienceGraphData)
+@router.post(
+    "/experience-graph/enrich-github",
+    response_model=ExperienceGraphData,
+    dependencies=[Depends(rate_limit("studio_github_enrich", limit=10, window_seconds=60))],
+)
 async def enrich_github(
     payload: GithubEnrichRequest,
     current_user: User = Depends(get_current_user),
