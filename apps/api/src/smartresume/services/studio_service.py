@@ -8,6 +8,7 @@ import secrets
 import uuid
 import zipfile
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Literal
 
 from sqlalchemy import delete, select
@@ -227,13 +228,15 @@ class StudioService:
         *,
         keep_github: bool = False,
     ) -> ExperienceGraphData:
-        r2_key = f"users/{user_id}/uploads/{uuid.uuid4().hex}_{filename}"
-        await self.storage.put_bytes(r2_key, data)
-        if is_image_resume(filename):
-            text = await self.router.extract_text_from_image(data, mime_type=image_mime_type(filename))
+        safe_base = re.sub(r"[^A-Za-z0-9._-]+", "_", Path(filename or "resume.txt").name).strip("._") or "resume.txt"
+        safe_base = safe_base[:120]
+        if is_image_resume(safe_base):
+            text = await self.router.extract_text_from_image(data, mime_type=image_mime_type(safe_base))
         else:
-            text = extract_text_from_cv_bytes(filename, data)
+            text = extract_text_from_cv_bytes(safe_base, data)
         parsed, _model_used = await self.tailor.parse_cv_to_graph(text)
+        r2_key = f"users/{user_id}/uploads/{uuid.uuid4().hex}_{safe_base}"
+        await self.storage.put_bytes(r2_key, data)
 
         # Clean replace by default: never leak skills/projects from a prior candidate/CV
         work_exps = [e for e in parsed.work_experiences if e.company != "Parsed from CV"]
@@ -353,14 +356,14 @@ class StudioService:
                 user_id=user_id,
                 graph_json=updated.model_dump(),
                 github_snapshot_json={"projects": [p.model_dump() for p in gh_projects]},
-                embedding=embedding,
+                summary_embedding=embedding,
             )
             self.session.add(row)
         else:
             row.graph_json = updated.model_dump()
             row.github_snapshot_json = {"projects": [p.model_dump() for p in gh_projects]}
             if embedding is not None:
-                row.embedding = embedding
+                row.summary_embedding = embedding
         await self.session.commit()
         return updated
 
@@ -404,7 +407,7 @@ class StudioService:
         )
         contact = await self._contact_dict(user, graph)
         pdf_bytes = render_resume_pdf(contact, payload, template_name=template_name)
-        docx_bytes = render_resume_docx(contact, payload)
+        docx_bytes = render_resume_docx(contact, payload, template_name=template_name)
 
         kit_id = uuid.uuid4()
         pdf_key = f"users/{user.id}/kits/{kit_id}/resume.pdf"
@@ -464,7 +467,7 @@ class StudioService:
         contact = await self._contact_dict(user, graph)
         style_options = (kit.ai_json or {}).get("style_options") or {}
         pdf_bytes = render_resume_pdf(contact, payload, template_name=kit.template_name, style_options=style_options)
-        docx_bytes = render_resume_docx(contact, payload)
+        docx_bytes = render_resume_docx(contact, payload, template_name=kit.template_name, style_options=style_options)
 
         pdf_key = kit.resume_pdf_r2_key or f"users/{user.id}/kits/{kit.id}/resume.pdf"
         docx_key = kit.resume_docx_r2_key or f"users/{user.id}/kits/{kit.id}/resume.docx"
@@ -505,9 +508,17 @@ class StudioService:
         style_options = kit.ai_json.get("style_options") or {}
         payload = TailoredResumePayload.model_validate(kit.ai_json["payload"])
         pdf_bytes = render_resume_pdf(contact, payload, template_name=template_name, style_options=style_options)
+        docx_bytes = render_resume_docx(contact, payload, template_name=template_name, style_options=style_options)
         pdf_key = kit.resume_pdf_r2_key or f"users/{kit.user_id}/kits/{kit.id}/resume.pdf"
+        docx_key = kit.resume_docx_r2_key or f"users/{kit.user_id}/kits/{kit.id}/resume.docx"
         await self.storage.put_bytes(pdf_key, pdf_bytes, content_type="application/pdf")
+        await self.storage.put_bytes(
+            docx_key,
+            docx_bytes,
+            content_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        )
         kit.resume_pdf_r2_key = pdf_key
+        kit.resume_docx_r2_key = docx_key
         await self.session.commit()
         await self.session.refresh(kit)
         return kit
@@ -530,10 +541,12 @@ class StudioService:
             for k, v in (payload.skills_by_category or {}).items()
             if k and k.strip() and any(s and s.strip() for s in v)
         }
+        payload.certifications = [c.strip() for c in (payload.certifications or []) if c and c.strip()][:12]
         jd = await self.resolve_kit_job_description(kit)
         flat_after = " ".join(
             [payload.tailored_summary]
             + [s for sks in payload.skills_by_category.values() for s in sks]
+            + list(payload.certifications)
             + [b.text.replace("**", "") for e in payload.experiences for b in e.bullets]
             + [b.text.replace("**", "") for p in payload.projects for b in p.bullets]
         )
@@ -555,7 +568,7 @@ class StudioService:
 
         contact = ai_updates.get("contact", {})
         pdf_bytes = render_resume_pdf(contact, payload, template_name=kit.template_name, style_options=merged_style)
-        docx_bytes = render_resume_docx(contact, payload)
+        docx_bytes = render_resume_docx(contact, payload, template_name=kit.template_name, style_options=merged_style)
         pdf_key = kit.resume_pdf_r2_key or f"users/{kit.user_id}/kits/{kit.id}/resume.pdf"
         docx_key = kit.resume_docx_r2_key or f"users/{kit.user_id}/kits/{kit.id}/resume.docx"
         await self.storage.put_bytes(pdf_key, pdf_bytes, content_type="application/pdf")
@@ -675,7 +688,7 @@ class StudioService:
                     pass
             return render_resume_pdf(contact, payload, tpl, style_options=style_options), "application/pdf", "resume.pdf"
         if fmt == "docx":
-            if kit.resume_docx_r2_key:
+            if not template_override and kit.resume_docx_r2_key:
                 try:
                     return (
                         await self.storage.get_bytes(kit.resume_docx_r2_key),
@@ -685,7 +698,7 @@ class StudioService:
                 except FileNotFoundError:
                     pass
             return (
-                render_resume_docx(contact, payload),
+                render_resume_docx(contact, payload, template_name=tpl, style_options=style_options),
                 "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                 "resume.docx",
             )

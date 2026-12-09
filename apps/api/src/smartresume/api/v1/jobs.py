@@ -14,7 +14,9 @@ from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from smartresume.ai.router import ModelRouter
-from smartresume.api.deps import get_current_user, get_model_router, get_storage
+from smartresume.api.deps import get_app_settings, get_current_user, get_model_router, get_storage
+from smartresume.api.rate_limit import rate_limit
+from smartresume.config import Settings
 from smartresume.db.models import (
     ApplicationKit,
     ApplicationRun,
@@ -179,12 +181,22 @@ async def update_preferences(
     return payload
 
 
+def _require_admin_in_prod(user: User, cfg: Settings) -> None:
+    if cfg.app_env == "production" and user.email.strip().lower() not in cfg.admin_email_set:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This catalog operation is restricted to administrators in production.",
+        )
+
+
 @router.post("/jobs/seed-demo")
 async def seed_demo_jobs(
     current_user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
     router_ai: ModelRouter = Depends(get_model_router),
+    cfg: Settings = Depends(get_app_settings),
 ) -> dict:
+    _require_admin_in_prod(current_user, cfg)
     count = await JobCatalogService(session, router_ai).seed_realistic_demo_jobs()
     return {"seeded_jobs": count}
 
@@ -193,12 +205,17 @@ async def seed_demo_jobs(
 async def clear_demo_jobs(
     current_user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
+    cfg: Settings = Depends(get_app_settings),
 ) -> dict:
+    _require_admin_in_prod(current_user, cfg)
     removed = await JobCatalogService(session).clear_demo_jobs()
     return {"removed_demo_jobs": removed}
 
 
-@router.post("/jobs/sync-live")
+@router.post(
+    "/jobs/sync-live",
+    dependencies=[Depends(rate_limit("jobs_sync_live", limit=6, window_seconds=60))],
+)
 async def sync_live_boards(
     payload: SyncLiveRequest = SyncLiveRequest(),
     current_user: User = Depends(get_current_user),
@@ -211,7 +228,10 @@ async def sync_live_boards(
     )
 
 
-@router.post("/jobs/sync-board")
+@router.post(
+    "/jobs/sync-board",
+    dependencies=[Depends(rate_limit("jobs_sync_board", limit=10, window_seconds=60))],
+)
 async def sync_ats_board(
     payload: SyncBoardRequest,
     current_user: User = Depends(get_current_user),
@@ -224,7 +244,10 @@ async def sync_ats_board(
     return {"synced_jobs": count, "company": payload.company, "ats_provider": payload.ats_provider}
 
 
-@router.post("/jobs/live-search")
+@router.post(
+    "/jobs/live-search",
+    dependencies=[Depends(rate_limit("jobs_live_search", limit=12, window_seconds=60))],
+)
 async def live_search_jobs(
     payload: LiveSearchRequest,
     current_user: User = Depends(get_current_user),
@@ -621,11 +644,12 @@ async def create_manual_application(
                 }
 
     url_clean = payload.apply_url.strip()
-    dedupe_key = url_clean or f"manual://{current_user.id}/{uuid.uuid4().hex}"
+    dedupe_key = f"manual://{current_user.id}/{url_clean}" if url_clean else f"manual://{current_user.id}/{uuid.uuid4().hex}"
     url_hash = compute_url_hash(dedupe_key)
     existing_job_res = await session.execute(select(GlobalJob).where(GlobalJob.url_hash == url_hash))
     job = existing_job_res.scalar_one_or_none()
     if job is None:
+        kit_jd = str((kit.ai_json or {}).get("job_description") or "") if kit else ""
         job = GlobalJob(
             ats_provider="external",
             company=payload.company.strip(),
@@ -633,8 +657,8 @@ async def create_manual_application(
             location=payload.location.strip() or "Remote / Unspecified",
             apply_url=url_clean,
             url_hash=url_hash,
-            description=(kit.job_description if kit else "") or "",
-            is_active=True,
+            description=kit_jd[:12000],
+            is_active=False,
         )
         session.add(job)
         await session.flush()
@@ -774,7 +798,10 @@ async def upsert_answer(
     )
 
 
-@router.post("/answers/draft-ai")
+@router.post(
+    "/answers/draft-ai",
+    dependencies=[Depends(rate_limit("answers_draft_ai", limit=20, window_seconds=60))],
+)
 async def draft_answer_ai(
     payload: AnswerAIDraftRequest,
     current_user: User = Depends(get_current_user),

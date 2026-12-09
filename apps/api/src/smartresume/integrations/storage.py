@@ -106,11 +106,20 @@ class S3Storage(StorageBackend):
         return hashlib.sha256(data).hexdigest()
 
     async def get_bytes(self, key: str) -> bytes:
+        from botocore.exceptions import ClientError
+
         clean_key = key.lstrip("/")
 
         def _read() -> bytes:
-            resp = self._client.get_object(Bucket=self.bucket, Key=clean_key)
-            return resp["Body"].read()
+            try:
+                resp = self._client.get_object(Bucket=self.bucket, Key=clean_key)
+                return resp["Body"].read()
+            except ClientError as exc:
+                code = str((exc.response or {}).get("Error", {}).get("Code") or "")
+                status_code = int((exc.response or {}).get("ResponseMetadata", {}).get("HTTPStatusCode") or 0)
+                if code in {"NoSuchKey", "NoSuchBucket", "NotFound", "404"} or status_code == 404:
+                    raise FileNotFoundError(f"Storage object not found in S3: {key}") from exc
+                raise
 
         return await asyncio.to_thread(_read)
 
