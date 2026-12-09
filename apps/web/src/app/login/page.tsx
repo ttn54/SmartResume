@@ -31,7 +31,14 @@ export default function LoginPage() {
         body: JSON.stringify({ email, password }),
       });
       setStoredToken(data.access_token);
-      router.push("/app");
+      let dest = "/app";
+      if (typeof window !== "undefined") {
+        const nextParam = new URLSearchParams(window.location.search).get("next") || "";
+        if (nextParam.startsWith("/") && !nextParam.startsWith("//")) {
+          dest = nextParam;
+        }
+      }
+      router.push(dest);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Login failed");
     } finally {

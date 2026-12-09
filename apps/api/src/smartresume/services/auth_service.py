@@ -406,7 +406,7 @@ class AuthService:
             )
         )
         await self.session.commit()
-        verify_url = f"{self.cfg.app_base_url.rstrip('/')}/app/settings?verify_token={raw}"
+        verify_url = f"{self.cfg.app_base_url.rstrip('/')}/verify-email?token={raw}"
         mail_info = await send_email(
             self.cfg,
             to_email=user.email,

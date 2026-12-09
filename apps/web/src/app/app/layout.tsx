@@ -81,9 +81,17 @@ export default function AppWorkspaceLayout({ children }: { children: React.React
       })
       .catch(() => {
         setChecked(true);
-        router.replace("/login");
+        const current =
+          typeof window !== "undefined"
+            ? `${window.location.pathname}${window.location.search}`
+            : pathname || "/app";
+        const loginTarget =
+          current && current !== "/app"
+            ? `/login?next=${encodeURIComponent(current)}`
+            : "/login";
+        router.replace(loginTarget);
       });
-  }, [router]);
+  }, [pathname, router]);
 
   useEffect(() => {
     setMobileOpen(false);
