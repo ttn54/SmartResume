@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Menu, Moon, Sun, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { BrandMark } from "@/components/BrandMark";
+import { useIsSignedIn } from "@/lib/session";
 
 const PUBLIC_NAV_LINKS = [
   { href: "/start", label: "Live Demo" },
@@ -42,6 +43,7 @@ export function ThemeToggle() {
 
 export function PublicNavbar() {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const signedIn = useIsSignedIn();
 
   return (
     <header className="sticky top-0 z-40 border-b border-zinc-200/80 bg-white/90 backdrop-blur-md dark:border-zinc-800/80 dark:bg-zinc-950/90">
@@ -71,18 +73,29 @@ export function PublicNavbar() {
 
         <div className="flex items-center gap-2">
           <ThemeToggle />
-          <Link
-            href="/login"
-            className="hidden rounded-lg px-3 py-1.5 text-[13px] font-medium text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-950 sm:inline-flex dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-white"
-          >
-            Sign in
-          </Link>
-          <Link
-            href="/start"
-            className="btn-brand rounded-lg px-3.5 py-1.5 text-[13px] font-medium"
-          >
-            Get started
-          </Link>
+          {signedIn ? (
+            <Link
+              href="/app"
+              className="btn-brand rounded-lg px-3.5 py-1.5 text-[13px] font-medium"
+            >
+              Open Workspace
+            </Link>
+          ) : (
+            <>
+              <Link
+                href="/login"
+                className="hidden rounded-lg px-3 py-1.5 text-[13px] font-medium text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-950 sm:inline-flex dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-white"
+              >
+                Sign in
+              </Link>
+              <Link
+                href="/start"
+                className="btn-brand rounded-lg px-3.5 py-1.5 text-[13px] font-medium"
+              >
+                Get started
+              </Link>
+            </>
+          )}
           <button
             type="button"
             onClick={() => setMobileOpen((v) => !v)}
@@ -109,20 +122,32 @@ export function PublicNavbar() {
               </Link>
             ))}
             <div className="mt-2 flex items-center gap-2 border-t border-zinc-100 pt-3 dark:border-zinc-800/80">
-              <Link
-                href="/login"
-                onClick={() => setMobileOpen(false)}
-                className="flex-1 rounded-lg border border-zinc-300 px-3 py-2 text-center text-xs font-medium text-zinc-800 dark:border-zinc-700 dark:text-zinc-200"
-              >
-                Sign in
-              </Link>
-              <Link
-                href="/signup"
-                onClick={() => setMobileOpen(false)}
-                className="btn-brand flex-1 rounded-lg px-3 py-2 text-center text-xs font-medium"
-              >
-                Create Free Account
-              </Link>
+              {signedIn ? (
+                <Link
+                  href="/app"
+                  onClick={() => setMobileOpen(false)}
+                  className="btn-brand flex-1 rounded-lg px-3 py-2 text-center text-xs font-medium"
+                >
+                  Open Workspace
+                </Link>
+              ) : (
+                <>
+                  <Link
+                    href="/login"
+                    onClick={() => setMobileOpen(false)}
+                    className="flex-1 rounded-lg border border-zinc-300 px-3 py-2 text-center text-xs font-medium text-zinc-800 dark:border-zinc-700 dark:text-zinc-200"
+                  >
+                    Sign in
+                  </Link>
+                  <Link
+                    href="/signup"
+                    onClick={() => setMobileOpen(false)}
+                    className="btn-brand flex-1 rounded-lg px-3 py-2 text-center text-xs font-medium"
+                  >
+                    Create Free Account
+                  </Link>
+                </>
+              )}
             </div>
           </nav>
         </div>

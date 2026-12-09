@@ -24,6 +24,7 @@ import { BrandMark } from "@/components/BrandMark";
 import { ThemeToggle } from "@/components/Navbar";
 import { UpgradeModal } from "@/components/UpgradeModal";
 import { apiFetch, setStoredToken } from "@/lib/api";
+import { resetSessionCache } from "@/lib/session";
 
 const NAV_GROUPS = [
   {
@@ -100,6 +101,7 @@ export default function AppWorkspaceLayout({ children }: { children: React.React
   const logout = async () => {
     await apiFetch("/api/v1/auth/logout", { method: "POST" }).catch(() => undefined);
     setStoredToken(null);
+    resetSessionCache();
     router.push("/login");
   };
 

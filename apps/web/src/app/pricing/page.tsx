@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { Check, ShieldCheck } from "lucide-react";
 import { PublicNavbar } from "@/components/Navbar";
+import { PricingActionLink } from "@/components/PricingActionLink";
 
 export const metadata: Metadata = {
   title: "Pricing",
@@ -30,8 +30,8 @@ const PLANS = [
       "5 formal 1-page cover letters / month",
       "2 AI STAR Mock Interviews / month",
       "Unlimited job search, Match Evidence & Kanban tracker",
-      "AI Reply Assistant & ATS Answer Library",
-      "Permanent export & application history forever",
+      "AI Reply Assistant, ATS Answer Library & inline manual edits",
+      "Permanent PDF/DOCX/TXT export & application history forever",
     ],
   },
   {
@@ -44,7 +44,7 @@ const PLANS = [
     cta: "Get Pro",
     featured: true,
     features: [
-      "Unlimited tailored resumes & live ATS inline editor",
+      "Unlimited tailored resumes & AI single-bullet rewriter",
       "Unlimited formal 1-page cover letters (PDF & DOCX)",
       "Direct Job URL extractor + 5-file Application Packet .zip",
       "Hosted resume links (/r/{slug}) + recruiter view & PDF analytics",
@@ -114,16 +114,7 @@ export default function PricingPage() {
                   ))}
                 </ul>
               </div>
-              <Link
-                href="/signup"
-                className={`mt-8 block rounded-lg py-2.5 text-center text-sm font-medium transition ${
-                  plan.featured
-                    ? "btn-brand"
-                    : "border border-zinc-300 bg-white text-zinc-900 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800"
-                }`}
-              >
-                {plan.cta}
-              </Link>
+              <PricingActionLink planCode={plan.code} featured={plan.featured} label={plan.cta} />
             </div>
           ))}
         </div>
