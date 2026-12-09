@@ -9,6 +9,7 @@ from smartresume.api.deps import get_app_settings
 from smartresume.config import Settings
 from smartresume.db.session import DatabaseManager, get_db_session
 from smartresume.main import create_app
+from smartresume.services.matching_service import JobCatalogService
 
 
 @pytest.mark.asyncio
@@ -35,8 +36,15 @@ async def test_phase6_bookmarks_saved_searches_and_guided_apply(
         )
         assert reg.status_code == 201
 
-        # Seed demo jobs & fetch matches
-        await client.post("/api/v1/jobs/seed-demo")
+        # Non-admin users cannot seed or delete shared demo jobs in production
+        forbidden_seed = await client.post("/api/v1/jobs/seed-demo")
+        assert forbidden_seed.status_code == 403
+        forbidden_del = await client.delete("/api/v1/jobs/demo")
+        assert forbidden_del.status_code == 403
+
+        # Seed demo catalog directly (simulating admin/worker sync) & fetch matches
+        async with db_manager.session_factory() as seed_session:
+            await JobCatalogService(seed_session).seed_realistic_demo_jobs()
         jobs_res = await client.get("/api/v1/jobs")
         assert jobs_res.status_code == 200
         jobs = jobs_res.json()
