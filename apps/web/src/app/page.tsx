@@ -85,11 +85,11 @@ const HOME_PLANS = [
   {
     code: "pro_monthly",
     name: "Pro",
-    badge: "Unlimited",
+    badge: "Coming Soon",
     price: "$10",
     period: "/month ($8/mo billed annually)",
-    subtitle: "For active job seekers who want unlimited tailoring, faster workflows, and hosted recruiter links.",
-    cta: "Get Pro",
+    subtitle: "For active job seekers who want unlimited tailoring, faster workflows, and hosted recruiter links. Stripe Checkout launches after Beta.",
+    cta: "Pro Coming Soon · Try Free Beta",
     featured: true,
     features: [
       "Unlimited tailored resumes & AI single-bullet rewriter",
@@ -186,7 +186,7 @@ export default function HomePage() {
             <div className="lg:col-span-6">
               <div className="inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50/80 px-3 py-1 text-xs font-medium text-emerald-800 dark:border-emerald-900/70 dark:bg-emerald-950/40 dark:text-emerald-300">
                 <ShieldCheck className="h-3.5 w-3.5" />
-                Zero fabricated skills · Works for any industry
+                Public Beta · Zero fabricated skills · Works for any industry
               </div>
 
               <h1 className="mt-5 text-4xl font-semibold tracking-[-0.03em] text-zinc-950 dark:text-white sm:text-5xl sm:leading-[1.06]">
@@ -340,12 +340,13 @@ export default function HomePage() {
       {/* Transparent 2-Tier Pricing Right on Home Page */}
       <section className="mx-auto max-w-6xl px-4 pt-16 sm:px-6 lg:pt-20">
         <div className="max-w-2xl">
-          <div className="text-xs font-semibold uppercase tracking-widest text-zinc-500">Simple Pricing</div>
+          <div className="text-xs font-semibold uppercase tracking-widest text-zinc-500">Public Beta Pricing</div>
           <h2 className="mt-2 text-2xl font-semibold tracking-[-0.02em] text-zinc-950 dark:text-white sm:text-3xl">
-            Start free. Upgrade only if you want unlimited speed.
+            Free during Public Beta. Planned Pro tier below.
           </h2>
           <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">
-            No surprise paywalls, no credit packs, and permanent access to every document you create even if you cancel.
+            SmartResume is currently in Public Beta with no credit card required. Pro Stripe Checkout is built and
+            opening soon—with permanent access to every document you create even if you cancel.
           </p>
         </div>
 

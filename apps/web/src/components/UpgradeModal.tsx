@@ -64,13 +64,18 @@ export function UpgradeModal() {
           ))}
         </ul>
 
-        <div className="mt-6 flex items-center gap-2">
+        <p className="mt-4 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-[11px] leading-relaxed text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400">
+          <strong>Public Beta:</strong> Live Stripe Checkout for Pro is coming soon. View your current monthly beta
+          allowances in Billing.
+        </p>
+
+        <div className="mt-5 flex items-center gap-2">
           <Link
             href={detail.upgrade_url || "/app/billing"}
             onClick={() => setDetail(null)}
             className="btn-brand flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg py-2.5 text-xs font-medium"
           >
-            Upgrade to Pro ($10/mo) <ArrowRight className="h-3.5 w-3.5" />
+            View Billing &amp; Beta Status <ArrowRight className="h-3.5 w-3.5" />
           </Link>
           <button
             type="button"

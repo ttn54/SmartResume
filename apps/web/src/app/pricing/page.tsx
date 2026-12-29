@@ -37,11 +37,11 @@ const PLANS = [
   {
     code: "pro_monthly",
     name: "Pro",
-    badge: "Unlimited",
+    badge: "Coming Soon",
     price: "$10",
     period: "/month ($8/mo billed annually)",
-    subtitle: "Unlimited resume studio, cover letters, hosted links, and interview coaching.",
-    cta: "Get Pro",
+    subtitle: "Unlimited resume studio, cover letters, hosted links, and interview coaching. Stripe Checkout launches after Beta.",
+    cta: "Pro Coming Soon · Start Free Beta",
     featured: true,
     features: [
       "Unlimited tailored resumes & AI single-bullet rewriter",
@@ -63,16 +63,20 @@ export default function PricingPage() {
         <div className="max-w-2xl">
           <div className="inline-flex items-center gap-2 rounded-md border border-zinc-200 bg-white px-2.5 py-1 text-[11px] font-medium uppercase tracking-wider text-zinc-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300">
             <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-            Simple Transparent Pricing · Cancel Anytime
+            Public Beta · Transparent Pricing · Cancel Anytime
           </div>
           <h1 className="mt-4 text-3xl font-semibold tracking-[-0.03em] text-zinc-950 dark:text-white sm:text-4xl">
             Two simple plans. Zero hidden limits or dark patterns.
           </h1>
           <p className="mt-3 text-[15px] leading-relaxed text-zinc-600 dark:text-zinc-400">
-            Start free with generous monthly allowances. Upgrade to Pro when you want unlimited tailoring, cover
-            letters, and mock interviews, and keep permanent read and export access to all your documents even after
-            canceling.
+            SmartResume is currently in Public Beta—start free today with no credit card required. Pro Stripe Checkout
+            is built and launching after Beta, and you always keep permanent read and export access to your documents.
           </p>
+        </div>
+
+        <div className="mt-6 rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 text-xs leading-relaxed text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-200">
+          <strong>Public Beta Active:</strong> All Free Beta allowances work live today with no card required. Live
+          Stripe Checkout for Pro is intentionally paused while we refine the beta experience.
         </div>
 
         <div className="mt-10 grid gap-5 md:grid-cols-2">

@@ -56,6 +56,9 @@ export function PublicNavbar() {
           >
             <BrandMark size={24} />
             <span>SmartResume</span>
+            <span className="rounded-md border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-700 dark:border-emerald-900/70 dark:bg-emerald-950/50 dark:text-emerald-300">
+              Beta
+            </span>
           </Link>
 
           <nav className="hidden items-center gap-6 text-[13px] font-medium text-zinc-600 dark:text-zinc-400 md:flex">

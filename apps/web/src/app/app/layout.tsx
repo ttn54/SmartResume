@@ -115,7 +115,7 @@ export default function AppWorkspaceLayout({ children }: { children: React.React
 
   const activeNav = ALL_NAV_ITEMS.find((i) => i.href === pathname) || { label: "Workspace" };
   const isPro = planCode.startsWith("pro") || planCode.startsWith("power");
-  const planBadge = isPro ? "Pro" : "Free";
+  const planBadge = isPro ? "Pro" : "Free Beta";
   const initials = (fullName || userEmail || "U")
     .split(/[\s@]+/)
     .filter(Boolean)
@@ -127,9 +127,12 @@ export default function AppWorkspaceLayout({ children }: { children: React.React
     <div className="flex h-full flex-col">
       {/* Brand Row */}
       <div className="flex h-14 items-center justify-between border-b border-zinc-200/80 px-4 dark:border-zinc-800/80">
-        <Link href="/" className="flex items-center gap-2.5 text-sm font-semibold tracking-tight text-zinc-950 dark:text-white">
+        <Link href="/" className="flex items-center gap-2 text-sm font-semibold tracking-tight text-zinc-950 dark:text-white">
           <BrandMark size={22} />
           <span>SmartResume</span>
+          <span className="rounded-md border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-700 dark:border-emerald-900/70 dark:bg-emerald-950/50 dark:text-emerald-300">
+            Beta
+          </span>
         </Link>
         <button
           type="button"
@@ -183,7 +186,7 @@ export default function AppWorkspaceLayout({ children }: { children: React.React
         >
           <span className="font-medium text-zinc-600 dark:text-zinc-400">{planBadge} Plan</span>
           <span className="font-mono-code text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
-            {isPro ? "Unlimited" : "Upgrade"}
+            {isPro ? "Unlimited" : "Billing"}
           </span>
         </Link>
         <div className="flex items-center justify-between gap-2 px-1">

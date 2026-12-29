@@ -15,7 +15,7 @@ export function PricingActionLink({
   const signedIn = useIsSignedIn();
   const isPro = planCode.startsWith("pro");
   const href = signedIn ? (isPro ? "/app/billing" : "/app") : "/signup";
-  const resolvedLabel = signedIn ? (isPro ? "Upgrade in Billing" : "Open Workspace") : label;
+  const resolvedLabel = signedIn ? (isPro ? "View Pro Status in Billing" : "Open Workspace") : label;
 
   return (
     <Link
