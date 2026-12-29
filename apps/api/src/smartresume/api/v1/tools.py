@@ -118,12 +118,15 @@ async def _build_instant_preview(
         effective_jd,
     )
     verified_skills = [s.name for s in graph.skills]
+    matched_skills = scan_after.matched_keywords[:12]
+    matched_lower = {s.lower() for s in matched_skills}
+    missing_skills = [m for m in tailored.missing_skills if m.lower() not in matched_lower][:10]
     return {
         "model_used": model_used,
         "extracted_resume_text": resume_text[:10000],
         "verified_skills_found": verified_skills,
-        "matched_skills": scan_after.matched_keywords[:12],
-        "missing_skills": tailored.missing_skills[:10],
+        "matched_skills": matched_skills,
+        "missing_skills": missing_skills,
         "ats_score_before": tailored.ats_score_before,
         "ats_score_after": tailored.ats_score_after,
         "html_preview": html_preview,
@@ -136,8 +139,8 @@ async def _build_instant_preview(
                 "salary": "See posting",
                 "work_mode": "Target Role",
                 "score": max(tailored.ats_score_after, 60),
-                "matched_skills": scan_after.matched_keywords[:6] or verified_skills[:5],
-                "missing_skills": tailored.missing_skills[:4],
+                "matched_skills": matched_skills[:6] or verified_skills[:5],
+                "missing_skills": missing_skills[:4],
             },
             {
                 "company": "Benchmark Role",
@@ -146,7 +149,7 @@ async def _build_instant_preview(
                 "work_mode": "Hybrid / Remote",
                 "score": max(tailored.ats_score_after - 6, 54),
                 "matched_skills": verified_skills[:4],
-                "missing_skills": tailored.missing_skills[:4],
+                "missing_skills": missing_skills[:4],
             },
         ],
     }
