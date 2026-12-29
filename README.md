@@ -1,40 +1,111 @@
-# SmartResume (`smartresume.dev`)
+# SmartResume
 
-A transparent, fact-grounded, agent-native AI career automation platform engineered from scratch to outperform AIApply — built with **FastAPI**, **PostgreSQL 16 + `pgvector`**, **Redis + ARQ**, **RustFS / Cloudflare R2**, **Next.js 15 (React + Tailwind v4)**, a **Remote MCP Server (`/mcp`)**, and a **Manifest V3 Chrome Extension**.
+**Fact-grounded AI resume tailoring, ATS job discovery, and career workspace — built to tailor 1-page resumes without fabricating skills.**
 
-## Documentation
-- Master Architecture & Roadmap: [`docs/SMARTRESUME_MASTER_ARCHITECTURE.md`](docs/SMARTRESUME_MASTER_ARCHITECTURE.md)
-- Competitive Teardown: [`docs/AIAPPLY_COMPETITIVE_TEARDOWN.md`](docs/AIAPPLY_COMPETITIVE_TEARDOWN.md)
+[Live Demo (`smartresume.dev`)](https://smartresume.dev) · [Try Without Signing Up (`/start`)](https://smartresume.dev/start) · [Free ATS & Bullet Tools (`/tools`)](https://smartresume.dev/tools)
 
-## Quick Start (Full Stack Locally)
+> **Reviewer note:** The live deployment runs in free `beta_mode` (no credit card required). You can test the instant resume preview at `/start` or the ATS scanner at `/tools` without creating an account, or sign up to explore the full workspace.
+
+---
+
+## Why I Built This
+
+Most AI resume tools take a job description and rewrite a candidate's CV by inventing skills and metrics the person never had—creating resumes that fail technical interviews and break into messy 2-page PDFs.
+
+SmartResume treats a candidate's background as **structured, verifiable data** (`ExperienceGraph`) instead of raw text. Every tailored resume and cover letter is generated strictly from verified experience, projects, education, and skills, rendered into a clean 1-page ATS-selectable PDF, and paired with job matching, application tracking, and interview prep in one workspace.
+
+---
+
+## What It Does
+
+1. **Structured CV Ingestion & Master Profile (`ExperienceGraph`)** — Upload a PDF, DOCX, or photo of a resume once. SmartResume extracts work history, projects, education, and verified skills into an editable master profile.
+2. **Fact-Grounded Resume & Cover Letter Studio** — Paste any job description to generate a tailored 1-page resume and cover letter with matched/missing skill breakdowns, live multi-template preview, and ATS-selectable PDF, DOCX, or hosted recruiter link (`/r/{slug}`) exports.
+3. **Live Job Discovery & Honest Match Scoring** — Ingests jobs directly from public ATS boards (Greenhouse, Lever, Ashby), normalizes salaries and sponsorship/clearance flags, and scores fit against verified candidate skills.
+4. **Application Tracker, Inbox & Interview Prep** — Tracks application status, surfaces follow-up reminders, and generates role-specific STAR interview practice sessions.
+5. **Zero-Signup Public Tools** — Includes standalone ATS keyword scanning, bullet rewriting, cover letter drafting, and a 60-second instant preview at `/start` and `/tools`.
+
+---
+
+## System Architecture
+
+```mermaid
+flowchart LR
+    user["Candidate / Recruiter Browser"] --> web["Next.js 15 Frontend (React, TypeScript, Tailwind v4)"]
+    web -->|"REST /api/v1 (JWT + OAuth)"| api["FastAPI Backend (Async Python)"]
+
+    api --> pg["PostgreSQL 16 + pgvector"]
+    api --> s3["RustFS / Cloudflare R2 (CVs & PDFs)"]
+    api --> redis["Redis (Rate Limits & Job Queue)"]
+    redis --> worker["ARQ Async Workers (ATS Scout, Matching, Crons)"]
+    worker --> pg
+
+    api --> llm["Multi-Provider LLM Router (Gemini / OpenRouter / OpenAI)"]
+    api --> stripe["Stripe Checkout, Portal & Webhooks"]
+    worker --> ats["Direct ATS APIs (Greenhouse, Lever, Ashby)"]
+```
+
+---
+
+## Key Engineering Decisions
+
+- **Resilient Multi-Provider LLM Router (`apps/api/src/smartresume/ai/router.py`):** Routes structured JSON generations across Gemini, OpenRouter, and OpenAI with Pydantic schema validation, round-robin API key rotation, a multi-model fallback cascade, and process-wide `429` rate-limit cooldowns so a single throttled key fails over immediately.
+- **Deterministic Document Pipeline (`apps/api/src/smartresume/documents/renderer.py`):** Renders the same structured resume payload into multi-template HTML previews, ATS-selectable 1-page PDFs (`fpdf2`), native DOCX (`python-docx`), and plain text—avoiding fragile browser-print screenshots.
+- **Production-Grade Billing & Quotas (`apps/api/src/smartresume/services/billing_service.py`):** Integrates Stripe Checkout and Customer Portal with HMAC webhook signature verification, idempotent event deduplication (`stripe_events` table), an immutable double-entry credit ledger (`credit_ledger_entries`), and server-side `402 Payment Required` plan gating.
+- **Direct ATS Ingestion & Normalization (`apps/api/src/smartresume/integrations/ats_collectors.py`):** Pulls structured postings directly from Greenhouse, Lever, and Ashby APIs with URL-hash deduplication, multi-currency salary normalization, and visa/clearance requirement extraction.
+- **Async Background Processing (`apps/api/src/smartresume/worker.py`):** Offloads board scouting, job matching, daily digests, follow-up reminders, and expired token cleanup to Redis + ARQ workers so API requests stay fast.
+- **Auth, Observability & Offline Test Suite:** Uses JWT access tokens with rotating refresh sessions and Google/GitHub OAuth, `structlog` JSON logging with `X-Request-ID` latency middleware, and **64 passing automated `pytest` tests** that run completely offline without external API keys.
+
+---
+
+## Tech Stack & Repository Layout
+
+| Layer | Technologies |
+| :--- | :--- |
+| **Frontend** | Next.js 15 (App Router), React, TypeScript, Tailwind CSS v4 |
+| **Backend API** | FastAPI, Python, SQLAlchemy 2.0 (Async), Pydantic v2, Alembic, `structlog` |
+| **Data & Queue** | PostgreSQL 16 + `pgvector`, Redis 7 + ARQ workers, RustFS / Cloudflare R2 (S3) |
+| **Documents & Integrations** | `fpdf2`, `python-docx`, Jinja2, Stripe API & Webhooks, Google/GitHub OAuth |
+| **Quality** | `pytest` (64 offline backend tests), `ruff`, TypeScript `tsc --noEmit` |
+
+```text
+apps/
+├── api/       # FastAPI routes, domain services, LLM router, PDF/DOCX renderer, Alembic, pytest suite
+├── web/       # Next.js 15 App Router frontend (marketing, /start, /tools, /app workspace, /r/{slug})
+└── workers/   # ARQ background worker entry point
+infra/         # Local Docker Compose (Postgres + pgvector, Redis, RustFS) and backup scripts
+```
+
+---
+
+<details>
+<summary><strong>Run Locally & Verify Tests</strong> (optional for local development)</summary>
 
 ```bash
-# 1. Copy environment template (add GEMINI_API_KEY or OPENAI_API_KEY when ready — works offline too!)
+# 1. Copy environment template (works offline; add GEMINI_API_KEY / OPENROUTER_API_KEY / OPENAI_API_KEY for live LLM calls)
 cp .env.example .env
 
-# 2. Boot PostgreSQL 16 (pgvector), Redis 7, and RustFS (S3/R2-compatible)
+# 2. Install backend and frontend dependencies
+make api-install
+make web-install
+
+# 3. Start PostgreSQL 16 (pgvector), Redis 7, and RustFS (S3-compatible)
 make dev-infra
 
-# 3. Run Alembic migrations
+# 4. Run Alembic migrations
 make migrate
 
-# 4. Terminal 1 — Start FastAPI backend (Swagger: http://localhost:8000/docs, MCP: /mcp, /llms.txt)
+# 5. Start backend API (Swagger at http://localhost:8000/docs), frontend (http://localhost:3000), and optional worker
 make api
-
-# 5. Terminal 2 — Start Next.js 15 React frontend (http://localhost:3000)
 make web
-
-# 6. Optional Terminal 3 — Start Redis + ARQ distributed workers
 make worker
 ```
 
-## Loading the Chrome Extension (Tier-3 Workday / LinkedIn Handoff)
-1. Open `chrome://extensions` and enable **Developer mode**.
-2. Click **Load unpacked** and select `apps/extension/`.
-
-## Verification
+**Verification checks:**
 ```bash
-make lint   # ruff check
-make test   # pytest (full end-to-end backend suite, zero network required)
-cd apps/web && npm run build
+make lint                       # ruff lint check
+make test                       # 64 offline pytest backend tests
+cd apps/web && npx tsc --noEmit # TypeScript typecheck
+cd apps/web && npm run build    # Next.js production build
 ```
+
+</details>
