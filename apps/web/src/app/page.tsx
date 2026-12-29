@@ -346,7 +346,7 @@ export default function HomePage() {
           </h2>
           <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">
             SmartResume is currently in Public Beta with no credit card required. Pro Stripe Checkout is built and
-            opening soon—with permanent access to every document you create even if you cancel.
+            opening soon, with permanent access to every document you create even if you cancel.
           </p>
         </div>
 

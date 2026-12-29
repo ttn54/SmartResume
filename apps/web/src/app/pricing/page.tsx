@@ -69,7 +69,7 @@ export default function PricingPage() {
             Two simple plans. Zero hidden limits or dark patterns.
           </h1>
           <p className="mt-3 text-[15px] leading-relaxed text-zinc-600 dark:text-zinc-400">
-            SmartResume is currently in Public Beta—start free today with no credit card required. Pro Stripe Checkout
+            SmartResume is currently in Public Beta, so you can start free today with no credit card required. Pro Stripe Checkout
             is built and launching after Beta, and you always keep permanent read and export access to your documents.
           </p>
         </div>
