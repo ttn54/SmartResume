@@ -8,6 +8,14 @@
 
 ---
 
+## Product Preview
+
+![SmartResume interactive 1-page resume showcase and fact-checked ATS scoring](assets/homepage-preview.png)
+
+![SmartResume authenticated workspace and live ATS job matching](assets/workspace-jobs.png)
+
+---
+
 ## Why I Built This
 
 Most AI resume tools take a job description and rewrite a candidate's CV by inventing skills and metrics the person never had—creating resumes that fail technical interviews and break into messy 2-page PDFs.
