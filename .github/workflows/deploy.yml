@@ -12,6 +12,7 @@ concurrency:
 
 jobs:
   deploy:
+    if: github.repository == 'ttn54/SmartResume-ref'
     runs-on: self-hosted
     steps:
       - name: Pull latest SmartResume code
