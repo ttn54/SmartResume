@@ -63,7 +63,9 @@ async def readiness_check(cfg: Settings = Depends(get_app_settings)) -> dict:
                 "redis": redis_status,
             },
         }
-    ai_configured = bool(cfg.openrouter_api_key or cfg.all_gemini_api_keys or cfg.openai_api_key)
+    ai_configured = bool(
+        cfg.deepseek_api_key or cfg.openrouter_api_key or cfg.all_gemini_api_keys or cfg.openai_api_key
+    )
     return {
         "status": overall,
         "version": __version__,

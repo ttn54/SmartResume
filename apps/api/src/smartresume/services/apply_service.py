@@ -175,15 +175,7 @@ class AnswerLibraryService:
                 e = graph.educations[0]
                 edu_summary = f"{e.degree} at {e.institution}" + (f" ({e.gpa} GPA)" if e.gpa else "")
 
-        has_llm = False
-        if self.router is not None:
-            cfg = self.router.cfg
-            if cfg.primary_llm_provider == "openrouter":
-                has_llm = bool(cfg.openrouter_api_key)
-            elif cfg.primary_llm_provider == "openai":
-                has_llm = bool(cfg.openai_api_key)
-            else:
-                has_llm = bool(cfg.all_gemini_api_keys)
+        has_llm = bool(self.router is not None and self.router.cfg.has_live_llm)
 
         if has_llm and self.router is not None:
             try:

@@ -79,18 +79,21 @@ class Settings(BaseSettings):
     smtp_use_tls: bool = True
     mail_from_address: str = "SmartResume <noreply@smartresume.dev>"
 
-    # ── AI ModelRouter ───────────────────────────────────────────────────────
-    primary_llm_provider: Literal["gemini", "openai", "openrouter"] = "gemini"
+    # -- AI ModelRouter ------------------------------------------------------
+    primary_llm_provider: Literal["gemini", "openai", "openrouter", "deepseek"] = "gemini"
     gemini_api_key: str = ""
     gemini_api_key_2: str = ""
     gemini_api_key_3: str = ""
     gemini_api_keys: str = ""
+    deepseek_api_key: str = ""
+    deepseek_base_url: str = "https://api.deepseek.com"
+    deepseek_model: str = "deepseek-flash"
     openai_api_key: str = ""
     openai_base_url: str = ""
     openrouter_api_key: str = ""
     anthropic_api_key: str = ""
     default_fast_model: str = "gemini-3.5-flash-lite"
-    default_strong_model: str = "gemini-3.5-flash"
+    default_strong_model: str = "gemini-3.5-flash-lite"
     embedding_provider: Literal["gemini", "openai"] = "gemini"
     embedding_model: str = "gemini-embedding-001"
     embedding_dimensions: int = Field(default=768, ge=128, le=3072)
@@ -144,6 +147,17 @@ class Settings(BaseSettings):
                 seen.add(cleaned)
                 out.append(cleaned)
         return out
+
+    @property
+    def has_live_llm(self) -> bool:
+        """True when the configured primary LLM provider (or a fallback key) is available."""
+        if self.primary_llm_provider == "deepseek":
+            return bool(self.deepseek_api_key or self.all_gemini_api_keys)
+        if self.primary_llm_provider == "openrouter":
+            return bool(self.openrouter_api_key)
+        if self.primary_llm_provider == "openai":
+            return bool(self.openai_api_key)
+        return bool(self.all_gemini_api_keys or self.deepseek_api_key)
 
     @property
     def cors_origin_list(self) -> list[str]:

@@ -20,19 +20,18 @@ logger = structlog.get_logger(__name__)
 T = TypeVar("T", bound=BaseModel)
 
 _GEMINI_FALLBACK_CASCADE = (
-    "gemini-3.5-flash",
     "gemini-3.5-flash-lite",
-    "gemini-2.5-flash-lite",
+    "gemini-3.5-flash",
     "gemini-3.8-flash",
     "gemma-4-31b-it",
 )
 
-# Process-wide cooldown keyed by (key_idx, model_name) so a 429/404 on one key instantly fails over to other keys
+# Process-wide cooldown keyed by (key_idx, model_name) so a 429/404/504 instantly fails over
 _RATE_LIMITED_UNTIL: dict[tuple[int, str], float] = {}
 _GEMINI_RR_COUNTER = itertools.count()
-_TOTAL_CASCADE_BUDGET_SECONDS = 48.0
+_TOTAL_CASCADE_BUDGET_SECONDS = 60.0
 _MAX_CASCADE_ATTEMPTS = 4
-_SINGLE_ATTEMPT_TIMEOUT_SECONDS = 25.0
+_SINGLE_ATTEMPT_TIMEOUT_SECONDS = 35.0
 
 
 @dataclass(frozen=True)
@@ -58,6 +57,7 @@ class ModelRouter:
         self._gemini_clients: dict[str, object] = {}
         self._openai_client = None
         self._openrouter_client = None
+        self._deepseek_client = None
 
     def _get_gemini(self, api_key: str | None = None):
         if self._gemini_client is not None and api_key in (None, self.cfg.gemini_api_key):
@@ -73,7 +73,7 @@ class ModelRouter:
 
             client = genai.Client(
                 api_key=chosen_key,
-                http_options=gtypes.HttpOptions(api_version="v1beta", timeout=25_000),
+                http_options=gtypes.HttpOptions(api_version="v1beta", timeout=35_000),
             )
             self._gemini_clients[chosen_key] = client
         return client
@@ -103,6 +103,8 @@ class ModelRouter:
             _RATE_LIMITED_UNTIL[(key_idx, model_name)] = time.monotonic() + 3600.0
         elif "429" in err_str or "RESOURCE_EXHAUSTED" in err_str:
             _RATE_LIMITED_UNTIL[(key_idx, model_name)] = time.monotonic() + 45.0
+        elif "504" in err_str or "DEADLINE_EXCEEDED" in err_str:
+            _RATE_LIMITED_UNTIL[(key_idx, model_name)] = time.monotonic() + 60.0
         elif "503" in err_str or "UNAVAILABLE" in err_str:
             _RATE_LIMITED_UNTIL[(key_idx, model_name)] = time.monotonic() + 30.0
 
@@ -134,7 +136,22 @@ class ModelRouter:
             )
         return self._openrouter_client
 
+    def _get_deepseek(self):
+        if self._deepseek_client is None:
+            if not self.cfg.deepseek_api_key:
+                raise RuntimeError("DEEPSEEK_API_KEY is not configured.")
+            from openai import AsyncOpenAI
+
+            self._deepseek_client = AsyncOpenAI(
+                api_key=self.cfg.deepseek_api_key,
+                base_url=self.cfg.deepseek_base_url,
+            )
+        return self._deepseek_client
+
     def select_model(self, tier: Literal["fast", "strong"] = "fast") -> str:
+        if self.cfg.primary_llm_provider == "deepseek":
+            # Always use DeepSeek's cheapest flash model (deepseek-flash -> DeepSeek-V4.1-Flash-1214)
+            return self.cfg.deepseek_model or "deepseek-flash"
         return self.cfg.default_fast_model if tier == "fast" else self.cfg.default_strong_model
 
     async def generate_structured(
@@ -148,6 +165,32 @@ class ModelRouter:
     ) -> tuple[T, LLMCallMetadata]:
         """Generate a Pydantic-validated structured output with provider routing."""
         started = time.perf_counter()
+        if self.cfg.primary_llm_provider == "deepseek":
+            ds_model = self.cfg.deepseek_model or "deepseek-flash"
+            try:
+                return await self._call_openai_compat_json(
+                    client=self._get_deepseek(),
+                    provider="deepseek",
+                    system_prompt=system_prompt,
+                    user_prompt=user_prompt,
+                    response_model=response_model,
+                    model=ds_model,
+                    temperature=temperature,
+                    started=started,
+                )
+            except Exception as ds_exc:
+                if self.cfg.all_gemini_api_keys:
+                    logger.warning("deepseek_failed_falling_back_to_gemini", error=str(ds_exc))
+                    return await self._call_gemini_structured(
+                        system_prompt=system_prompt,
+                        user_prompt=user_prompt,
+                        response_model=response_model,
+                        model=self.cfg.default_fast_model,
+                        temperature=temperature,
+                        started=started,
+                    )
+                raise
+
         if self.cfg.primary_llm_provider == "openrouter":
             chosen = self.select_model(tier)
             if "/" not in chosen:
@@ -198,7 +241,19 @@ class ModelRouter:
                 started=started,
             )
         except Exception as gem_exc:
-            # Cross-provider fallback: if Gemini quota is exhausted and OpenAI/OpenRouter is configured, use it seamlessly!
+            # Cross-provider fallback: if Gemini quota/latency fails and DeepSeek/OpenAI/OpenRouter is configured, fail over seamlessly.
+            if self.cfg.deepseek_api_key:
+                logger.warning("gemini_failed_falling_back_to_deepseek", error=str(gem_exc))
+                return await self._call_openai_compat_json(
+                    client=self._get_deepseek(),
+                    provider="deepseek",
+                    system_prompt=system_prompt,
+                    user_prompt=user_prompt,
+                    response_model=response_model,
+                    model=self.cfg.deepseek_model or "deepseek-flash",
+                    temperature=temperature,
+                    started=started,
+                )
             if self.cfg.openai_api_key:
                 logger.warning("gemini_failed_falling_back_to_openai", error=str(gem_exc))
                 oa_model = "gpt-4.1-nano" if tier == "fast" else "gpt-4o-mini"
@@ -262,7 +317,10 @@ class ModelRouter:
         deadline = time.monotonic() + _TOTAL_CASCADE_BUDGET_SECONDS
 
         last_err: Exception | None = None
+        timed_out_models: set[str] = set()
         for key_idx, api_key, candidate in attempts:
+            if candidate in timed_out_models:
+                continue
             remaining = deadline - time.monotonic()
             if remaining <= 2.0:
                 last_err = last_err or TimeoutError("LLM cascade exceeded total latency budget.")
@@ -297,6 +355,8 @@ class ModelRouter:
                 last_err = exc
                 err_str = str(exc)
                 self._record_gemini_error_cooldown(key_idx, candidate, err_str)
+                if isinstance(exc, TimeoutError) or "504" in err_str or "DEADLINE_EXCEEDED" in err_str:
+                    timed_out_models.add(candidate)
                 logger.warning("gemini_cascade_fallback", key_slot=key_idx + 1, model=candidate, error=err_str)
                 continue
 
@@ -330,7 +390,7 @@ class ModelRouter:
                     {"role": "user", "content": user_prompt},
                 ],
             ),
-            timeout=28.0,
+            timeout=40.0,
         )
         raw = _strip_json_fences(completion.choices[0].message.content or "")
         parsed = response_model.model_validate_json(raw)
@@ -503,14 +563,20 @@ class ModelRouter:
             return (resp.choices[0].message.content or "").strip()
 
         providers_to_try: list[str] = [self.cfg.primary_llm_provider]
-        for fallback in ("gemini", "openai", "openrouter"):
+        for fallback in ("deepseek", "gemini", "openai", "openrouter"):
             if fallback not in providers_to_try:
                 providers_to_try.append(fallback)
 
         last_err: Exception | None = None
         for prov in providers_to_try:
             try:
-                if prov == "gemini" and self.cfg.gemini_api_key:
+                if prov == "deepseek" and self.cfg.deepseek_api_key:
+                    out = await _via_openai_compat(
+                        self._get_deepseek(), self.cfg.deepseek_model or "deepseek-flash"
+                    )
+                    if out:
+                        return out
+                elif prov == "gemini" and self.cfg.gemini_api_key:
                     out = await _via_gemini()
                     if out:
                         return out

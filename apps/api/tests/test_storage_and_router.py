@@ -133,3 +133,90 @@ async def test_model_router_multi_key_round_robin_and_429_failover() -> None:
     assert used_pairs[0][0] != used_pairs[1][0]
     assert used_pairs[0][1] == used_pairs[1][1] == "gemini-3.5-flash"
     _RATE_LIMITED_UNTIL.clear()
+
+
+@pytest.mark.asyncio
+async def test_model_router_deepseek_uses_cheapest_flash_model_only() -> None:
+    cfg = Settings(
+        app_env="test",
+        primary_llm_provider="deepseek",
+        deepseek_api_key="sk-test-deepseek",
+        deepseek_model="deepseek-flash",
+        gemini_api_key="",
+        gemini_api_key_2="",
+        gemini_api_key_3="",
+        gemini_api_keys="",
+    )
+    assert cfg.has_live_llm is True
+    router = ModelRouter(cfg)
+    assert router.select_model("fast") == "deepseek-flash"
+    assert router.select_model("strong") == "deepseek-flash"
+
+    called_models: list[str] = []
+
+    class _FakeCompletions:
+        async def create(self, *, model: str, **kwargs):
+            called_models.append(model)
+            return SimpleNamespace(
+                choices=[SimpleNamespace(message=SimpleNamespace(content='{"score": 91, "summary": "DeepSeek flash ok"}'))],
+                usage=SimpleNamespace(prompt_tokens=80, completion_tokens=22),
+            )
+
+    router._deepseek_client = SimpleNamespace(chat=SimpleNamespace(completions=_FakeCompletions()))
+
+    parsed, meta = await router.generate_structured(
+        system_prompt="Tailor",
+        user_prompt="Backend JD",
+        response_model=_DummyOutput,
+        tier="strong",
+    )
+    assert parsed.score == 91
+    assert meta.provider == "deepseek"
+    assert meta.model_name == "deepseek-flash"
+    assert called_models == ["deepseek-flash"]
+
+
+@pytest.mark.asyncio
+async def test_model_router_gemini_504_skips_slow_model_immediately() -> None:
+    from smartresume.ai.router import _RATE_LIMITED_UNTIL
+
+    _RATE_LIMITED_UNTIL.clear()
+    cfg = Settings(
+        app_env="test",
+        primary_llm_provider="gemini",
+        gemini_api_key="key-a",
+        gemini_api_key_2="key-b",
+        gemini_api_key_3="",
+        gemini_api_keys="",
+        deepseek_api_key="",
+        default_strong_model="gemini-3.5-flash",
+    )
+    router = ModelRouter(cfg)
+    attempted_models: list[str] = []
+
+    def _make_client():
+        class _FakeModels:
+            def generate_content(self, *, model: str, contents: str, config: object):
+                attempted_models.append(model)
+                if model == "gemini-3.5-flash":
+                    raise RuntimeError("504 DEADLINE_EXCEEDED")
+                return SimpleNamespace(
+                    text='{"score": 95, "summary": "Fast lite fallback"}',
+                    usage_metadata=SimpleNamespace(prompt_token_count=40, candidates_token_count=15),
+                )
+
+        return SimpleNamespace(models=_FakeModels())
+
+    for k in cfg.all_gemini_api_keys:
+        router._gemini_clients[k] = _make_client()
+
+    parsed, meta = await router.generate_structured(
+        system_prompt="Score",
+        user_prompt="JD",
+        response_model=_DummyOutput,
+        tier="strong",
+    )
+    assert parsed.score == 95
+    assert attempted_models == ["gemini-3.5-flash", "gemini-3.5-flash-lite"]
+    assert meta.model_name == "gemini-3.5-flash-lite"
+    _RATE_LIMITED_UNTIL.clear()

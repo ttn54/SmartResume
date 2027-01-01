@@ -162,14 +162,7 @@ class InboxService:
         self.cfg = cfg or (router.cfg if router else None)
 
     def _has_live_llm(self) -> bool:
-        if self.router is None:
-            return False
-        cfg = self.router.cfg
-        if cfg.primary_llm_provider == "openrouter":
-            return bool(cfg.openrouter_api_key)
-        if cfg.primary_llm_provider == "openai":
-            return bool(cfg.openai_api_key)
-        return bool(cfg.all_gemini_api_keys)
+        return bool(self.router is not None and self.router.cfg.has_live_llm)
 
     async def _classify(self, sender: str, subject: str, body: str) -> EmailClassification:
         if self._has_live_llm() and self.router is not None:

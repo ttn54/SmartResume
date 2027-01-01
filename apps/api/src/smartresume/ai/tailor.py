@@ -1401,12 +1401,7 @@ class TailorEngine:
         self.router = router
 
     def _has_live_llm(self) -> bool:
-        cfg = self.router.cfg
-        if cfg.primary_llm_provider == "openrouter":
-            return bool(cfg.openrouter_api_key)
-        if cfg.primary_llm_provider == "openai":
-            return bool(cfg.openai_api_key)
-        return bool(cfg.gemini_api_key)
+        return self.router.cfg.has_live_llm
 
     async def parse_cv_to_graph(self, raw_text: str) -> tuple[ExperienceGraphData, str]:
         """Parse raw CV text into a structured ExperienceGraph using LLM when configured."""
@@ -1770,7 +1765,7 @@ class TailorEngine:
             variants: list[str]
 
         cfg = self.router.cfg
-        if cfg.openrouter_api_key or cfg.gemini_api_key or cfg.openai_api_key:
+        if cfg.has_live_llm or cfg.openrouter_api_key or cfg.gemini_api_key or cfg.openai_api_key or cfg.deepseek_api_key:
             try:
                 system_prompt = (
                     "You are an expert executive resume writer. Rewrite the SINGLE candidate resume bullet into "
