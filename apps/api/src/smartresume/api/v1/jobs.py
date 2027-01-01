@@ -30,7 +30,7 @@ from smartresume.db.session import get_db_session
 from smartresume.domain.enums import ApplicationStatus
 from smartresume.integrations.storage import StorageBackend
 from smartresume.services.apply_service import AnswerLibraryService, ApplyService
-from smartresume.services.billing_service import InsufficientCreditsError
+from smartresume.services.billing_service import InsufficientCreditsError, QuotaExceededError
 from smartresume.services.matching_service import JobCatalogService
 
 router = APIRouter(tags=["jobs_and_apply"])
@@ -420,6 +420,8 @@ async def queue_job_for_review(
         return await ApplyService(session, storage, router_ai).queue_for_review(
             user=current_user, job_id=job_id, template_name=payload.template_name
         )
+    except QuotaExceededError as exc:
+        raise HTTPException(status_code=status.HTTP_402_PAYMENT_REQUIRED, detail=exc.to_http_detail()) from exc
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
 

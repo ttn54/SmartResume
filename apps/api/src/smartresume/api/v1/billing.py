@@ -36,7 +36,7 @@ async def public_pricing() -> dict:
     return {
         "currency": "USD",
         "guarantees": [
-            "10 free tailored resumes/month with no credit card required",
+            "5 free tailored resumes/month with no credit card required",
             "Zero fabricated skills or unverified claims",
             "One-click self-serve cancel with permanent free read & export access to your history",
         ],

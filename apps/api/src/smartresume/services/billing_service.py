@@ -45,9 +45,9 @@ PRICING_CATALOG: list[PlanDefinition] = [
         price_usd=0,
         annual_price_usd=0,
         billing_interval="month",
-        monthly_credits=10,
+        monthly_credits=5,
         highlights=[
-            "10 fact-grounded tailored resumes / month (Beta)",
+            "5 fact-grounded tailored resumes / month (Beta)",
             "5 formal 1-page cover letters / month",
             "2 AI STAR Mock Interviews / month",
             "Unlimited job search, Kanban tracker & CSV export",
@@ -82,7 +82,7 @@ QuotaFeature = Literal["tailor", "cover_letter", "interview"]
 # None means unlimited
 PLAN_ENTITLEMENTS: dict[str, dict[str, int | None]] = {
     PlanCode.FREE.value: {
-        "tailor": 10,
+        "tailor": 5,
         "cover_letter": 5,
         "interview": 2,
     },
@@ -288,34 +288,13 @@ class BillingService:
         }
 
     async def enforce_quota(self, user_id: uuid.UUID, feature: QuotaFeature) -> bool:
-        """Enforce monthly plan allowance; if exceeded on Free, automatically spend 1 non-expiring credit if available.
-
-        Returns True if an overage credit was consumed, False if covered by the plan's included allowance.
-        """
+        """Strictly enforce monthly plan allowance (Free Beta hard cap; Pro/Power unlimited)."""
         usage = await self.get_monthly_usage(user_id)
         bucket = usage[feature]
         limit = bucket["limit"]
         used = bucket["used"]
         if limit is None or used < limit:
             return False
-
-        # Free monthly allowance exhausted -> seamlessly fall back to non-expiring credits (1 credit per extra action)
-        wallet = await self._lock_wallet(user_id)
-        if wallet.balance >= 1:
-            wallet.balance -= 1
-            label = feature.replace("_", " ")
-            self.session.add(
-                CreditLedgerEntry(
-                    user_id=user_id,
-                    delta=-1,
-                    tx_type=CreditTxType.RESERVE_APPLY.value,
-                    reference_id=f"overage:{feature}:{used + 1}",
-                    idempotency_key=f"overage:{user_id}:{feature}:{uuid.uuid4().hex[:10]}",
-                    note=f"Extra {label} past Free monthly allowance (1 credit)",
-                )
-            )
-            await self.session.commit()
-            return True
 
         raise QuotaExceededError(feature=feature, limit=limit, used=used, plan_code=usage["plan_code"])
 

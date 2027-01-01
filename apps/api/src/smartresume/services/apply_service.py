@@ -341,6 +341,7 @@ class ApplyService:
         )
         kit = existing_kit_res.scalar_one_or_none()
         if kit is None:
+            await BillingService(self.session).enforce_quota(user.id, "tailor")
             kit = await self.studio.create_tailored_kit(
                 user=user,
                 role=job.role,
