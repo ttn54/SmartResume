@@ -1,7 +1,13 @@
 import Link from "next/link";
-import { ArrowRight, Check, ShieldCheck, Sparkles, X } from "lucide-react";
+import { ArrowRight, Check, ShieldCheck, X } from "lucide-react";
 import { BrandMark } from "@/components/BrandMark";
-import { HeroActions, HeroResumeDemo, WorkspaceTour } from "@/components/HomeShowcase";
+import {
+  BentoToolsDeck,
+  EditorialProductShowcase,
+  GroundedShieldMotif,
+  HeroActions,
+  InteractiveWorkflowStage,
+} from "@/components/HomeShowcase";
 import { PublicNavbar } from "@/components/Navbar";
 import { PricingActionLink } from "@/components/PricingActionLink";
 
@@ -12,27 +18,6 @@ const INDUSTRIES = [
   "Retail & Operations",
   "Sales & Marketing",
   "Students & Co-op",
-];
-
-const WORKFLOW_STEPS = [
-  {
-    step: "01",
-    title: "Upload your CV once",
-    detail:
-      "Drop in a PDF, DOCX, TXT, or resume photo (plus optional GitHub repos and certifications). SmartResume saves your verified Master Profile so you never re-type your history.",
-  },
-  {
-    step: "02",
-    title: "Tailor honestly to any job",
-    detail:
-      "Paste any job description, search live postings with Match Scores, or import a direct job URL on Pro. Every bullet is tailored using only your real experience, with missing requirements flagged honestly.",
-  },
-  {
-    step: "03",
-    title: "Export, track & prep interviews",
-    detail:
-      "Download a crisp 1-page PDF or DOCX and formal cover letter, track stages on your Applications Kanban board with follow-up reminders, draft recruiter replies, and practice STAR interviews.",
-  },
 ];
 
 const COMPARISON_ROWS = [
@@ -88,7 +73,8 @@ const HOME_PLANS = [
     badge: "Coming Soon",
     price: "$10",
     period: "/month ($8/mo billed annually)",
-    subtitle: "For active job seekers who want unlimited tailoring, faster workflows, and hosted recruiter links. Stripe Checkout launches after Beta.",
+    subtitle:
+      "For active job seekers who want unlimited tailoring, faster workflows, and hosted recruiter links. Stripe Checkout launches after Beta.",
     cta: "Pro Coming Soon · Try Free Beta",
     featured: true,
     features: [
@@ -128,6 +114,8 @@ const FAQS = [
     a: "Yes. You can cancel in one click through the Stripe Billing Portal and keep permanent read and export access to all your documents. From Settings you can download a full JSON archive or permanently delete your account and stored files anytime.",
   },
 ];
+
+const MARQUEE_WORDS = ["Ingest", "Match", "Tailor", "Export", "Interview"];
 
 const JSON_LD = [
   {
@@ -170,163 +158,272 @@ const JSON_LD = [
 
 export default function HomePage() {
   return (
-    <div className="min-h-screen bg-[#fafafa] text-zinc-950 dark:bg-[#09090b] dark:text-zinc-50">
+    <div className="min-h-screen overflow-x-clip bg-[#121316] text-[#f4f2ec] selection:bg-emerald-400 selection:text-zinc-950">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(JSON_LD) }}
       />
-      <PublicNavbar />
 
-      {/* Outcome-First Interactive Hero */}
-      <section className="relative border-b border-zinc-200/80 bg-white dark:border-zinc-800/80 dark:bg-[#09090b]">
-        <div className="bg-enterprise-grid pointer-events-none absolute inset-0 opacity-50 [mask-image:linear-gradient(to_bottom,black_35%,transparent_100%)]" />
-        <div className="relative mx-auto max-w-6xl px-4 py-14 sm:px-6 lg:py-20">
-          <div className="grid items-center gap-10 lg:grid-cols-12 lg:gap-12">
-            {/* Left Value Proposition */}
-            <div className="lg:col-span-6">
-              <div className="inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50/80 px-3 py-1 text-xs font-medium text-emerald-800 dark:border-emerald-900/70 dark:bg-emerald-950/40 dark:text-emerald-300">
-                <ShieldCheck className="h-3.5 w-3.5" />
-                Public Beta · Zero fabricated skills · Works for any industry
-              </div>
+      <PublicNavbar variant="editorial" />
 
-              <h1 className="mt-5 text-4xl font-semibold tracking-[-0.03em] text-zinc-950 dark:text-white sm:text-5xl sm:leading-[1.06]">
-                Tailor a truthful 1-page resume for any job in 60 seconds.
-              </h1>
+      {/* ================================================================== */}
+      {/* 1. ATMOSPHERIC EDITORIAL HERO WITH FLOATING DEPTH-OF-FIELD CARDS   */}
+      {/* ================================================================== */}
+      <section className="relative flex min-h-[calc(100vh-4rem)] flex-col justify-center overflow-hidden px-4 pb-20 pt-16 sm:px-6 lg:pt-20">
+        {/* Subtle atmospheric lighting */}
+        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_60%_45%_at_50%_35%,rgba(16,185,129,0.08),transparent_70%)]" />
+        <div className="pointer-events-none absolute inset-0 opacity-[0.18] [background-image:radial-gradient(rgba(255,255,255,0.16)_1px,transparent_1px)] [background-size:28px_28px] [mask-image:radial-gradient(ellipse_75%_65%_at_50%_45%,black,transparent)]" />
 
-              <p className="mt-4 max-w-lg text-[15px] leading-relaxed text-zinc-600 dark:text-zinc-400">
-                Upload your CV once (PDF, DOCX, or photo). Generate ATS-ready 1-page resumes and cover letters with zero
-                invented skills, search live jobs with match scores, track applications, and practice STAR interviews.
-              </p>
-
-              <HeroActions />
-
-              <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-zinc-500 dark:text-zinc-400">
-                <span className="inline-flex items-center gap-1.5">
-                  <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-                  10 free tailored resumes / month
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-                  No credit card required
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-                  Keep all your exports forever
-                </span>
-              </div>
-            </div>
-
-            {/* Right Interactive 4-Template Resume + Honest Diff Preview */}
-            <div className="lg:col-span-6">
-              <HeroResumeDemo />
-            </div>
+        {/* Floating Proof Card 1 (Top-Left, Sharp Foreground) */}
+        <div className="animate-sr-float pointer-events-none absolute left-6 top-20 hidden w-56 -rotate-6 rounded-2xl border border-white/10 bg-[#1b1915]/95 p-3.5 shadow-[0_24px_60px_rgba(0,0,0,0.55)] backdrop-blur-md xl:block">
+          <div className="flex items-center justify-between text-[10px]">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-300">
+              <span className="h-2 w-2 rounded-full bg-emerald-400" />
+              Databricks
+            </span>
+            <span className="font-mono-code text-zinc-500">LIVE ATS</span>
           </div>
-
-          {/* Multi-Industry + Grounded vs Stretch Strip */}
-          <div className="mt-14 rounded-2xl border border-zinc-200 bg-zinc-50/70 p-5 dark:border-zinc-800 dark:bg-[#111114]">
-            <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
-              <div>
-                <div className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
-                  Built for real job seekers across every field
-                </div>
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  {INDUSTRIES.map((ind) => (
-                    <span
-                      key={ind}
-                      className="rounded-full border border-zinc-200 bg-white px-3 py-1 text-xs font-medium text-zinc-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300"
-                    >
-                      {ind}
-                    </span>
-                  ))}
-                </div>
-              </div>
-              <div className="flex items-start gap-2.5 rounded-xl border border-indigo-200/80 bg-white px-4 py-3 text-xs dark:border-indigo-900/60 dark:bg-zinc-900/70 md:max-w-sm">
-                <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
-                <div className="text-zinc-600 dark:text-zinc-300">
-                  <strong className="text-zinc-950 dark:text-white">Grounded or Stretch Mode:</strong> Stay 100% strict
-                  to your CV, or opt into Stretch + Study Guide to prepare for 1 to 3 adjacent skills before interviews.
-                </div>
-              </div>
-            </div>
+          <div className="mt-1.5 text-sm font-semibold text-[#f4f2ec]">Backend SWE Intern</div>
+          <div className="mt-1.5 flex gap-1.5 text-[9px] text-zinc-400">
+            <span className="rounded-full border border-white/10 px-2 py-0.5">Remote</span>
+            <span className="rounded-full border border-white/10 px-2 py-0.5">Full-time</span>
+          </div>
+          <div className="mt-3 flex items-center justify-between border-t border-white/8 pt-2 text-[10px]">
+            <span className="inline-flex items-center gap-1 rounded-md bg-white/8 px-2 py-0.5 text-zinc-200">
+              <Check className="h-3 w-3 text-emerald-400" /> Grounded CV
+            </span>
+            <span className="font-mono-code font-semibold text-emerald-300">92% match</span>
           </div>
         </div>
-      </section>
 
-      {/* Complete Interactive Workspace Tour */}
-      <section className="mx-auto max-w-6xl px-4 pt-16 sm:px-6 lg:pt-20">
-        <div className="max-w-2xl">
-          <div className="text-xs font-semibold uppercase tracking-widest text-indigo-600 dark:text-indigo-400">
-            Inside the Workspace
+        {/* Floating Proof Card 2 (Top-Right, Sharp Foreground) */}
+        <div className="animate-sr-float-slow pointer-events-none absolute right-8 top-24 hidden w-56 rotate-5 rounded-2xl border border-white/10 bg-[#1b1915]/95 p-3.5 shadow-[0_24px_60px_rgba(0,0,0,0.55)] backdrop-blur-md xl:block">
+          <div className="flex items-center justify-between text-[10px]">
+            <span className="font-semibold text-sky-300">Fact-Check Audit</span>
+            <span className="font-mono-code text-zinc-500">1-PAGE PDF</span>
           </div>
-          <h2 className="mt-2 text-2xl font-semibold tracking-[-0.02em] text-zinc-950 dark:text-white sm:text-3xl">
-            Every tool you need from first application to final offer.
-          </h2>
-          <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">
-            Click through each module below to see what is included in Free Beta and what unlocks with Pro.
+          <div className="mt-1.5 text-sm font-semibold text-[#f4f2ec]">ATS Score 58 -&gt; 92</div>
+          <div className="mt-1.5 flex gap-1.5 text-[9px] text-zinc-400">
+            <span className="rounded-full border border-white/10 px-2 py-0.5">LaTeX SWE</span>
+            <span className="rounded-full border border-white/10 px-2 py-0.5">DOCX</span>
+          </div>
+          <div className="mt-3 flex items-center justify-between border-t border-white/8 pt-2 text-[10px]">
+            <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/15 px-2 py-0.5 text-emerald-300">
+              <ShieldCheck className="h-3 w-3" /> 0 fake skills
+            </span>
+            <span className="font-mono-code text-zinc-400">60s</span>
+          </div>
+        </div>
+
+        {/* Floating Proof Card 3 (Bottom-Right, Sharp Foreground) */}
+        <div className="animate-sr-float pointer-events-none absolute bottom-14 right-10 hidden w-56 -rotate-4 rounded-2xl border border-white/10 bg-[#191815]/95 p-3.5 shadow-[0_24px_60px_rgba(0,0,0,0.6)] backdrop-blur-md xl:block">
+          <div className="flex items-center justify-between font-mono-code text-[9px] uppercase tracking-wider text-zinc-500">
+            <span>Interview Coach</span>
+            <span className="text-emerald-300">STAR READY</span>
+          </div>
+          <div className="mt-2.5 text-sm font-semibold text-[#f4f2ec]">Backend Engineer</div>
+          <div className="mt-1.5 flex gap-1.5 text-[9px] text-zinc-400">
+            <span className="rounded-full border border-white/10 px-2 py-0.5">Clarity 9/10</span>
+            <span className="rounded-full border border-white/10 px-2 py-0.5">Voice + Text</span>
+          </div>
+          <div className="mt-3 flex items-center justify-between border-t border-white/8 pt-2 text-[10px]">
+            <span className="rounded-md bg-white/8 px-2 py-0.5 text-zinc-200">Grounded answers</span>
+            <span className="font-mono-code font-semibold text-emerald-300">Ready</span>
+          </div>
+        </div>
+
+        {/* Floating Proof Card 4 (Mid-Left Peripheral Depth-of-Field) */}
+        <div className="pointer-events-none absolute -left-8 bottom-36 hidden w-52 rotate-6 rounded-2xl border border-white/8 bg-[#1a1814]/80 p-3.5 opacity-65 blur-[1.2px] xl:block">
+          <div className="font-mono-code text-[9px] text-zinc-500">COVER LETTER · FORMAL</div>
+          <div className="mt-1 text-xs font-semibold text-zinc-200">Northstar Cloud</div>
+          <div className="mt-2 flex items-center justify-between text-[10px] text-zinc-400">
+            <span>1-Page PDF</span>
+            <span className="text-emerald-300">89% match</span>
+          </div>
+        </div>
+
+        {/* Floating Proof Card 5 (Bottom-Left Peripheral Depth-of-Field) */}
+        <div className="pointer-events-none absolute bottom-12 left-36 hidden w-48 -rotate-5 rounded-2xl border border-white/8 bg-[#1a1814]/75 p-3 opacity-55 blur-[1.6px] 2xl:block">
+          <div className="font-mono-code text-[9px] text-amber-300">HONEST GAP FLAGGED</div>
+          <div className="mt-1 text-xs font-semibold text-zinc-200">Kubernetes kept off CV</div>
+          <div className="mt-1.5 text-[10px] text-zinc-400">Added to Study Guide</div>
+        </div>
+
+        {/* Center Hero Statement */}
+        <div className="relative z-10 mx-auto max-w-4xl text-center">
+          <div className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-[#1c1a17]/90 px-3.5 py-1.5 font-mono-code text-[11px] font-medium text-zinc-300 shadow-lg">
+            <span className="h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)]" />
+            <span>Public Beta · Zero fabricated skills · Works for any industry</span>
+          </div>
+
+          <h1 className="mt-7 font-display text-5xl font-extrabold leading-[0.98] tracking-[-0.045em] text-[#edeae1] sm:text-7xl lg:text-[84px]">
+            <span>Stop </span>
+            <span className="relative inline-block text-[#edeae1]/95">
+              rewriting
+              {/* Signature dotted strikethrough accent */}
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute left-[-2%] right-[-2%] top-[54%] flex -translate-y-1/2 items-center justify-between gap-1.5 px-1"
+              >
+                {Array.from({ length: 13 }).map((_, i) => (
+                  <span
+                    key={i}
+                    className="h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,0.75)] sm:h-2.5 sm:w-2.5"
+                  />
+                ))}
+              </span>
+            </span>
+            <br />
+            <span>Start </span>
+            <span className="mt-1.5 inline-block rounded-md bg-[#262a31] px-4 pb-1 pt-0.5 text-[#f4f2ec] shadow-inner sm:px-5">
+              interviewing
+            </span>
+          </h1>
+
+          <p className="mx-auto mt-7 max-w-xl text-sm leading-relaxed text-zinc-400 sm:text-base">
+            Upload your CV once (PDF, DOCX, or photo). SmartResume tailors truthful 1-page resumes and cover letters to
+            every role, matches live jobs, and preps you for STAR interviews.
           </p>
-        </div>
 
-        <WorkspaceTour />
+          <HeroActions />
+
+          <div className="mt-8 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-xs text-zinc-500">
+            <span className="inline-flex items-center gap-1.5">
+              <Check className="h-3.5 w-3.5 text-emerald-400" />
+              10 free tailored resumes / month
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <Check className="h-3.5 w-3.5 text-emerald-400" />
+              No credit card required
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <Check className="h-3.5 w-3.5 text-emerald-400" />
+              Keep all your exports forever
+            </span>
+          </div>
+        </div>
       </section>
 
-      {/* How It Works in 3 Steps */}
-      <section className="mx-auto max-w-6xl px-4 pt-16 sm:px-6 lg:pt-20">
-        <div className="max-w-2xl">
-          <div className="text-xs font-semibold uppercase tracking-widest text-zinc-500">How It Works</div>
-          <h2 className="mt-2 text-2xl font-semibold tracking-[-0.02em] text-zinc-950 dark:text-white sm:text-3xl">
-            Upload once. Apply cleanly in under a minute.
-          </h2>
-        </div>
+      {/* ================================================================== */}
+      {/* 2. INTERACTIVE 4-STEP ENGINE + DOT-MATRIX PROOF BAR                */}
+      {/* ================================================================== */}
+      <section id="how-it-works" className="scroll-mt-24 border-t border-white/6 bg-[#141518] py-20 lg:py-28">
+        <InteractiveWorkflowStage />
+      </section>
 
-        <div className="mt-7 grid gap-4 md:grid-cols-3">
-          {WORKFLOW_STEPS.map((item) => (
-            <div
-              key={item.step}
-              className="rounded-xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-[#111114]"
-            >
-              <div className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-zinc-950 font-mono-code text-xs font-semibold text-white dark:bg-white dark:text-zinc-950">
-                {item.step}
-              </div>
-              <h3 className="mt-4 text-base font-semibold tracking-tight text-zinc-950 dark:text-white">
-                {item.title}
-              </h3>
-              <p className="mt-2 text-xs leading-relaxed text-zinc-600 dark:text-zinc-400">{item.detail}</p>
+      {/* ================================================================== */}
+      {/* 3. BOLD EDITORIAL MANIFESTO STATEMENT BAND                         */}
+      {/* ================================================================== */}
+      <section className="border-y border-white/6 bg-[#1f1d19] px-4 py-24 text-center sm:px-6 lg:py-32">
+        <div className="mx-auto max-w-3xl">
+          <p className="font-display text-3xl font-bold leading-[1.15] tracking-[-0.035em] text-[#edeae1] sm:text-5xl">
+            The job hunt is already
+            <br />
+            its own full-time job.
+          </p>
+          <p className="mt-6 font-display text-2xl font-semibold leading-[1.2] tracking-[-0.03em] text-[#edeae1]/85 sm:text-4xl">
+            Rewriting bullets. Fighting 2-page PDFs.
+            <br />
+            Hoping AI didn&apos;t invent a skill.
+          </p>
+
+          <GroundedShieldMotif />
+
+          <p className="font-display text-3xl font-bold leading-[1.15] tracking-[-0.035em] text-[#edeae1] sm:text-5xl">
+            Meet a workspace grounded in
+            <br />
+            your <span className="text-emerald-400">real proof</span>.
+          </p>
+
+          <div className="mt-10 flex flex-wrap items-center justify-center gap-2">
+            {INDUSTRIES.map((ind) => (
+              <span
+                key={ind}
+                className="rounded-full border border-white/10 bg-black/20 px-3 py-1 text-xs font-medium text-zinc-300"
+              >
+                {ind}
+              </span>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* ================================================================== */}
+      {/* 4. 5-CARD COLOR-BLOCKED BENTO FEATURE DECK (+ OUR TOOLS)           */}
+      {/* ================================================================== */}
+      <section className="bg-[#121316] px-4 py-20 sm:px-6 lg:py-28">
+        <div className="mx-auto max-w-6xl">
+          <div className="font-mono-code text-[11px] uppercase tracking-widest text-zinc-500">+ Our Tools</div>
+          <h2 className="mt-3 font-display text-4xl font-bold leading-[1.02] tracking-[-0.04em] text-[#f4f2ec] sm:text-6xl">
+            The whole hunt,
+            <br />
+            <span className="mt-1 inline-block rounded-sm bg-[#272a30] px-3 py-0.5 text-[#f4f2ec]">handled.</span>
+          </h2>
+
+          <BentoToolsDeck />
+        </div>
+      </section>
+
+      {/* ================================================================== */}
+      {/* 5. INTERACTIVE TABBED PRODUCT SHOWCASE (+ THE PRODUCT)             */}
+      {/* ================================================================== */}
+      <section id="see-it-working" className="scroll-mt-24 border-t border-white/6 bg-[#141518] py-20 lg:py-28">
+        <EditorialProductShowcase />
+      </section>
+
+      {/* ================================================================== */}
+      {/* 6. KINETIC OVERSIZED MARQUEE BAND                                  */}
+      {/* ================================================================== */}
+      <div className="overflow-hidden border-y border-white/8 bg-[#121316] py-7 select-none">
+        <div className="animate-sr-marquee items-center">
+          {[0, 1].map((dup) => (
+            <div key={dup} className="flex shrink-0 items-center">
+              {MARQUEE_WORDS.map((word) => (
+                <div key={`${dup}-${word}`} className="flex items-center">
+                  <span className="font-display text-6xl font-bold tracking-[-0.04em] text-[#e7e4dc]/90 sm:text-8xl">
+                    {word}
+                  </span>
+                  <span className="mx-8 h-3.5 w-3.5 rounded-full bg-emerald-400 sm:mx-10 sm:h-4 sm:w-4" />
+                </div>
+              ))}
             </div>
           ))}
         </div>
-      </section>
+      </div>
 
-      {/* SmartResume vs ChatGPT */}
-      <section className="mx-auto max-w-6xl px-4 pt-16 sm:px-6 lg:pt-20">
+      {/* ================================================================== */}
+      {/* 7. SMARTRESUME VS GENERIC CHATGPT                                  */}
+      {/* ================================================================== */}
+      <section className="mx-auto max-w-6xl px-4 pt-20 sm:px-6 lg:pt-24">
         <div className="max-w-2xl">
-          <div className="text-xs font-semibold uppercase tracking-widest text-zinc-500">Why SmartResume</div>
-          <h2 className="mt-2 text-2xl font-semibold tracking-[-0.02em] text-zinc-950 dark:text-white sm:text-3xl">
+          <div className="font-mono-code text-[11px] uppercase tracking-widest text-zinc-500">+ Why SmartResume</div>
+          <h2 className="mt-2 font-display text-3xl font-bold tracking-[-0.03em] text-[#f4f2ec] sm:text-4xl">
             SmartResume vs pasting your resume into ChatGPT.
           </h2>
         </div>
 
-        <div className="mt-6 overflow-x-auto rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#111114]">
+        <div className="mt-7 overflow-x-auto rounded-2xl border border-white/10 bg-[#17181c]">
           <table className="w-full min-w-[600px] border-collapse text-left text-xs">
             <thead>
-              <tr className="border-b border-zinc-200 bg-zinc-50/80 dark:border-zinc-800 dark:bg-zinc-900/60">
-                <th className="px-5 py-3.5 font-semibold text-zinc-700 dark:text-zinc-300">What Matters</th>
-                <th className="px-5 py-3.5 font-semibold text-emerald-700 dark:text-emerald-400">SmartResume</th>
-                <th className="px-5 py-3.5 font-semibold text-zinc-500">Generic ChatGPT</th>
+              <tr className="border-b border-white/10 bg-white/[0.03]">
+                <th className="px-5 py-4 font-semibold text-zinc-300">What Matters</th>
+                <th className="px-5 py-4 font-semibold text-emerald-400">SmartResume</th>
+                <th className="px-5 py-4 font-semibold text-zinc-500">Generic ChatGPT</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-zinc-200/80 dark:divide-zinc-800/80">
+            <tbody className="divide-y divide-white/8">
               {COMPARISON_ROWS.map((row) => (
-                <tr key={row.feature}>
-                  <td className="px-5 py-3.5 font-medium text-zinc-900 dark:text-zinc-100">{row.feature}</td>
-                  <td className="px-5 py-3.5 text-zinc-800 dark:text-zinc-200">
+                <tr key={row.feature} className="transition hover:bg-white/[0.02]">
+                  <td className="px-5 py-4 font-medium text-[#f4f2ec]">{row.feature}</td>
+                  <td className="px-5 py-4 text-zinc-200">
                     <span className="inline-flex items-start gap-2">
-                      <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                      <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
                       <span>{row.smartresume}</span>
                     </span>
                   </td>
-                  <td className="px-5 py-3.5 text-zinc-500 dark:text-zinc-400">
+                  <td className="px-5 py-4 text-zinc-500">
                     <span className="inline-flex items-start gap-2">
-                      <X className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-500" />
+                      <X className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-400/80" />
                       <span>{row.chatgpt}</span>
                     </span>
                   </td>
@@ -337,106 +434,114 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* Transparent 2-Tier Pricing Right on Home Page */}
-      <section className="mx-auto max-w-6xl px-4 pt-16 sm:px-6 lg:pt-20">
+      {/* ================================================================== */}
+      {/* 8. TRANSPARENT PUBLIC BETA PRICING                                 */}
+      {/* ================================================================== */}
+      <section className="mx-auto max-w-6xl px-4 pt-20 sm:px-6 lg:pt-24">
         <div className="max-w-2xl">
-          <div className="text-xs font-semibold uppercase tracking-widest text-zinc-500">Public Beta Pricing</div>
-          <h2 className="mt-2 text-2xl font-semibold tracking-[-0.02em] text-zinc-950 dark:text-white sm:text-3xl">
+          <div className="font-mono-code text-[11px] uppercase tracking-widest text-zinc-500">
+            + Public Beta Pricing
+          </div>
+          <h2 className="mt-2 font-display text-3xl font-bold tracking-[-0.03em] text-[#f4f2ec] sm:text-4xl">
             Free during Public Beta. Planned Pro tier below.
           </h2>
-          <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">
+          <p className="mt-2.5 text-sm text-zinc-400">
             SmartResume is currently in Public Beta with no credit card required. Pro Stripe Checkout is built and
             opening soon, with permanent access to every document you create even if you cancel.
           </p>
         </div>
 
-        <div className="mt-7 grid gap-5 md:grid-cols-2">
+        <div className="mt-8 grid gap-5 md:grid-cols-2">
           {HOME_PLANS.map((plan) => (
             <div
               key={plan.code}
-              className={`flex flex-col justify-between rounded-xl border bg-white p-6 dark:bg-[#111114] ${
+              className={`flex flex-col justify-between rounded-2xl border p-6 ${
                 plan.featured
-                  ? "border-zinc-950 shadow-sm dark:border-zinc-200"
-                  : "border-zinc-200 dark:border-zinc-800"
+                  ? "border-emerald-400/35 bg-[#1b1d22] shadow-[0_20px_60px_rgba(0,0,0,0.45)]"
+                  : "border-white/10 bg-[#16171b]"
               }`}
             >
               <div>
                 <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-base font-semibold text-zinc-950 dark:text-white">{plan.name}</h3>
+                  <h3 className="font-display text-lg font-bold text-[#f4f2ec]">{plan.name}</h3>
                   <span
-                    className={`rounded-md px-2 py-0.5 text-[11px] font-medium ${
+                    className={`rounded-md px-2.5 py-0.5 font-mono-code text-[10px] font-semibold uppercase tracking-wider ${
                       plan.featured
-                        ? "bg-zinc-950 text-white dark:bg-white dark:text-zinc-950"
-                        : "border border-zinc-200 bg-zinc-50 text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400"
+                        ? "bg-emerald-500/20 text-emerald-300"
+                        : "border border-white/10 bg-white/5 text-zinc-300"
                     }`}
                   >
                     {plan.badge}
                   </span>
                 </div>
-                <p className="mt-2 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">{plan.subtitle}</p>
-                <div className="mt-5 flex flex-wrap items-baseline gap-1.5 border-b border-zinc-100 pb-5 dark:border-zinc-800/80">
-                  <span className="text-3xl font-semibold tracking-tight tabular-nums text-zinc-950 dark:text-white">
+                <p className="mt-2 text-xs leading-relaxed text-zinc-400">{plan.subtitle}</p>
+                <div className="mt-5 flex flex-wrap items-baseline gap-1.5 border-b border-white/8 pb-5">
+                  <span className="font-display text-4xl font-bold tracking-tight tabular-nums text-[#f4f2ec]">
                     {plan.price}
                   </span>
-                  <span className="text-xs text-zinc-500">{plan.period}</span>
+                  <span className="text-xs text-zinc-400">{plan.period}</span>
                 </div>
-                <ul className="mt-5 space-y-2.5 text-[13px] text-zinc-700 dark:text-zinc-300">
+                <ul className="mt-5 space-y-2.5 text-[13px] text-zinc-300">
                   {plan.features.map((f) => (
                     <li key={f} className="flex items-start gap-2.5">
-                      <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                      <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
                       <span>{f}</span>
                     </li>
                   ))}
                 </ul>
               </div>
-              <PricingActionLink planCode={plan.code} featured={plan.featured} label={plan.cta} />
+              <PricingActionLink
+                planCode={plan.code}
+                featured={plan.featured}
+                label={plan.cta}
+                variant="editorial"
+              />
             </div>
           ))}
         </div>
       </section>
 
-      {/* Frequently Asked Questions */}
-      <section className="mx-auto max-w-6xl px-4 py-16 sm:px-6 lg:py-20">
+      {/* ================================================================== */}
+      {/* 9. FAQ & BOTTOM CTA BANNER                                         */}
+      {/* ================================================================== */}
+      <section className="mx-auto max-w-6xl px-4 py-20 sm:px-6 lg:py-24">
         <div className="max-w-2xl">
-          <div className="text-xs font-semibold uppercase tracking-widest text-zinc-500">FAQ</div>
-          <h2 className="mt-2 text-2xl font-semibold tracking-[-0.02em] text-zinc-950 dark:text-white sm:text-3xl">
+          <div className="font-mono-code text-[11px] uppercase tracking-widest text-zinc-500">+ FAQ</div>
+          <h2 className="mt-2 font-display text-3xl font-bold tracking-[-0.03em] text-[#f4f2ec] sm:text-4xl">
             Straight answers before you sign up.
           </h2>
         </div>
 
-        <div className="mt-6 grid gap-4 md:grid-cols-2">
+        <div className="mt-7 grid gap-4 md:grid-cols-2">
           {FAQS.map((item) => (
-            <div
-              key={item.q}
-              className="rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-[#111114]"
-            >
-              <h3 className="text-sm font-semibold text-zinc-950 dark:text-white">{item.q}</h3>
-              <p className="mt-2 text-xs leading-relaxed text-zinc-600 dark:text-zinc-400">{item.a}</p>
+            <div key={item.q} className="rounded-2xl border border-white/10 bg-[#17181c] p-5">
+              <h3 className="text-sm font-semibold text-[#f4f2ec]">{item.q}</h3>
+              <p className="mt-2 text-xs leading-relaxed text-zinc-400">{item.a}</p>
             </div>
           ))}
         </div>
 
         {/* Bottom CTA Banner */}
-        <div className="mt-14 flex flex-wrap items-center justify-between gap-6 rounded-2xl border border-zinc-200 bg-white px-7 py-6 dark:border-zinc-800 dark:bg-[#111114]">
+        <div className="mt-14 flex flex-wrap items-center justify-between gap-6 rounded-2xl border border-emerald-400/20 bg-gradient-to-r from-[#1a1c20] via-[#181d1b] to-[#1a1c20] px-7 py-8 shadow-2xl">
           <div>
-            <h3 className="text-lg font-semibold tracking-tight text-zinc-950 dark:text-white">
+            <h3 className="font-display text-xl font-bold tracking-tight text-[#f4f2ec] sm:text-2xl">
               See your own resume tailored in 60 seconds, with zero signup required.
             </h3>
-            <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
+            <p className="mt-1.5 text-sm text-zinc-400">
               Try a sample role or upload your real PDF/DOCX right now and judge the quality for yourself.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
             <Link
               href="/start"
-              className="btn-brand inline-flex items-center gap-1.5 rounded-lg px-5 py-2.5 text-sm font-medium"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#f4f2ec] px-5 py-2.5 text-sm font-semibold text-[#111214] transition hover:bg-white"
             >
               Try Free in 60 Seconds
               <ArrowRight className="h-4 w-4" />
             </Link>
             <Link
               href="/tools"
-              className="rounded-lg border border-zinc-300 bg-white px-4 py-2.5 text-sm font-medium text-zinc-800 transition hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+              className="rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 text-sm font-medium text-zinc-200 transition hover:bg-white/10"
             >
               Free ATS Scanner
             </Link>
@@ -444,31 +549,33 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* Footer */}
-      <footer className="border-t border-zinc-200 bg-white py-8 dark:border-zinc-800 dark:bg-[#09090b]">
+      {/* ================================================================== */}
+      {/* 10. EDITORIAL FOOTER                                               */}
+      {/* ================================================================== */}
+      <footer className="border-t border-white/8 bg-[#0e0f11] py-8">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4 text-xs text-zinc-500 sm:px-6">
           <div className="flex items-center gap-2.5">
             <BrandMark size={20} />
-            <span className="font-medium text-zinc-700 dark:text-zinc-300">SmartResume</span>
+            <span className="font-display font-semibold text-zinc-200">SmartResume</span>
             <span>· © {new Date().getFullYear()} All rights reserved.</span>
           </div>
           <div className="flex flex-wrap items-center gap-6">
-            <Link href="/start" className="transition hover:text-zinc-950 dark:hover:text-white">
+            <Link href="/start" className="transition hover:text-zinc-200">
               Live Demo
             </Link>
-            <Link href="/tools" className="transition hover:text-zinc-950 dark:hover:text-white">
+            <Link href="/tools" className="transition hover:text-zinc-200">
               ATS Tools
             </Link>
-            <Link href="/pricing" className="transition hover:text-zinc-950 dark:hover:text-white">
+            <Link href="/pricing" className="transition hover:text-zinc-200">
               Pricing
             </Link>
-            <Link href="/privacy" className="transition hover:text-zinc-950 dark:hover:text-white">
+            <Link href="/privacy" className="transition hover:text-zinc-200">
               Privacy
             </Link>
-            <Link href="/terms" className="transition hover:text-zinc-950 dark:hover:text-white">
+            <Link href="/terms" className="transition hover:text-zinc-200">
               Terms
             </Link>
-            <a href="mailto:support@smartresume.dev" className="transition hover:text-zinc-950 dark:hover:text-white">
+            <a href="mailto:support@smartresume.dev" className="transition hover:text-zinc-200">
               support@smartresume.dev
             </a>
           </div>

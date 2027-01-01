@@ -4,30 +4,605 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
-  BookOpenCheck,
   Briefcase,
   Check,
   CheckCircle2,
   FileText,
-  Globe,
-  Inbox,
   Kanban,
-  MessageSquareCode,
   Mic,
+  Plus,
+  ShieldCheck,
   Sparkles,
   Wand2,
   X,
 } from "lucide-react";
 import { useIsSignedIn } from "@/lib/session";
 
+/* -------------------------------------------------------------------------- */
+/* Crisp 5x7 Dot-Matrix Display (Zero External Font Dependencies)             */
+/* -------------------------------------------------------------------------- */
+
+const DOT_GLYPHS: Record<string, string[]> = {
+  "0": ["01110", "10001", "10011", "10101", "11001", "10001", "01110"],
+  "1": ["00100", "01100", "00100", "00100", "00100", "00100", "01110"],
+  "2": ["01110", "10001", "00001", "00110", "01000", "10000", "11111"],
+  "3": ["01110", "10001", "00001", "00110", "00001", "10001", "01110"],
+  "4": ["00010", "00110", "01010", "10010", "11111", "00010", "00010"],
+  "5": ["11111", "10000", "11110", "00001", "00001", "10001", "01110"],
+  "6": ["01110", "10000", "11110", "10001", "10001", "10001", "01110"],
+  "7": ["11111", "00001", "00010", "00100", "01000", "01000", "01000"],
+  "8": ["01110", "10001", "10001", "01110", "10001", "10001", "01110"],
+  "9": ["01110", "10001", "10001", "01111", "00001", "00010", "01100"],
+  S: ["01111", "10000", "10000", "01110", "00001", "00001", "11110"],
+  P: ["11110", "10001", "10001", "11110", "10000", "10000", "10000"],
+  X: ["10001", "10001", "01010", "00100", "01010", "10001", "10001"],
+  "+": ["00000", "00100", "00100", "11111", "00100", "00100", "00000"],
+  "%": ["11001", "11010", "00100", "00100", "01011", "10011", "00000"],
+  "-": ["00000", "00000", "00000", "11111", "00000", "00000", "00000"],
+  " ": ["000", "000", "000", "000", "000", "000", "000"],
+};
+
+export function DotMatrixWord({
+  text,
+  dotSize = 4,
+  gap = 2.2,
+  className = "text-[#ebe8df]",
+}: {
+  text: string;
+  dotSize?: number;
+  gap?: number;
+  className?: string;
+}) {
+  const chars = text.toUpperCase().split("");
+  const step = dotSize + gap;
+  const charGap = step * 1.4;
+
+  let cursorX = 0;
+  const circles: Array<{ cx: number; cy: number; key: string }> = [];
+
+  chars.forEach((ch, ci) => {
+    const glyph = DOT_GLYPHS[ch] || DOT_GLYPHS[" "];
+    const cols = glyph[0].length;
+    glyph.forEach((row, ri) => {
+      for (let col = 0; col < cols; col++) {
+        if (row[col] === "1") {
+          circles.push({
+            cx: cursorX + col * step + dotSize / 2,
+            cy: ri * step + dotSize / 2,
+            key: `${ci}-${ri}-${col}`,
+          });
+        }
+      }
+    });
+    cursorX += cols * step + (ci < chars.length - 1 ? charGap : 0);
+  });
+
+  const width = Math.max(1, cursorX);
+  const height = 7 * step - gap;
+
+  return (
+    <svg
+      width={width}
+      height={height}
+      viewBox={`0 0 ${width} ${height}`}
+      className={`inline-block shrink-0 ${className}`}
+      role="img"
+      aria-label={text}
+    >
+      {circles.map((c) => (
+        <circle key={c.key} cx={c.cx} cy={c.cy} r={dotSize / 2} fill="currentColor" />
+      ))}
+    </svg>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Dotted Meter Bar (Used in Bento Audit Card & Interview Rubric)             */
+/* -------------------------------------------------------------------------- */
+
+function DottedScoreBar({
+  label,
+  score,
+  total = 10,
+  activeColor = "bg-emerald-400",
+}: {
+  label: string;
+  score: number;
+  total?: number;
+  activeColor?: string;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-3 text-[11px]">
+      <span className="w-20 shrink-0 font-medium text-zinc-300">{label}</span>
+      <div className="flex flex-1 items-center gap-1">
+        {Array.from({ length: total }).map((_, idx) => (
+          <span
+            key={idx}
+            className={`h-1.5 w-1.5 rounded-full ${idx < score ? activeColor : "bg-white/15"}`}
+          />
+        ))}
+      </div>
+      <span className="font-mono-code text-[11px] font-semibold tabular-nums text-zinc-200">
+        {score}/{total}
+      </span>
+    </div>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Hero CTAs (Session-Aware)                                                  */
+/* -------------------------------------------------------------------------- */
+
+export function HeroActions() {
+  const signedIn = useIsSignedIn();
+
+  return (
+    <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+      <Link
+        href={signedIn ? "/app" : "/start"}
+        className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-[#f4f2ec] px-5 py-2.5 text-sm font-semibold text-[#111214] shadow-[0_10px_30px_rgba(0,0,0,0.35)] transition hover:-translate-y-0.5 hover:bg-white"
+      >
+        <span>{signedIn ? "Open Workspace" : "Try free in 60s"}</span>
+        <span className="inline-flex h-5 w-5 items-center justify-center rounded-md bg-[#111214]/10">
+          <ArrowRight className="h-3.5 w-3.5" />
+        </span>
+      </Link>
+      <a
+        href="#see-it-working"
+        className="inline-flex items-center gap-2 rounded-xl border border-white/12 bg-white/[0.04] px-5 py-2.5 text-sm font-medium text-[#ebe8df] backdrop-blur-sm transition hover:border-white/25 hover:bg-white/[0.08]"
+      >
+        See it working
+      </a>
+    </div>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Interactive 4-Step Workflow Stage (#how-it-works)                          */
+/* -------------------------------------------------------------------------- */
+
+interface EngineStep {
+  num: string;
+  verb: string;
+  caption: string;
+  statusTag: string;
+  detailTitle: string;
+  detailSub: string;
+}
+
+const ENGINE_STEPS: EngineStep[] = [
+  {
+    num: "01",
+    verb: "Ingests",
+    caption: "Upload PDF, DOCX, or a resume photo once. Your verified ExperienceGraph stays ready forever.",
+    statusTag: "Parsed",
+    detailTitle: "Master Profile Verified",
+    detailSub: "8 skills · 3 roles · 2 projects · 0 invented facts",
+  },
+  {
+    num: "02",
+    verb: "Matches",
+    caption: "Pulls live ATS openings and scores fit transparently against your verified background.",
+    statusTag: "Matched",
+    detailTitle: "Backend Engineer · Databricks",
+    detailSub: "92% verified fit · 1 honest gap flagged",
+  },
+  {
+    num: "03",
+    verb: "Tailors",
+    caption: "Rewrites bullets strictly from your real metrics and fits cleanly onto 1 US Letter page.",
+    statusTag: "Grounded",
+    detailTitle: "1-Page Adaptive PDF Ready",
+    detailSub: "ATS 58 -> 92 · LaTeX SWE + Formal Cover Letter",
+  },
+  {
+    num: "04",
+    verb: "Preps",
+    caption: "Practice role-specific STAR interviews with rubric scores and model upgrades before the call.",
+    statusTag: "Ready",
+    detailTitle: "Interview Coach Locked In",
+    detailSub: "Clarity 9/10 · Structure 9/10 · Impact 8/10",
+  },
+];
+
+export function InteractiveWorkflowStage() {
+  const [activeIdx, setActiveIdx] = useState(2);
+  const [paused, setPaused] = useState(false);
+
+  useEffect(() => {
+    if (paused) return;
+    const timer = window.setInterval(() => {
+      setActiveIdx((prev) => (prev + 1) % ENGINE_STEPS.length);
+    }, 4500);
+    return () => window.clearInterval(timer);
+  }, [paused]);
+
+  const step = ENGINE_STEPS[activeIdx];
+
+  return (
+    <div className="mx-auto max-w-6xl px-4 sm:px-6">
+      <div className="grid items-center gap-10 lg:grid-cols-12">
+        {/* Left: Giant Stacked Step Verbs */}
+        <div className="space-y-2 lg:col-span-4">
+          {ENGINE_STEPS.map((item, idx) => {
+            const active = idx === activeIdx;
+            return (
+              <button
+                key={item.num}
+                type="button"
+                onClick={() => {
+                  setActiveIdx(idx);
+                  setPaused(true);
+                }}
+                className="group block w-full text-left focus:outline-none"
+              >
+                <div className="flex items-baseline gap-3">
+                  <span
+                    className={`font-mono-code text-[11px] font-semibold transition ${
+                      active ? "text-emerald-400" : "text-zinc-600 group-hover:text-zinc-400"
+                    }`}
+                  >
+                    {item.num}
+                  </span>
+                  <span
+                    className={`font-display text-4xl font-bold tracking-[-0.04em] transition sm:text-5xl ${
+                      active ? "text-[#f4f2ec]" : "text-zinc-700 group-hover:text-zinc-400"
+                    }`}
+                  >
+                    {item.verb}
+                  </span>
+                </div>
+                {active && (
+                  <p className="mt-2 max-w-xs pl-7 text-xs leading-relaxed text-zinc-400">
+                    {item.caption}
+                  </p>
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Center: Sleek Hardware-Styled Career Engine Card */}
+        <div className="flex justify-center lg:col-span-5">
+          <div className="w-full max-w-[360px] overflow-hidden rounded-[26px] border border-white/10 bg-[#1a1c20] p-2.5 shadow-[0_30px_80px_rgba(0,0,0,0.55)]">
+            <div className="flex items-center justify-between px-3 py-2">
+              <span className="font-mono-code text-[10px] font-medium uppercase tracking-widest text-zinc-400">
+                SmartResume Engine
+              </span>
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/20 px-2.5 py-0.5 font-mono-code text-[10px] font-semibold text-emerald-300">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                {step.statusTag}
+              </span>
+            </div>
+
+            <div className="relative flex min-h-[300px] flex-col justify-between overflow-hidden rounded-[20px] border border-white/8 bg-[#242830] p-5">
+              {/* Subtle radial highlight */}
+              <div className="pointer-events-none absolute -top-20 right-0 h-48 w-48 rounded-full bg-emerald-500/12 blur-3xl" />
+
+              {/* Visual Per Active Step */}
+              <div className="relative my-auto space-y-3 py-3">
+                {activeIdx === 0 && (
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between rounded-xl border border-white/10 bg-[#181b20] px-3.5 py-2.5 text-xs">
+                      <span className="font-medium text-zinc-200">resume_2026.pdf</span>
+                      <span className="rounded bg-emerald-500/20 px-2 py-0.5 font-mono-code text-[10px] text-emerald-300">
+                        Verified
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 text-[11px]">
+                      {["Python & FastAPI", "PostgreSQL", "Docker & CI/CD", "Redis + ARQ"].map((sk) => (
+                        <div
+                          key={sk}
+                          className="flex items-center gap-1.5 rounded-lg border border-white/8 bg-[#181b20]/90 px-2.5 py-2 text-zinc-300"
+                        >
+                          <Check className="h-3 w-3 text-emerald-400" />
+                          <span>{sk}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {activeIdx === 1 && (
+                  <div className="space-y-2">
+                    {[
+                      { co: "Databricks", role: "Backend SWE Intern", pct: "92%", tone: "text-emerald-300 bg-emerald-500/20" },
+                      { co: "Anthropic", role: "Infra Operations", pct: "86%", tone: "text-emerald-300 bg-emerald-500/15" },
+                      { co: "Stripe", role: "Full-Stack Intern", pct: "84%", tone: "text-zinc-200 bg-white/10" },
+                    ].map((row) => (
+                      <div
+                        key={row.co}
+                        className="flex items-center justify-between rounded-xl border border-white/8 bg-[#181b20] px-3.5 py-2.5"
+                      >
+                        <div>
+                          <div className="text-xs font-semibold text-zinc-100">{row.role}</div>
+                          <div className="text-[10px] text-zinc-400">{row.co} · Direct ATS Feed</div>
+                        </div>
+                        <span className={`rounded-md px-2 py-0.5 font-mono-code text-[10px] font-semibold ${row.tone}`}>
+                          {row.pct}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {activeIdx === 2 && (
+                  <div className="space-y-2.5">
+                    <div className="rounded-xl border border-white/8 bg-[#181b20] p-3 text-[11px] text-zinc-400">
+                      <div className="font-mono-code text-[9px] uppercase tracking-wider text-zinc-500">Original</div>
+                      <p className="mt-1 line-through">Built FastAPI backend services that made queries faster.</p>
+                    </div>
+                    <div className="rounded-xl border border-emerald-400/30 bg-emerald-950/35 p-3 text-[11px] text-zinc-100">
+                      <div className="flex items-center justify-between">
+                        <span className="font-mono-code text-[9px] uppercase tracking-wider text-emerald-300">
+                          Grounded Rewrite
+                        </span>
+                        <span className="font-mono-code text-[10px] font-semibold text-emerald-300">ATS 58 -&gt; 92</span>
+                      </div>
+                      <p className="mt-1 leading-relaxed">
+                        Engineered async <strong>Python</strong> and <strong>FastAPI</strong> microservices on{" "}
+                        <strong>PostgreSQL</strong>, cutting p95 latency by <strong>42%</strong>.
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                {activeIdx === 3 && (
+                  <div className="space-y-3 rounded-xl border border-white/10 bg-[#181b20] p-4">
+                    <div className="font-mono-code text-[10px] uppercase tracking-wider text-emerald-300">
+                      STAR Evaluation
+                    </div>
+                    <DottedScoreBar label="Clarity" score={9} />
+                    <DottedScoreBar label="Structure" score={9} />
+                    <DottedScoreBar label="Impact" score={8} activeColor="bg-amber-400" />
+                  </div>
+                )}
+              </div>
+
+              {/* Bottom Stage Caption Box */}
+              <div className="relative mt-2 rounded-xl border border-white/8 bg-[#151619]/90 px-4 py-3 text-center">
+                <div className="text-sm font-semibold text-[#f4f2ec]">{step.detailTitle}</div>
+                <div className="mt-0.5 font-mono-code text-[11px] text-zinc-400">{step.detailSub}</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Right: Oversized Dot-Matrix Step Number */}
+        <div className="hidden flex-col items-end justify-center lg:col-span-3 lg:flex">
+          <DotMatrixWord text={step.num} dotSize={7} gap={3.2} className="text-[#ebe8df]" />
+          <div className="mt-4 flex items-center gap-1.5">
+            {ENGINE_STEPS.map((item, idx) => (
+              <button
+                key={item.num}
+                type="button"
+                aria-label={`Jump to step ${item.num}`}
+                onClick={() => {
+                  setActiveIdx(idx);
+                  setPaused(true);
+                }}
+                className={`h-1.5 rounded-full transition-all ${
+                  idx === activeIdx ? "w-6 bg-emerald-400" : "w-1.5 bg-zinc-700 hover:bg-zinc-500"
+                }`}
+              />
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Bottom 3-Column Honest Guarantees Strip (Dot-Matrix Counters) */}
+      <div className="mt-14 grid divide-y divide-white/8 rounded-2xl border border-white/10 bg-[#191714] md:grid-cols-3 md:divide-x md:divide-y-0">
+        <div className="flex flex-col items-center justify-center px-6 py-7 text-center">
+          <DotMatrixWord text="0" dotSize={4.5} gap={2.2} className="text-[#f4f2ec]" />
+          <div className="mt-3 text-xs text-zinc-400">Fabricated skills in Grounded Mode</div>
+        </div>
+        <div className="flex flex-col items-center justify-center px-6 py-7 text-center">
+          <DotMatrixWord text="60S" dotSize={4.5} gap={2.2} className="text-[#f4f2ec]" />
+          <div className="mt-3 text-xs text-zinc-400">From CV upload to tailored 1-page PDF</div>
+        </div>
+        <div className="flex flex-col items-center justify-center px-6 py-7 text-center">
+          <DotMatrixWord text="4+" dotSize={4.5} gap={2.2} className="text-[#f4f2ec]" />
+          <div className="mt-3 inline-flex items-center gap-1.5 text-xs text-zinc-400">
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+            ATS templates + DOCX &amp; hosted links
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* 5-Card Color-Blocked Bento Feature Deck (+ OUR TOOLS)                      */
+/* -------------------------------------------------------------------------- */
+
+export function BentoToolsDeck() {
+  const [tone, setTone] = useState<"Formal" | "Confident" | "Friendly">("Formal");
+
+  const coverSnippet: Record<"Formal" | "Confident" | "Friendly", string> = {
+    Formal: "Dear Hiring Team, I am writing to apply with verified PostgreSQL and FastAPI impact...",
+    Confident: "Dear Hiring Team, I cut p95 API latency by 42% on production Python services...",
+    Friendly: "Hi Hiring Team, I would love to bring my hands-on backend experience to your team...",
+  };
+
+  return (
+    <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+      {/* Card 1: Deep Slate - Live Job Matching */}
+      <div className="group relative flex min-h-[360px] flex-col justify-between overflow-hidden rounded-2xl border border-white/8 bg-[#242931] p-5 transition duration-300 hover:-translate-y-1 hover:border-white/20">
+        <h3 className="font-display text-xl font-bold leading-tight tracking-[-0.03em] text-[#f4f2ec]">
+          Live jobs, scored honestly
+        </h3>
+        <div className="my-6 space-y-2">
+          {[
+            { co: "Databricks", role: "Backend Intern", badge: "92% match", tone: "bg-emerald-500/20 text-emerald-300" },
+            { co: "Anthropic", role: "AI Infra Ops", badge: "86% match", tone: "bg-emerald-500/15 text-emerald-300" },
+            { co: "Shopify", role: "Full-Stack", badge: "1 gap", tone: "bg-amber-500/20 text-amber-300" },
+            { co: "Stripe", role: "SWE Intern", badge: "Tailor", tone: "bg-white/10 text-zinc-200" },
+          ].map((item) => (
+            <div
+              key={item.co}
+              className="flex items-center justify-between gap-2 rounded-lg border border-white/8 bg-[#171a20] px-2.5 py-2 text-[10px]"
+            >
+              <div className="min-w-0">
+                <div className="truncate font-semibold text-zinc-100">{item.role}</div>
+                <div className="truncate text-[9px] text-zinc-400">{item.co}</div>
+              </div>
+              <span className={`shrink-0 rounded px-1.5 py-0.5 font-mono-code text-[9px] font-semibold ${item.tone}`}>
+                {item.badge}
+              </span>
+            </div>
+          ))}
+        </div>
+        <div className="flex items-center justify-between">
+          <span className="font-mono-code text-[10px] text-zinc-400">Greenhouse · Lever · Ashby</span>
+          <Link
+            href="/app/jobs"
+            aria-label="Open Job Search"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-black/35 text-zinc-200 transition group-hover:bg-white group-hover:text-zinc-950"
+          >
+            <Plus className="h-4 w-4" />
+          </Link>
+        </div>
+      </div>
+
+      {/* Card 2: Warm Charcoal - A CV for Every Role */}
+      <div className="group relative flex min-h-[360px] flex-col justify-between overflow-hidden rounded-2xl border border-white/8 bg-[#23201c] p-5 transition duration-300 hover:-translate-y-1 hover:border-white/20">
+        <h3 className="font-display text-xl font-bold leading-tight tracking-[-0.03em] text-[#f4f2ec]">
+          A 1-page CV for every role
+        </h3>
+        <div className="relative my-6 flex items-center justify-center">
+          <div className="w-full -rotate-2 rounded-xl border border-white/10 bg-[#171512] p-3.5 shadow-xl transition duration-300 group-hover:rotate-0">
+            <div className="text-xs font-semibold text-[#f4f2ec]">Minh Nguyen</div>
+            <div className="text-[9px] text-zinc-400">Backend Engineer · Vancouver, BC</div>
+            <div className="mt-3 space-y-1.5">
+              <div className="h-1.5 w-full rounded bg-white/15" />
+              <div className="h-1.5 w-5/6 rounded bg-white/10" />
+              <div className="h-1.5 w-4/6 rounded bg-emerald-400/35" />
+              <div className="h-1.5 w-full rounded bg-white/10" />
+            </div>
+            <span className="mt-3 inline-block rotate-2 rounded-full bg-emerald-500 px-2.5 py-0.5 text-[10px] font-semibold text-zinc-950 shadow">
+              Zero invented skills
+            </span>
+          </div>
+        </div>
+        <div className="flex items-center justify-between">
+          <span className="font-mono-code text-[10px] text-zinc-400">PDF · DOCX · 4 Layouts</span>
+          <Link
+            href="/start"
+            aria-label="Try Resume Studio"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-black/35 text-zinc-200 transition group-hover:bg-white group-hover:text-zinc-950"
+          >
+            <Plus className="h-4 w-4" />
+          </Link>
+        </div>
+      </div>
+
+      {/* Card 3: Signature Deep Emerald - Cover Letters, Never Generic */}
+      <div className="group relative flex min-h-[360px] flex-col justify-between overflow-hidden rounded-2xl border border-emerald-400/25 bg-gradient-to-b from-[#057a55] to-[#045d42] p-5 transition duration-300 hover:-translate-y-1 hover:border-emerald-300/50">
+        <h3 className="font-display text-xl font-bold leading-tight tracking-[-0.03em] text-white">
+          Cover letters, never generic
+        </h3>
+        <div className="my-6 space-y-2.5">
+          <div className="flex flex-wrap gap-1">
+            {(["Formal", "Confident", "Friendly"] as const).map((t) => (
+              <button
+                key={t}
+                type="button"
+                onClick={() => setTone(t)}
+                className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold transition ${
+                  tone === t ? "bg-[#111214] text-white" : "bg-black/20 text-emerald-100 hover:bg-black/35"
+                }`}
+              >
+                {t}
+              </button>
+            ))}
+          </div>
+          <div className="rotate-1 rounded-xl border border-white/15 bg-[#121614]/90 p-3.5 text-[10px] leading-relaxed text-zinc-200 shadow-lg transition duration-300 group-hover:rotate-0">
+            <div className="font-semibold text-white">{coverSnippet[tone]}</div>
+            <div className="mt-2.5 space-y-1.5">
+              <div className="h-1.5 w-full rounded bg-white/15" />
+              <div className="h-1.5 w-4/5 rounded bg-white/10" />
+            </div>
+          </div>
+        </div>
+        <div className="flex items-center justify-between">
+          <span className="font-mono-code text-[10px] text-emerald-100/80">1-Page Formal PDF</span>
+          <Link
+            href="/tools"
+            aria-label="Open Cover Letter Generator"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-black/30 text-white transition group-hover:bg-white group-hover:text-zinc-950"
+          >
+            <Plus className="h-4 w-4" />
+          </Link>
+        </div>
+      </div>
+
+      {/* Card 4: Deep Obsidian - STAR Answers Grounded in Proof */}
+      <div className="group relative flex min-h-[360px] flex-col justify-between overflow-hidden rounded-2xl border border-white/8 bg-[#1b1816] p-5 transition duration-300 hover:-translate-y-1 hover:border-white/20">
+        <h3 className="font-display text-xl font-bold leading-tight tracking-[-0.03em] text-[#f4f2ec]">
+          An answer, grounded in proof
+        </h3>
+        <div className="my-6 space-y-2">
+          <div className="rounded-xl border border-white/8 bg-[#25211e] p-3 text-[10px] text-zinc-300">
+            <div className="font-mono-code text-[9px] uppercase tracking-wider text-zinc-500">Interviewer</div>
+            <p className="mt-1">Tell me about a latency bottleneck you solved in production.</p>
+          </div>
+          <div className="rounded-xl border border-emerald-400/20 bg-[#232930] p-3 text-[10px] text-zinc-200">
+            <div className="font-mono-code text-[9px] uppercase tracking-wider text-emerald-300">STAR Answer</div>
+            <p className="mt-1">
+              Indexed PostgreSQL queries and added Redis caching, cutting p95 latency 42% for 25k users.
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center justify-between">
+          <span className="font-mono-code text-[10px] text-zinc-400">Answer Library + Coach</span>
+          <Link
+            href="/app/interview"
+            aria-label="Open Interview Coach"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-black/35 text-zinc-200 transition group-hover:bg-white group-hover:text-zinc-950"
+          >
+            <Plus className="h-4 w-4" />
+          </Link>
+        </div>
+      </div>
+
+      {/* Card 5: Muted Olive-Stone - Practice & Honest ATS Audit */}
+      <div className="group relative flex min-h-[360px] flex-col justify-between overflow-hidden rounded-2xl border border-white/8 bg-[#2e2c23] p-5 transition duration-300 hover:-translate-y-1 hover:border-white/20">
+        <h3 className="font-display text-xl font-bold leading-tight tracking-[-0.03em] text-[#f4f2ec]">
+          Audit before you apply
+        </h3>
+        <div className="my-6 space-y-3 rounded-xl border border-white/8 bg-[#1e1d17]/80 p-3.5">
+          <DottedScoreBar label="Keywords" score={9} activeColor="bg-emerald-400" />
+          <DottedScoreBar label="Impact" score={8} activeColor="bg-amber-400" />
+          <DottedScoreBar label="1-Page Fit" score={10} activeColor="bg-emerald-400" />
+        </div>
+        <div className="flex items-center justify-between">
+          <span className="font-mono-code text-[10px] text-zinc-400">Free ATS Scanner</span>
+          <Link
+            href="/tools"
+            aria-label="Open Free ATS Scanner"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-black/35 text-zinc-200 transition group-hover:bg-white group-hover:text-zinc-950"
+          >
+            <Plus className="h-4 w-4" />
+          </Link>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Real 4-Template 1-Page US Letter Resume Preview (Preserved & Refined)      */
+/* -------------------------------------------------------------------------- */
+
 type DemoTemplate = "latex_swe" | "harvard" | "modern" | "classic";
 type DemoRole = "swe" | "retail";
 
 const TEMPLATE_OPTIONS: Array<{ id: DemoTemplate; label: string; dot: string }> = [
-  { id: "latex_swe", label: "LaTeX SWE", dot: "bg-slate-900 dark:bg-zinc-200" },
-  { id: "harvard", label: "Harvard", dot: "bg-neutral-800 dark:bg-zinc-400" },
-  { id: "modern", label: "Modern", dot: "bg-indigo-600" },
-  { id: "classic", label: "Classic", dot: "bg-slate-600" },
+  { id: "latex_swe", label: "LaTeX SWE", dot: "bg-zinc-200" },
+  { id: "harvard", label: "Harvard", dot: "bg-zinc-400" },
+  { id: "modern", label: "Modern", dot: "bg-indigo-400" },
+  { id: "classic", label: "Classic", dot: "bg-slate-400" },
 ];
 
 interface HeroResumeExample {
@@ -72,7 +647,13 @@ const HERO_EXAMPLES: Record<DemoRole, HeroResumeExample> = {
   swe: {
     tabLabel: "Software Engineer",
     name: "Minh Nguyen",
-    contact: ["Vancouver, BC", "(604) 555-0192", "minh.nguyen@example.com", "github.com/minhdev", "linkedin.com/in/minhdev"],
+    contact: [
+      "Vancouver, BC",
+      "(604) 555-0192",
+      "minh.nguyen@example.com",
+      "github.com/minhdev",
+      "linkedin.com/in/minhdev",
+    ],
     targetRole: "Backend Engineer",
     company: "Northstar Cloud",
     atsBefore: 58,
@@ -141,8 +722,14 @@ const HERO_EXAMPLES: Record<DemoRole, HeroResumeExample> = {
     summary:
       "Detail-oriented operations associate with proven strengths in <strong>inventory accuracy</strong>, high-volume <strong>replenishment</strong>, POS operations, and customer-first floor execution.",
     skills: [
-      { cat: "Operations & Inventory", items: "Inventory Accuracy, Cycle Counts, Replenishment, Order Fulfillment, Shipping & Receiving" },
-      { cat: "Floor & Customer Experience", items: "POS Systems, Merchandising Floor Sets, Team Onboarding, Customer Service" },
+      {
+        cat: "Operations & Inventory",
+        items: "Inventory Accuracy, Cycle Counts, Replenishment, Order Fulfillment, Shipping & Receiving",
+      },
+      {
+        cat: "Floor & Customer Experience",
+        items: "POS Systems, Merchandising Floor Sets, Team Onboarding, Customer Service",
+      },
     ],
     experiences: [
       {
@@ -378,43 +965,6 @@ function buildHeroResumeHtml(ex: HeroResumeExample, template: DemoTemplate): str
 </html>`;
 }
 
-export function HeroActions() {
-  const signedIn = useIsSignedIn();
-
-  return (
-    <div className="mt-7 flex flex-wrap items-center gap-3">
-      <Link
-        href="/start"
-        className="btn-brand inline-flex items-center gap-2 rounded-lg px-5 py-2.5 text-sm font-medium"
-      >
-        Try Free in 60 Seconds
-        <ArrowRight className="h-4 w-4" />
-      </Link>
-      {signedIn ? (
-        <Link
-          href="/app"
-          className="inline-flex items-center gap-2 rounded-lg border border-zinc-300 bg-white px-5 py-2.5 text-sm font-medium text-zinc-800 transition hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
-        >
-          Open Workspace
-        </Link>
-      ) : (
-        <Link
-          href="/signup"
-          className="inline-flex items-center gap-2 rounded-lg border border-zinc-300 bg-white px-5 py-2.5 text-sm font-medium text-zinc-800 transition hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
-        >
-          Create Free Account
-        </Link>
-      )}
-      <Link
-        href="/tools"
-        className="px-2 py-1.5 text-xs font-medium text-zinc-500 underline-offset-4 transition hover:text-zinc-900 hover:underline dark:text-zinc-400 dark:hover:text-zinc-100"
-      >
-        or run Free ATS Scanner
-      </Link>
-    </div>
-  );
-}
-
 const SHEET_W = 816;
 const SHEET_H = 980;
 
@@ -423,7 +973,7 @@ export function HeroResumeDemo() {
   const [template, setTemplate] = useState<DemoTemplate>("latex_swe");
   const [view, setView] = useState<"resume" | "diff">("resume");
   const paperHostRef = useRef<HTMLDivElement | null>(null);
-  const [hostWidth, setHostWidth] = useState<number>(500);
+  const [hostWidth, setHostWidth] = useState<number>(560);
 
   useEffect(() => {
     const el = paperHostRef.current;
@@ -443,55 +993,103 @@ export function HeroResumeDemo() {
   const scaledHeight = Math.round(SHEET_H * scale);
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-lg dark:border-zinc-800 dark:bg-[#111114]">
-      {/* Single Clean Studio Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 bg-zinc-50/90 px-3.5 py-2.5 dark:border-zinc-800 dark:bg-zinc-900/70">
-        <div className="flex flex-wrap items-center gap-1">
-          {TEMPLATE_OPTIONS.map((tpl) => (
+    <div className="grid items-start gap-6 lg:grid-cols-12">
+      {/* Left: Studio Controls & Fact-Check Summary */}
+      <div className="space-y-4 lg:col-span-5">
+        <div className="rounded-xl border border-white/10 bg-[#171614] p-4">
+          <div className="font-mono-code text-[10px] uppercase tracking-wider text-zinc-500">1. Choose Sample Role</div>
+          <div className="mt-2.5 flex flex-wrap gap-1.5">
+            {(["swe", "retail"] as DemoRole[]).map((key) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setRoleKey(key)}
+                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                  roleKey === key
+                    ? "bg-[#f4f2ec] text-[#111214]"
+                    : "border border-white/10 bg-white/[0.04] text-zinc-300 hover:bg-white/10"
+                }`}
+              >
+                {HERO_EXAMPLES[key].tabLabel}
+              </button>
+            ))}
+          </div>
+
+          <div className="mt-4 font-mono-code text-[10px] uppercase tracking-wider text-zinc-500">
+            2. Switch Live Template
+          </div>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {TEMPLATE_OPTIONS.map((tpl) => (
+              <button
+                key={tpl.id}
+                type="button"
+                onClick={() => {
+                  setTemplate(tpl.id);
+                  setView("resume");
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
+                  template === tpl.id && view === "resume"
+                    ? "bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-400/40"
+                    : "border border-white/10 bg-white/[0.03] text-zinc-400 hover:text-zinc-100"
+                }`}
+              >
+                <span className={`h-1.5 w-1.5 rounded-full ${tpl.dot}`} />
+                {tpl.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="mt-4 flex items-center justify-between border-t border-white/8 pt-4">
+            <div>
+              <div className="font-mono-code text-[10px] uppercase tracking-wider text-zinc-500">ATS Match Lift</div>
+              <div className="mt-0.5 font-mono-code text-lg font-bold tabular-nums text-emerald-400">
+                {ex.atsBefore} -&gt; {ex.atsAfter}
+              </div>
+            </div>
             <button
-              key={tpl.id}
               type="button"
-              onClick={() => {
-                setTemplate(tpl.id);
-                setView("resume");
-              }}
-              className={`inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[11px] font-medium transition ${
-                template === tpl.id && view === "resume"
-                  ? "bg-zinc-950 text-white shadow-2xs dark:bg-white dark:text-zinc-950"
-                  : "text-zinc-600 hover:bg-zinc-200/70 hover:text-zinc-950 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+              onClick={() => setView((v) => (v === "resume" ? "diff" : "resume"))}
+              className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+                view === "diff"
+                  ? "border-emerald-400 bg-emerald-500 text-zinc-950"
+                  : "border-white/15 bg-white/5 text-zinc-200 hover:bg-white/10"
               }`}
             >
-              <span className={`h-1.5 w-1.5 rounded-full ${tpl.dot}`} />
-              {tpl.label}
+              {view === "diff" ? "Back to 1-Page Sheet" : "Inspect Fact-Check"}
             </button>
-          ))}
+          </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setView((v) => (v === "resume" ? "diff" : "resume"))}
-            className={`rounded-md border px-2.5 py-1 text-[11px] font-medium transition ${
-              view === "diff"
-                ? "border-emerald-600 bg-emerald-600 text-white"
-                : "border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-300 dark:hover:bg-zinc-800"
-            }`}
-          >
-            {view === "diff" ? "Back to 1-Page Sheet" : "Inspect Fact-Check"}
-          </button>
-          <span className="rounded-md bg-emerald-500/15 px-2 py-1 font-mono-code text-[11px] font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">
-            ATS {ex.atsBefore} → {ex.atsAfter}
-          </span>
+        <div className="rounded-xl border border-white/10 bg-[#171614] p-4">
+          <div className="font-mono-code text-[10px] uppercase tracking-wider text-zinc-500">
+            Verified Keywords Matched
+          </div>
+          <div className="mt-2.5 flex flex-wrap gap-1.5">
+            {ex.matchedKeywords.map((kw) => (
+              <span
+                key={kw}
+                className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-medium text-emerald-300"
+              >
+                <Check className="h-3 w-3" /> {kw}
+              </span>
+            ))}
+          </div>
+          <div className="mt-3 flex items-center gap-1.5 rounded-lg border border-amber-400/25 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200">
+            <X className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+            <span>
+              <strong>Honest gap:</strong> {ex.honestGap}
+            </span>
+          </div>
         </div>
       </div>
 
-      {/* Main Sheet / Fact-Check Area */}
-      <div className="bg-zinc-200/60 p-3 sm:p-4 dark:bg-zinc-950/80">
+      {/* Right: Crisp Scaled White 1-Page Sheet or Fact-Check Diff */}
+      <div className="lg:col-span-7">
         {view === "resume" ? (
           <div
             ref={paperHostRef}
             style={{ height: `${scaledHeight}px` }}
-            className="relative mx-auto w-full overflow-hidden rounded-md bg-white shadow-[0_12px_32px_rgba(0,0,0,0.16)] ring-1 ring-black/10"
+            className="relative mx-auto w-full overflow-hidden rounded-lg bg-white shadow-[0_20px_50px_rgba(0,0,0,0.45)] ring-1 ring-white/15"
           >
             <iframe
               title={`${ex.name} - ${template} 1-page resume`}
@@ -510,435 +1108,443 @@ export function HeroResumeDemo() {
             />
           </div>
         ) : (
-          <div className="space-y-3 rounded-xl border border-zinc-200 bg-white p-4 text-xs dark:border-zinc-800 dark:bg-[#111114]">
+          <div className="space-y-4 rounded-xl border border-white/10 bg-[#171614] p-5 text-xs">
             <div>
-              <div className="flex items-center justify-between text-[11px] text-zinc-500">
-                <span className="font-semibold uppercase tracking-wide">Original CV Bullet</span>
-                <span>Master Profile Source</span>
+              <div className="flex items-center justify-between text-[11px] text-zinc-400">
+                <span className="font-mono-code uppercase tracking-wider">Original Master CV Bullet</span>
+                <span>Source Record</span>
               </div>
-              <p className="mt-1.5 rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 text-zinc-500 line-through dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-400">
+              <p className="mt-2 rounded-lg border border-white/8 bg-[#111214] px-3.5 py-3 text-zinc-400 line-through">
                 {ex.originalBullet}
               </p>
             </div>
-
             <div>
               <div className="flex items-center justify-between text-[11px]">
-                <span className="font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-400">
+                <span className="font-mono-code uppercase tracking-wider text-emerald-300">
                   Tailored for {ex.targetRole} @ {ex.company}
                 </span>
-                <span className="rounded bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                <span className="rounded bg-emerald-500/20 px-2 py-0.5 font-mono-code text-[10px] font-semibold text-emerald-300">
                   100% Grounded
                 </span>
               </div>
               <p
-                className="mt-1.5 rounded-lg border border-emerald-200 bg-emerald-50/50 px-3.5 py-2.5 leading-relaxed text-zinc-900 dark:border-emerald-900/60 dark:bg-emerald-950/20 dark:text-zinc-100"
+                className="mt-2 rounded-lg border border-emerald-400/25 bg-emerald-950/35 px-3.5 py-3 leading-relaxed text-zinc-100"
                 dangerouslySetInnerHTML={{ __html: ex.tailoredBulletHtml }}
               />
             </div>
-
-            <div>
-              <div className="text-[11px] font-semibold text-zinc-500">Verified JD Keywords Matched</div>
-              <div className="mt-1.5 flex flex-wrap gap-1.5">
-                {ex.matchedKeywords.map((kw) => (
-                  <span
-                    key={kw}
-                    className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-medium text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
-                  >
-                    <Check className="h-3 w-3" /> {kw}
-                  </span>
-                ))}
-              </div>
-            </div>
           </div>
         )}
-      </div>
-
-      {/* Compact Footer: Role Switcher + Honest Gap Badge */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-200/80 bg-zinc-50/90 px-3.5 py-2 text-[11px] dark:border-zinc-800/80 dark:bg-zinc-900/60">
-        <div className="flex items-center gap-1">
-          <span className="text-zinc-500">Sample:</span>
-          {(["swe", "retail"] as DemoRole[]).map((key) => (
-            <button
-              key={key}
-              type="button"
-              onClick={() => setRoleKey(key)}
-              className={`rounded px-2 py-0.5 font-medium transition ${
-                roleKey === key
-                  ? "bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950"
-                  : "text-zinc-600 hover:bg-zinc-200/70 dark:text-zinc-400 dark:hover:bg-zinc-800"
-              }`}
-            >
-              {HERO_EXAMPLES[key].tabLabel}
-            </button>
-          ))}
-        </div>
-        <span className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 font-medium text-amber-800 dark:border-amber-900/70 dark:bg-amber-950/40 dark:text-amber-300">
-          <X className="h-3 w-3" /> Gap: {ex.honestGap}
-        </span>
       </div>
     </div>
   );
 }
 
-type TourTabId = "studio" | "cover_letters" | "jobs" | "kanban" | "inbox_answers" | "interview_links";
+/* -------------------------------------------------------------------------- */
+/* Tabbed macOS Product Browser (#see-it-working)                             */
+/* -------------------------------------------------------------------------- */
 
-const TOUR_TABS: Array<{
-  id: TourTabId;
-  label: string;
-  icon: typeof FileText;
-  planBadge: string;
-  headline: string;
-  summary: string;
-  bullets: string[];
-}> = [
+type ShowcaseTab = "studio" | "jobs" | "cover" | "interview" | "tracker";
+
+const SHOWCASE_TABS: Array<{ id: ShowcaseTab; label: string; path: string; icon: typeof FileText }> = [
+  { id: "studio", label: "Resume Studio", path: "smartresume.dev/app/resumes", icon: FileText },
+  { id: "jobs", label: "Job Match", path: "smartresume.dev/app/jobs", icon: Briefcase },
+  { id: "cover", label: "Cover Letters", path: "smartresume.dev/app/cover-letters", icon: Wand2 },
+  { id: "interview", label: "Interview Coach", path: "smartresume.dev/app/interview", icon: Mic },
+  { id: "tracker", label: "Applications", path: "smartresume.dev/app/applications", icon: Kanban },
+];
+
+const DEMO_MATCHED_JOBS = [
   {
-    id: "studio",
-    label: "Resume Studio",
-    icon: FileText,
-    planBadge: "Free + Pro",
-    headline: "One Master CV. Tailored 1-page PDFs & DOCX for every application.",
-    summary:
-      "Upload PDF, DOCX, TXT, or even a resume photo once (plus optional GitHub project sync). Tailor in Grounded Mode or opt-in Stretch + Study Guide mode, edit inline, and export strict 1-page PDFs with full Unicode support.",
-    bullets: [
-      "Free: 10 tailored resumes/month, 4 layouts, manual inline editor, Certifications, PDF/DOCX/TXT exports",
-      "Pro ($10/mo): Unlimited tailoring, Direct Job URL Extractor, AI Bullet Rewriter & 5-file Packet .zip",
-      "Full international font support (Vietnamese, European accents, symbols) without garbled text",
+    id: "databricks",
+    company: "Databricks",
+    initials: "DB",
+    badgeColor: "bg-orange-500/20 text-orange-300",
+    role: "Backend Software Engineer Intern",
+    meta: "Vancouver / Remote · Full-time",
+    score: "92% match",
+    status: "Tailored",
+    statusTone: "bg-emerald-500/20 text-emerald-300",
+    reasons: [
+      { ok: true, text: "Matches verified Python, FastAPI, PostgreSQL & Docker experience" },
+      { ok: true, text: "Remote-friendly and aligns with your target role & location" },
+      { ok: false, text: "Lists Kubernetes as preferred, flagged honestly off your resume" },
     ],
   },
   {
-    id: "cover_letters",
-    label: "Cover Letters",
-    icon: Wand2,
-    planBadge: "Free + Pro",
-    headline: "Formal 1-page cover letters grounded in your real projects.",
-    summary:
-      "Generate crisp business-letter cover letters tailored to the exact role and company with zero fluff. Pick Professional, Confident, or Friendly tone, edit inline, and download print-ready 1-page PDF or DOCX.",
-    bullets: [
-      "Free: 5 tailored cover letters/month with inline editing and PDF/DOCX download",
-      "Pro ($10/mo): Unlimited cover letters auto-bundled inside every 5-file Application Packet .zip",
-      "Cites real roles, metrics, and projects from your Master CV with zero generic templates",
+    id: "anthropic",
+    company: "Anthropic",
+    initials: "AN",
+    badgeColor: "bg-amber-500/20 text-amber-200",
+    role: "Infrastructure Software Engineer",
+    meta: "San Francisco, CA · Hybrid",
+    score: "86% match",
+    status: "Ready",
+    statusTone: "bg-white/10 text-zinc-200",
+    reasons: [
+      { ok: true, text: "Strong overlap on async Python workers, Redis queues & observability" },
+      { ok: true, text: "Proven p95 latency reduction metric cited directly from Master Profile" },
+      { ok: false, text: "Asks for Terraform experience, shown as a transparent study gap" },
     ],
   },
   {
-    id: "jobs",
-    label: "Job Search",
-    icon: Briefcase,
-    planBadge: "Free Unlimited",
-    headline: "Live job search with transparent Match Scores before you apply.",
-    summary:
-      "Search live postings across Indeed, LinkedIn, Greenhouse, Lever, and Ashby. Every job card explains why you match, which skills are missing, and flags work-authorization, salary, or seniority mismatches upfront.",
-    bullets: [
-      "Unlimited live searches, bookmarks, and saved searches with daily email digests",
-      "Hard filters for US/Canada work authorization, remote/hybrid/onsite, salary floor & blocked companies",
-      "One-click Tailor Resume or Mark as Applied directly from any job card",
+    id: "shopify",
+    company: "Shopify",
+    initials: "SH",
+    badgeColor: "bg-emerald-500/20 text-emerald-300",
+    role: "Full-Stack Developer Intern",
+    meta: "Remote, Canada · Co-op",
+    score: "89% match",
+    status: "Applied",
+    statusTone: "bg-emerald-500/20 text-emerald-300",
+    reasons: [
+      { ok: true, text: "Matches TypeScript, React, REST APIs, and automated testing" },
+      { ok: true, text: "Canadian remote role with verified work authorization match" },
+      { ok: false, text: "Mentions Ruby on Rails as nice-to-have (not fabricated)" },
     ],
   },
   {
-    id: "kanban",
-    label: "Applications Board",
-    icon: Kanban,
-    planBadge: "Free Unlimited",
-    headline: "Track every application from Saved to Offer without spreadsheets.",
-    summary:
-      "Keep every tailored resume, cover letter, notes, and follow-up date tied to one Kanban card. Add external applications manually or in one click from Resume Studio and Job Search.",
-    bullets: [
-      "Visual stages: Saved & Matched, Applied, Assessment & Interview, Offer, and Closed",
-      "Set follow-up dates to receive automatic email reminders when it is time to nudge a recruiter",
-      "Export your full application history to CSV anytime",
-    ],
-  },
-  {
-    id: "inbox_answers",
-    label: "Replies & Answers",
-    icon: Inbox,
-    planBadge: "Free Unlimited",
-    headline: "Reply to recruiters faster and stop re-typing ATS form questions.",
-    summary:
-      "Paste any recruiter email into Reply Assistant to classify it (Interview, Assessment, Offer, Rejection), auto-update your Kanban board, and draft a tone-matched reply. Reuse grounded answers for Workday/Greenhouse screening forms.",
-    bullets: [
-      "Zero DNS or forwarding setup: paste a recruiter email and open a ready-to-send mailto draft",
-      "AI Answer Library drafts truthful responses to 'Why this role?' and logistics questions from your CV",
-      "Saved answers are automatically included inside every 5-file Application Packet .zip",
-    ],
-  },
-  {
-    id: "interview_links",
-    label: "Interview & Links",
-    icon: MessageSquareCode,
-    planBadge: "Free + Pro",
-    headline: "Practice STAR interviews by voice or text, and share tracked resume links.",
-    summary:
-      "Run realistic mock interviews tailored to your exact role and CV across tech, healthcare, finance, retail, and operations. On Pro, publish clean recruiter-facing /r/{slug} links with view and PDF download analytics.",
-    bullets: [
-      "Free: 2 STAR mock interviews/month with voice dictation, STAR rubric scoring & thank-you emails",
-      "Pro ($10/mo): Unlimited mock interviews + clean hosted /r/{slug} links with recruiter traffic analytics",
-      "Hosted pages show a clean candidate header with zero marketing clutter or public view counts",
+    id: "stripe",
+    company: "Stripe",
+    initials: "ST",
+    badgeColor: "bg-indigo-500/20 text-indigo-300",
+    role: "Backend Engineer, Payments",
+    meta: "Toronto, ON · Hybrid",
+    score: "88% match",
+    status: "Queued",
+    statusTone: "bg-white/10 text-zinc-300",
+    reasons: [
+      { ok: true, text: "Direct experience with idempotent webhook processing & retry backoff" },
+      { ok: true, text: "PostgreSQL schema design and unit-tested billing flows verified" },
+      { ok: false, text: "Mentions Go in bonus qualifications, listed cleanly in gaps" },
     ],
   },
 ];
 
-export function WorkspaceTour() {
-  const [active, setActive] = useState<TourTabId>("studio");
-  const current = TOUR_TABS.find((t) => t.id === active) || TOUR_TABS[0];
+export function EditorialProductShowcase() {
+  const [tab, setTab] = useState<ShowcaseTab>("studio");
+  const [selectedJobId, setSelectedJobId] = useState<string>(DEMO_MATCHED_JOBS[0].id);
+  const [letterTone, setLetterTone] = useState<"Professional" | "Confident" | "Friendly">("Professional");
+
+  const activeTabMeta = SHOWCASE_TABS.find((t) => t.id === tab) || SHOWCASE_TABS[0];
+  const selectedJob = DEMO_MATCHED_JOBS.find((j) => j.id === selectedJobId) || DEMO_MATCHED_JOBS[0];
 
   return (
-    <div className="mt-8">
-      {/* Tab Pills */}
-      <div className="flex flex-wrap gap-2">
-        {TOUR_TABS.map((tab) => {
-          const Icon = tab.icon;
-          const selected = tab.id === active;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActive(tab.id)}
-              className={`inline-flex items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-medium transition ${
-                selected
-                  ? "border-zinc-950 bg-zinc-950 text-white dark:border-white dark:bg-white dark:text-zinc-950"
-                  : "border-zinc-200 bg-white text-zinc-700 hover:border-zinc-300 hover:bg-zinc-50 dark:border-zinc-800 dark:bg-[#111114] dark:text-zinc-300 dark:hover:bg-zinc-900"
-              }`}
-            >
-              <Icon className="h-3.5 w-3.5" />
-              <span>{tab.label}</span>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Active Feature Panel */}
-      <div className="mt-4 grid gap-6 rounded-2xl border border-zinc-200 bg-white p-6 shadow-xs dark:border-zinc-800 dark:bg-[#111114] lg:grid-cols-12 lg:p-8">
-        <div className="flex flex-col justify-between lg:col-span-6">
-          <div>
-            <span className="inline-flex items-center rounded-md border border-zinc-200 bg-zinc-50 px-2.5 py-0.5 text-[11px] font-semibold text-zinc-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300">
-              {current.planBadge}
-            </span>
-            <h3 className="mt-3 text-xl font-semibold tracking-tight text-zinc-950 dark:text-white">
-              {current.headline}
-            </h3>
-            <p className="mt-2.5 text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">{current.summary}</p>
-            <ul className="mt-5 space-y-2.5 text-xs text-zinc-700 dark:text-zinc-300">
-              {current.bullets.map((b) => (
-                <li key={b} className="flex items-start gap-2">
-                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                  <span>{b}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-
-          <div className="mt-6 border-t border-zinc-100 pt-4 dark:border-zinc-800">
-            <Link
-              href="/start"
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-950 hover:underline dark:text-white"
-            >
-              Try tailoring a resume right now <ArrowRight className="h-3.5 w-3.5" />
-            </Link>
-          </div>
+    <div className="mx-auto max-w-6xl px-4 sm:px-6">
+      {/* Header Row: Editorial Display Title + Pill Tabs */}
+      <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
+        <div>
+          <div className="font-mono-code text-[11px] uppercase tracking-widest text-zinc-500">+ The Product</div>
+          <h2 className="mt-3 font-display text-4xl font-bold leading-[1.02] tracking-[-0.04em] text-[#f4f2ec] sm:text-6xl">
+            See it
+            <br />
+            <span className="mt-1 inline-block rounded-sm bg-[#272a30] px-3 py-0.5 text-[#f4f2ec]">working.</span>
+          </h2>
         </div>
 
-        {/* Realistic Mini UI Preview per Module */}
-        <div className="flex items-center lg:col-span-6">
-          <div className="w-full rounded-xl border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-800 dark:bg-zinc-950/70">
-            {active === "studio" && (
-              <div className="space-y-3 text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="font-semibold text-zinc-900 dark:text-white">Resume Studio · Mode</span>
-                  <div className="flex gap-1.5">
-                    <span className="rounded-md bg-emerald-600 px-2 py-0.5 text-[11px] font-medium text-white">
-                      Grounded
-                    </span>
-                    <span className="rounded-md border border-zinc-300 px-2 py-0.5 text-[11px] text-zinc-600 dark:border-zinc-700 dark:text-zinc-400">
-                      Stretch + Study
-                    </span>
-                  </div>
-                </div>
-                <div className="rounded-lg border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-[#111114]">
-                  <div className="flex items-center justify-between text-[11px] text-zinc-500">
-                    <span>Live ATS Keyword Audit</span>
-                    <span className="font-semibold text-emerald-600 dark:text-emerald-400">92 / 100</span>
-                  </div>
-                  <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800">
-                    <div className="h-full w-[92%] rounded-full bg-emerald-500" />
-                  </div>
-                  <div className="mt-3 flex flex-wrap gap-1.5">
-                    {["PDF (1 Page)", "DOCX", "TXT", "5-File Packet .zip (Pro)", "AI Rewrite (Pro)"].map((chip) => (
-                      <span
-                        key={chip}
-                        className="rounded-md border border-zinc-200 bg-zinc-50 px-2 py-1 text-[11px] font-medium text-zinc-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300"
-                      >
-                        {chip}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            )}
+        <div className="flex flex-wrap gap-2">
+          {SHOWCASE_TABS.map((t) => {
+            const Icon = t.icon;
+            const active = t.id === tab;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setTab(t.id)}
+                className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-medium transition ${
+                  active
+                    ? "bg-[#2a2d34] text-[#f4f2ec] ring-1 ring-white/20"
+                    : "border border-white/10 bg-[#191816] text-zinc-400 hover:border-white/20 hover:text-zinc-200"
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" />
+                {t.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
 
-            {active === "cover_letters" && (
-              <div className="space-y-3 text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="font-semibold text-zinc-900 dark:text-white">Cover Letter · Confident Tone</span>
-                  <span className="rounded-md bg-zinc-900 px-2 py-0.5 text-[11px] text-white dark:bg-white dark:text-zinc-950">
-                    1-Page PDF &amp; DOCX
-                  </span>
-                </div>
-                <div className="space-y-2 rounded-lg border border-zinc-200 bg-white p-4 font-serif text-[11.5px] leading-relaxed text-zinc-800 dark:border-zinc-800 dark:bg-[#111114] dark:text-zinc-200">
-                  <p className="font-semibold">Re: Backend Software Engineer - Northstar Cloud</p>
-                  <p>Dear Hiring Team,</p>
-                  <p>
-                    At CloudFlow Inc., I engineered async Python and FastAPI microservices backed by PostgreSQL and
-                    Redis, reducing API latency by 42% for 25k users. I would love to bring that same reliability focus
-                    to Northstar Cloud&apos;s platform team.
-                  </p>
-                </div>
-              </div>
-            )}
+      {/* macOS-Style Dark Browser Showcase Frame */}
+      <div className="mt-8 overflow-hidden rounded-2xl border border-white/12 bg-[#1c1f24] shadow-[0_32px_90px_rgba(0,0,0,0.6)]">
+        {/* Browser Chrome */}
+        <div className="flex items-center justify-between border-b border-white/10 bg-[#181614] px-4 py-3">
+          <div className="flex items-center gap-1.5">
+            <span className="h-2.5 w-2.5 rounded-full bg-rose-500/75" />
+            <span className="h-2.5 w-2.5 rounded-full bg-amber-400/75" />
+            <span className="h-2.5 w-2.5 rounded-full bg-emerald-400/75" />
+          </div>
+          <div className="font-mono-code text-[11px] uppercase tracking-wider text-zinc-500">
+            {activeTabMeta.path}
+          </div>
+          <Link
+            href="/start"
+            className="hidden items-center gap-1 font-mono-code text-[10px] font-semibold text-emerald-300 hover:underline sm:inline-flex"
+          >
+            Try live <ArrowRight className="h-3 w-3" />
+          </Link>
+        </div>
 
-            {active === "jobs" && (
-              <div className="space-y-2.5 text-xs">
-                {[
-                  {
-                    role: "Backend Software Engineer",
-                    co: "Stripe · Remote (US / CA)",
-                    score: "91% Match",
-                    ok: true,
-                    tags: ["Python", "FastAPI", "PostgreSQL"],
-                  },
-                  {
-                    role: "Senior Embedded Engineer",
-                    co: "DefenseCorp · US Clearance Required",
-                    score: "Filtered Out",
-                    ok: false,
-                    tags: ["Work-auth mismatch flagged"],
-                  },
-                ].map((job) => (
-                  <div
-                    key={job.role}
-                    className="rounded-lg border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-[#111114]"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <div>
-                        <div className="font-semibold text-zinc-900 dark:text-white">{job.role}</div>
-                        <div className="text-[11px] text-zinc-500">{job.co}</div>
-                      </div>
-                      <span
-                        className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                          job.ok
-                            ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
-                            : "bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300"
+        {/* Browser Body */}
+        <div className="p-4 sm:p-7">
+          {tab === "studio" && <HeroResumeDemo />}
+
+          {tab === "jobs" && (
+            <div className="grid gap-5 lg:grid-cols-12">
+              <div className="rounded-xl border border-white/10 bg-[#161513] p-4 lg:col-span-7">
+                <div className="mb-3 flex items-center justify-between font-mono-code text-[10px] uppercase tracking-wider text-zinc-500">
+                  <span>Live ATS Matches · Click a role</span>
+                  <span>Greenhouse · Lever · Ashby</span>
+                </div>
+                <div className="space-y-2">
+                  {DEMO_MATCHED_JOBS.map((job) => {
+                    const active = job.id === selectedJob.id;
+                    return (
+                      <button
+                        key={job.id}
+                        type="button"
+                        onClick={() => setSelectedJobId(job.id)}
+                        className={`flex w-full items-center justify-between gap-3 rounded-xl border px-3.5 py-3 text-left transition ${
+                          active
+                            ? "border-emerald-400/40 bg-white/[0.06]"
+                            : "border-white/8 bg-white/[0.02] hover:border-white/15 hover:bg-white/[0.04]"
                         }`}
                       >
-                        {job.score}
-                      </span>
-                    </div>
-                    <div className="mt-2 flex flex-wrap gap-1">
-                      {job.tags.map((t) => (
-                        <span
-                          key={t}
-                          className="rounded bg-zinc-100 px-1.5 py-0.5 text-[10px] text-zinc-600 dark:bg-zinc-900 dark:text-zinc-400"
-                        >
-                          {t}
+                        <div className="flex min-w-0 items-center gap-3">
+                          <span
+                            className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg font-mono-code text-[11px] font-bold ${job.badgeColor}`}
+                          >
+                            {job.initials}
+                          </span>
+                          <div className="min-w-0">
+                            <div className="truncate text-xs font-semibold text-[#f4f2ec]">{job.role}</div>
+                            <div className="truncate text-[11px] text-zinc-400">
+                              {job.company} · {job.meta}
+                            </div>
+                          </div>
+                        </div>
+                        <span className={`shrink-0 rounded-full px-2.5 py-1 font-mono-code text-[10px] font-semibold ${job.statusTone}`}>
+                          {job.score}
                         </span>
-                      ))}
-                    </div>
-                  </div>
-                ))}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-            )}
 
-            {active === "kanban" && (
-              <div className="grid grid-cols-3 gap-2 text-[11px]">
-                {[
-                  { col: "Applied (4)", item: "Stripe", role: "Backend SWE", note: "Follow-up in 4d" },
-                  { col: "Interview (2)", item: "Linear", role: "Full-Stack", note: "Tech screen Thu" },
-                  { col: "Offer (1)", item: "Northstar", role: "Platform Eng", note: "Reviewing terms" },
-                ].map((c) => (
-                  <div
-                    key={c.col}
-                    className="rounded-lg border border-zinc-200 bg-white p-2.5 dark:border-zinc-800 dark:bg-[#111114]"
+              <div className="flex flex-col justify-between rounded-xl border border-white/10 bg-[#161513] p-5 lg:col-span-5">
+                <div>
+                  <div className="font-mono-code text-[10px] uppercase tracking-wider text-zinc-500">
+                    Why This Is A Match
+                  </div>
+                  <h3 className="mt-2 font-display text-xl font-bold text-[#f4f2ec]">
+                    {selectedJob.role} at {selectedJob.company}
+                  </h3>
+                  <ul className="mt-4 space-y-3 text-xs text-zinc-300">
+                    {selectedJob.reasons.map((r) => (
+                      <li key={r.text} className="flex items-start gap-2.5">
+                        {r.ok ? (
+                          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
+                        ) : (
+                          <X className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+                        )}
+                        <span className="leading-relaxed">{r.text}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+                <div className="mt-6 flex items-center justify-between border-t border-white/10 pt-4">
+                  <span className="rounded-md bg-emerald-500/15 px-2.5 py-1 font-mono-code text-[11px] font-semibold text-emerald-300">
+                    {selectedJob.status} · Grounded CV
+                  </span>
+                  <Link
+                    href="/start"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#f4f2ec] px-3.5 py-1.5 text-xs font-semibold text-[#111214] transition hover:bg-white"
                   >
-                    <div className="font-semibold text-zinc-500">{c.col}</div>
-                    <div className="mt-2 rounded-md border border-zinc-200/80 bg-zinc-50 p-2 dark:border-zinc-800 dark:bg-zinc-900">
-                      <div className="font-semibold text-zinc-900 dark:text-white">{c.item}</div>
-                      <div className="text-[10px] text-zinc-500">{c.role}</div>
-                      <div className="mt-1.5 text-[10px] font-medium text-indigo-600 dark:text-indigo-400">
-                        {c.note}
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {active === "inbox_answers" && (
-              <div className="space-y-2.5 text-xs">
-                <div className="rounded-lg border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-[#111114]">
-                  <div className="flex items-center justify-between">
-                    <span className="font-semibold text-zinc-900 dark:text-white">Reply Assistant</span>
-                    <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
-                      INTERVIEW · Kanban Synced
-                    </span>
-                  </div>
-                  <p className="mt-1.5 text-[11px] text-zinc-600 dark:text-zinc-400">
-                    &ldquo;Thanks for reaching out! I am available Tuesday or Thursday afternoon PST for the 45-minute
-                    technical interview...&rdquo;
-                  </p>
-                </div>
-                <div className="rounded-lg border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-[#111114]">
-                  <div className="flex items-center gap-1.5 font-semibold text-zinc-900 dark:text-white">
-                    <BookOpenCheck className="h-3.5 w-3.5 text-indigo-600" />
-                    ATS Answer Library
-                  </div>
-                  <p className="mt-1 text-[11px] text-zinc-500">
-                    Saved answers for work authorization, start date, salary range &amp; &ldquo;Why this role?&rdquo;
-                  </p>
+                    Tailor for role <ArrowRight className="h-3.5 w-3.5" />
+                  </Link>
                 </div>
               </div>
-            )}
+            </div>
+          )}
 
-            {active === "interview_links" && (
-              <div className="space-y-2.5 text-xs">
-                <div className="rounded-lg border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-[#111114]">
-                  <div className="flex items-center justify-between">
-                    <span className="inline-flex items-center gap-1.5 font-semibold text-zinc-900 dark:text-white">
-                      <Mic className="h-3.5 w-3.5 text-indigo-600" /> STAR Mock Interview
-                    </span>
-                    <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
-                      Score: 88 / 100
-                    </span>
+          {tab === "cover" && (
+            <div className="grid gap-6 lg:grid-cols-12">
+              <div className="space-y-4 rounded-xl border border-white/10 bg-[#161513] p-5 lg:col-span-5">
+                <div className="font-mono-code text-[10px] uppercase tracking-wider text-zinc-500">
+                  Formal 1-Page Cover Letters
+                </div>
+                <h3 className="font-display text-xl font-bold text-[#f4f2ec]">
+                  Cited directly from your real projects.
+                </h3>
+                <p className="text-xs leading-relaxed text-zinc-400">
+                  Switch tone in one click, edit inline, and export print-ready 1-page PDF or DOCX alongside your
+                  tailored resume.
+                </p>
+                <div className="flex flex-wrap gap-2 pt-1">
+                  {(["Professional", "Confident", "Friendly"] as const).map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      onClick={() => setLetterTone(t)}
+                      className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+                        letterTone === t
+                          ? "bg-emerald-500 text-zinc-950"
+                          : "border border-white/10 bg-white/5 text-zinc-300 hover:bg-white/10"
+                      }`}
+                    >
+                      {t}
+                    </button>
+                  ))}
+                </div>
+                <Link
+                  href="/tools"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#f4f2ec] px-4 py-2 text-xs font-semibold text-[#111214] transition hover:bg-white"
+                >
+                  Open Free Cover Letter Tool <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+              </div>
+              <div className="rounded-xl bg-white p-6 text-zinc-900 shadow-2xl lg:col-span-7">
+                <div className="border-b border-zinc-200 pb-3">
+                  <div className="text-base font-bold">Minh Nguyen</div>
+                  <div className="text-[11px] text-zinc-500">
+                    Vancouver, BC · minh.nguyen@example.com · github.com/minhdev
                   </div>
-                  <div className="mt-2 grid grid-cols-4 gap-1.5 text-center text-[10px]">
-                    {[
-                      ["Situation", "86"],
-                      ["Task", "84"],
-                      ["Action", "91"],
-                      ["Result", "92"],
-                    ].map(([k, v]) => (
-                      <div key={k} className="rounded bg-zinc-50 py-1 dark:bg-zinc-900">
-                        <div className="text-zinc-500">{k}</div>
-                        <div className="font-semibold text-zinc-900 dark:text-white">{v}</div>
+                </div>
+                <div className="mt-4 space-y-3 font-serif text-xs leading-relaxed text-zinc-800">
+                  <p className="font-semibold">Dear Northstar Cloud Engineering Team,</p>
+                  <p>
+                    {letterTone === "Professional" &&
+                      "I am excited to apply for the Backend Engineer role at Northstar Cloud. At CloudFlow Inc., I engineered async Python and FastAPI microservices backed by PostgreSQL and Redis that reduced p95 API latency by 42% across 25k active users."}
+                    {letterTone === "Confident" &&
+                      "Northstar Cloud needs backend engineers who ship reliable, low-latency infrastructure. At CloudFlow Inc., I cut p95 API latency by 42% across 25k users using async Python, FastAPI, PostgreSQL, and Redis, and reduced staging verification time from 45 minutes to 8."}
+                    {letterTone === "Friendly" &&
+                      "I have followed Northstar Cloud's engineering work closely and would love to contribute to your backend team. Over the past year at CloudFlow Inc., I helped bring p95 API latency down by 42% using Python, FastAPI, PostgreSQL, and Redis."}
+                  </p>
+                  <p>
+                    Every project and metric above maps directly to my verified resume profile, and I would welcome the
+                    chance to walk through my distributed QueuePulse architecture in an interview.
+                  </p>
+                  <p className="pt-1 font-semibold">Sincerely, Minh Nguyen</p>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {tab === "interview" && (
+            <div className="grid gap-5 lg:grid-cols-12">
+              <div className="space-y-3 rounded-xl border border-white/10 bg-[#161513] p-5 lg:col-span-7">
+                <div className="font-mono-code text-[10px] uppercase tracking-wider text-zinc-500">
+                  Role-Specific STAR Mock Interview
+                </div>
+                <div className="rounded-xl border border-white/10 bg-[#1f2126] p-4 text-xs text-zinc-200">
+                  <span className="font-mono-code text-[10px] uppercase text-zinc-400">Interviewer</span>
+                  <p className="mt-1.5 leading-relaxed">
+                    Walk me through how you prevented duplicate webhook processing in your CloudFlow ingestion worker.
+                  </p>
+                </div>
+                <div className="rounded-xl border border-emerald-400/25 bg-emerald-950/30 p-4 text-xs text-zinc-100">
+                  <span className="font-mono-code text-[10px] uppercase text-emerald-300">Model STAR Upgrade</span>
+                  <p className="mt-1.5 leading-relaxed">
+                    <strong>Situation/Task:</strong> Retries risked double-processing 120k daily webhook events.{" "}
+                    <strong>Action:</strong> Stored unique event IDs with database constraints and exponential retry
+                    backoff. <strong>Result:</strong> Achieved zero duplicate writes across production spikes.
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-col justify-between rounded-xl border border-white/10 bg-[#161513] p-5 lg:col-span-5">
+                <div className="space-y-3.5">
+                  <div className="font-mono-code text-[10px] uppercase tracking-wider text-zinc-500">
+                    Live Rubric Breakdown
+                  </div>
+                  <DottedScoreBar label="Clarity" score={9} />
+                  <DottedScoreBar label="Structure" score={9} />
+                  <DottedScoreBar label="Impact" score={8} activeColor="bg-amber-400" />
+                  <DottedScoreBar label="Grounding" score={10} />
+                </div>
+                <div className="mt-6 flex items-center justify-between border-t border-white/10 pt-4 text-xs">
+                  <span className="text-zinc-400">Voice or text · Thank-you email export</span>
+                  <Link href="/app/interview" className="font-semibold text-emerald-300 hover:underline">
+                    Start Session -&gt;
+                  </Link>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {tab === "tracker" && (
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              {[
+                {
+                  stage: "Saved",
+                  dot: "bg-zinc-400",
+                  items: [
+                    { co: "Stripe", role: "Backend Intern", note: "Tailor kit ready" },
+                    { co: "Vercel", role: "DX Engineer", note: "88% match" },
+                  ],
+                },
+                {
+                  stage: "Applied",
+                  dot: "bg-sky-400",
+                  items: [
+                    { co: "Databricks", role: "SWE Intern", note: "PDF + Cover Letter sent" },
+                    { co: "Shopify", role: "Full-Stack Co-op", note: "Follow up Fri" },
+                  ],
+                },
+                {
+                  stage: "Interview",
+                  dot: "bg-emerald-400",
+                  items: [{ co: "Northstar Cloud", role: "Backend Engineer", note: "STAR prep 9/10" }],
+                },
+                {
+                  stage: "Offer",
+                  dot: "bg-amber-400",
+                  items: [{ co: "Pacific Labs", role: "SWE Return Offer", note: "Reviewing comp" }],
+                },
+              ].map((col) => (
+                <div key={col.stage} className="rounded-xl border border-white/10 bg-[#161513] p-3.5">
+                  <div className="mb-3 flex items-center justify-between text-xs font-semibold text-[#f4f2ec]">
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className={`h-2 w-2 rounded-full ${col.dot}`} />
+                      {col.stage}
+                    </span>
+                    <span className="font-mono-code text-[10px] text-zinc-500">{col.items.length}</span>
+                  </div>
+                  <div className="space-y-2">
+                    {col.items.map((card) => (
+                      <div key={card.co} className="rounded-lg border border-white/8 bg-[#1f2126] p-3">
+                        <div className="text-xs font-semibold text-zinc-100">{card.role}</div>
+                        <div className="text-[11px] text-zinc-400">{card.co}</div>
+                        <div className="mt-2 font-mono-code text-[10px] text-emerald-300">{card.note}</div>
                       </div>
                     ))}
                   </div>
                 </div>
-                <div className="flex items-center justify-between rounded-lg border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-[#111114]">
-                  <div className="flex items-center gap-2">
-                    <Globe className="h-3.5 w-3.5 text-emerald-600" />
-                    <div>
-                      <div className="font-semibold text-zinc-900 dark:text-white">smartresume.dev/r/minh-swe</div>
-                      <div className="text-[10px] text-zinc-500">
-                        Pro · Recruiter views &amp; PDF downloads tracked privately
-                      </div>
-                    </div>
-                  </div>
-                  <Sparkles className="h-4 w-4 text-indigo-500" />
-                </div>
-              </div>
-            )}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
+    </div>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Verification Badge Motif (Editorial Manifesto Centerpiece)                 */
+/* -------------------------------------------------------------------------- */
+
+export function GroundedShieldMotif() {
+  return (
+    <div className="my-8 inline-flex items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.04] px-5 py-3 shadow-lg">
+      <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-400/30">
+        <ShieldCheck className="h-5 w-5" />
+      </span>
+      <div className="text-left">
+        <div className="font-mono-code text-[10px] uppercase tracking-widest text-emerald-300">
+          Verified ExperienceGraph
+        </div>
+        <div className="text-xs font-medium text-zinc-300">Every bullet traces back to real proof</div>
+      </div>
+      <Sparkles className="ml-1 h-4 w-4 text-zinc-500" />
     </div>
   );
 }
