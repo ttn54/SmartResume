@@ -138,7 +138,25 @@ _DOMAIN_ALLOWED_CATEGORIES: dict[str, set[str]] = {
 
 # Skills that should NEVER appear as standalone technical skills in a Skills bar (prove via bullets instead!)
 _NOISY_OR_META_SKILLS = {
-    "jobspy", "sdlc", "distributed systems", "application resiliency", "system design", "agile",
+    "jobspy",
+    "sdlc",
+    "distributed systems",
+    "application resiliency",
+    "system design",
+    "agile",
+    # Auto-generated build/migration template languages detected by GitHub linguist
+    "mako",
+    "makefile",
+    "procfile",
+    "batchfile",
+    "smarty",
+    "handlebars",
+    "ejs",
+    "pug",
+    "roff",
+    "cmake",
+    "m4",
+    "rich text format",
 }
 
 # Commodity tools that should NEVER be spotlighted as headline strengths in a Summary
@@ -994,9 +1012,32 @@ def validate_and_build_diff(
     else:
         payload.certifications = []
 
+    from datetime import UTC, datetime
+
+    _MONTH_NUM = {
+        "jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6,
+        "jul": 7, "aug": 8, "sep": 9, "oct": 10, "nov": 11, "dec": 12,
+    }
+    _now_utc = datetime.now(UTC)
+    _now_ym = (_now_utc.year, _now_utc.month)
+
+    def _normalize_project_date(raw_date: str) -> str:
+        """Replace accidental future end months (e.g. UTC edge 'Nov 2026 - Jan 2027') with 'Present'."""
+        m = re.match(r"^([A-Za-z]{3,9}\s+\d{4})\s*[\-–]\s*([A-Za-z]{3,9})\s+(\d{4})$", (raw_date or "").strip())
+        if not m:
+            return raw_date
+        start_part, end_mon, end_yr_s = m.group(1), m.group(2), m.group(3)
+        end_m_num = _MONTH_NUM.get(end_mon[:3].lower())
+        end_y = int(end_yr_s)
+        if end_m_num and (end_y, end_m_num) > _now_ym:
+            return f"{start_part} - Present"
+        return raw_date
+
     proj_by_id = {p.node_id: p for p in graph.projects}
     proj_by_name = {p.name.lower(): p for p in graph.projects}
     for proj in payload.projects:
+        if proj.date:
+            proj.date = _normalize_project_date(proj.date)
         src_proj = proj_by_id.get(proj.source_node_id) or proj_by_name.get(proj.name.lower())
         if src_proj is not None:
             if not proj.url and src_proj.url:
@@ -1006,12 +1047,22 @@ def validate_and_build_diff(
                 [*src_proj.tech_stack, *src_proj.github_verified_tech, *src_proj.bullets]
             ).lower()
             grounded_tech = _dedupe_subsumed_skills(
-                [t for t in proj.tech_stack if t.lower() in allowed_proj_blob]
+                [
+                    t
+                    for t in proj.tech_stack
+                    if t.lower() in allowed_proj_blob and t.strip().lower() not in _NOISY_OR_META_SKILLS
+                ]
             )
             if grounded_tech:
                 proj.tech_stack = grounded_tech[:6]
             elif src_proj.tech_stack:
-                proj.tech_stack = _dedupe_subsumed_skills(list(src_proj.tech_stack))[:6]
+                proj.tech_stack = _dedupe_subsumed_skills(
+                    [t for t in src_proj.tech_stack if t.strip().lower() not in _NOISY_OR_META_SKILLS]
+                )[:6]
+        else:
+            proj.tech_stack = [
+                t for t in proj.tech_stack if t.strip().lower() not in _NOISY_OR_META_SKILLS
+            ][:6]
 
     # 3. Validate bullet citations, strip ungrounded bolding (only bold JD-relevant terms or metrics!), & build diffs
     diffs: list[ResumeDiffItem] = []
@@ -1319,7 +1370,13 @@ def _deterministic_tailor(
     scored_projects: list[TailoredProjectOut] = []
     max_proj_bullets = 4 if not tailored_exps else (2 if len(tailored_exps) >= 3 else 3)
     for proj in graph.projects:
-        all_tech = _dedupe_subsumed_skills(list(dict.fromkeys([*proj.tech_stack, *proj.github_verified_tech])))
+        all_tech = _dedupe_subsumed_skills(
+            [
+                t
+                for t in dict.fromkeys([*proj.tech_stack, *proj.github_verified_tech])
+                if t.strip().lower() not in _NOISY_OR_META_SKILLS
+            ]
+        )
         proj_score, overlap = _score_project_for_jd(proj, jd_keywords, jd_concept_words, jd_lower=jd_lower)
         # Filter out any stale README setup/CLI lines and rank bullets so the most JD-aligned bullet leads #1!
         valid_p_bullets = _sanitize_project_bullets(proj)

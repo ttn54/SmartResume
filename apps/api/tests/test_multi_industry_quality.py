@@ -521,3 +521,74 @@ def test_contact_header_order_and_clickable_clean_links() -> None:
         assert "linkedin.com/in/zennguyen1305" in first_line_blob
         assert "https://linkedin.com" not in first_line_blob
         assert "github.com/ttn54" in first_line_blob
+
+
+def test_github_enricher_and_validator_block_mako_and_future_dates() -> None:
+    from datetime import UTC, datetime
+
+    from smartresume.ai.tailor import validate_and_build_diff
+    from smartresume.domain.experience import (
+        ExperienceGraphData,
+        TailoredBullet,
+        TailoredProjectOut,
+        TailoredResumePayload,
+    )
+    from smartresume.integrations.enrichers import _filter_github_languages, _format_repo_date
+
+    # 1. Boilerplate/template languages (Mako, Shell, Makefile) and tiny <3% languages are dropped
+    filtered = _filter_github_languages(
+        {"Python": 120000, "TypeScript": 80000, "Mako": 900, "Shell": 500, "Ruby": 1000},
+        primary_lang="Python",
+    )
+    assert filtered == ["Python", "TypeScript"]
+    assert "Mako" not in filtered
+
+    # 2. Active repos (pushed within 45 days or ahead due to UTC edge) render 'Present', never future months
+    ref = datetime(2026, 12, 31, 23, 25, tzinfo=UTC)
+    assert _format_repo_date("2026-11-28T04:00:00Z", "2027-01-01T05:00:00Z", now=ref) == "Nov 2026 - Present"
+    assert _format_repo_date("2025-11-01T00:00:00Z", "2026-01-15T00:00:00Z", now=ref) == "Nov 2025 - Jan 2026"
+
+    # 3. Even if an older saved ExperienceGraph already contains Mako and a future date, validator cleans both
+    graph = ExperienceGraphData.model_validate(
+        {
+            "skills": [
+                {"name": "Python", "category": "Languages"},
+                {"name": "FastAPI", "category": "Backend & Full-Stack"},
+                {"name": "Mako", "category": "Technical Skills"},
+            ],
+            "projects": [
+                {
+                    "node_id": "proj_1",
+                    "name": "SmartResume",
+                    "date": "Nov 2026 - Jan 2099",
+                    "tech_stack": ["Python", "Mako", "FastAPI"],
+                    "bullets": ["Built FastAPI backend and Python services."],
+                }
+            ],
+        }
+    )
+    payload = TailoredResumePayload(
+        tailored_summary="Backend engineer using Python and FastAPI.",
+        skills_by_category={"Languages": ["Python"], "Technical Skills": ["Mako"], "Backend & Full-Stack": ["FastAPI"]},
+        projects=[
+            TailoredProjectOut(
+                source_node_id="proj_1",
+                name="SmartResume",
+                date="Nov 2026 - Jan 2099",
+                tech_stack=["Python", "Mako", "FastAPI"],
+                bullets=[
+                    TailoredBullet(
+                        source_node_id="proj_1",
+                        original_text="Built FastAPI backend and Python services.",
+                        text="Built FastAPI backend and Python services.",
+                    )
+                ],
+            )
+        ],
+    )
+    cleaned, _ = validate_and_build_diff(graph, payload, job_description="Python FastAPI developer")
+    all_skills = [s for sks in cleaned.skills_by_category.values() for s in sks]
+    assert "Mako" not in all_skills
+    assert "Technical Skills" not in cleaned.skills_by_category
+    assert "Mako" not in cleaned.projects[0].tech_stack
+    assert cleaned.projects[0].date == "Nov 2026 - Present"

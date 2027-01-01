@@ -6,6 +6,7 @@ import asyncio
 import base64
 import io
 import re
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
@@ -1297,18 +1298,93 @@ def _strip_setup_sections_for_llm(readme_text: str) -> str:
     return "\n".join(out)[:5500]
 
 
-def _format_repo_date(created_at: str, pushed_at: str) -> str:
+_IGNORED_GITHUB_LANGUAGES = {
+    "dockerfile",
+    "makefile",
+    "shell",
+    "tex",
+    "html",
+    "css",
+    "scss",
+    "sass",
+    "less",
+    "mako",
+    "jinja",
+    "smarty",
+    "handlebars",
+    "ejs",
+    "pug",
+    "procfile",
+    "batchfile",
+    "powershell",
+    "roff",
+    "rich text format",
+    "m4",
+    "cmake",
+    "nix",
+    "jupyter notebook",
+    "plpgsql",
+    "tsql",
+}
+
+
+def _filter_github_languages(lang_data: dict[str, Any], primary_lang: str = "") -> list[str]:
+    """Keep substantive programming languages (>= 3% of repo bytes) and drop template/build boilerplate."""
+    numeric_items = [
+        (str(k), int(v))
+        for k, v in lang_data.items()
+        if isinstance(v, (int, float)) and v > 0
+    ]
+    total_bytes = sum(v for _, v in numeric_items) or 1
+    lang_list = [
+        k
+        for k, byte_count in sorted(numeric_items, key=lambda kv: kv[1], reverse=True)
+        if k.lower() not in _IGNORED_GITHUB_LANGUAGES and (byte_count / total_bytes) >= 0.03
+    ][:4]
+    if (
+        primary_lang
+        and primary_lang not in lang_list
+        and primary_lang.lower() not in _IGNORED_GITHUB_LANGUAGES
+    ):
+        lang_list.insert(0, primary_lang)
+    return lang_list[:4]
+
+
+def _format_repo_date(created_at: str, pushed_at: str, *, now: datetime | None = None) -> str:
     months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    ref_now = now or datetime.now(UTC)
 
-    def _ym(iso: str) -> tuple[int, int] | None:
-        m = re.match(r"^(\d{4})-(\d{2})", iso or "")
-        if not m:
+    def _parse_iso(iso: str) -> datetime | None:
+        raw = (iso or "").strip()
+        if not raw:
             return None
-        y, mo = int(m.group(1)), int(m.group(2))
-        return (y, mo) if 1 <= mo <= 12 else None
+        try:
+            dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+            return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
+        except ValueError:
+            m = re.match(r"^(\d{4})-(\d{2})", raw)
+            if not m:
+                return None
+            y, mo = int(m.group(1)), int(m.group(2))
+            return datetime(y, mo, 1, tzinfo=UTC) if 1 <= mo <= 12 else None
 
-    c = _ym(created_at)
-    p = _ym(pushed_at)
+    c_dt = _parse_iso(created_at)
+    p_dt = _parse_iso(pushed_at)
+
+    # Clamp future UTC edge timestamps (e.g. local Dec 31 vs UTC Jan 1) cleanly to current month/Present
+    is_active = False
+    if p_dt is not None:
+        age_days = (ref_now - p_dt).total_seconds() / 86400.0
+        if age_days <= 45.0:
+            is_active = True
+
+    c = (c_dt.year, c_dt.month) if c_dt else None
+    p = (p_dt.year, p_dt.month) if p_dt else None
+    if c and (c > (ref_now.year, ref_now.month)):
+        c = (ref_now.year, ref_now.month)
+
+    if c and is_active:
+        return f"{months[c[1] - 1]} {c[0]} - Present"
     if c and p:
         if c == p:
             return f"{months[p[1] - 1]} {p[0]}"
@@ -1330,7 +1406,13 @@ async def _fetch_single_repo_details(
     desc = (repo.get("description") or "").strip()
     lang = str(repo.get("language") or "").strip()
     topics = [str(t) for t in (repo.get("topics") or []) if t]
-    url = str(repo.get("html_url") or "")
+    homepage = str(repo.get("homepage") or "").strip()
+    if homepage and not re.match(r"^https?://", homepage, re.I) and "." in homepage and " " not in homepage:
+        homepage = f"https://{homepage}"
+    if homepage and not re.search(r"localhost|127\.0\.0\.1", homepage, re.I):
+        url = homepage
+    else:
+        url = str(repo.get("html_url") or "")
     date_str = _format_repo_date(str(repo.get("created_at") or ""), str(repo.get("pushed_at") or ""))
 
     # Concurrently fetch README, languages, and root file listing
@@ -1354,14 +1436,11 @@ async def _fetch_single_repo_details(
         try:
             lang_data = langs_resp.json()
             if isinstance(lang_data, dict):
-                lang_list = [
-                    k for k, _ in sorted(lang_data.items(), key=lambda kv: kv[1], reverse=True)
-                    if k.lower() not in {"dockerfile", "makefile", "shell", "tex", "html", "css"}
-                ][:3]
+                lang_list = _filter_github_languages(lang_data, primary_lang=lang)
         except Exception:
             pass
-    if lang and lang not in lang_list and lang.lower() not in {"html", "css", "tex"}:
-        lang_list.insert(0, lang)
+    if not lang_list and lang and lang.lower() not in _IGNORED_GITHUB_LANGUAGES:
+        lang_list = [lang]
 
     root_files: list[str] = []
     manifest_text = ""
