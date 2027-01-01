@@ -623,18 +623,19 @@ interface HeroResumeExample {
     bullets: string[];
   }>;
   projectSectionTitle: string;
-  project: {
+  projects: Array<{
     name: string;
     meta: string;
     date: string;
     bullets: string[];
-  };
+  }>;
   education: {
     school: string;
     degree: string;
     location: string;
     dates: string;
     coursework: string;
+    honors: string;
   };
   certifications: string[];
   originalBullet: string;
@@ -659,21 +660,23 @@ const HERO_EXAMPLES: Record<DemoRole, HeroResumeExample> = {
     atsBefore: 58,
     atsAfter: 92,
     summary:
-      "Backend software engineer specializing in <strong>Python</strong>, <strong>FastAPI</strong>, and <strong>PostgreSQL</strong> systems with production experience reducing API latency and automating Docker CI/CD pipelines.",
+      "Backend software engineer specializing in high-throughput <strong>Python</strong>, <strong>FastAPI</strong>, and <strong>PostgreSQL</strong> systems, with production experience cutting p95 API latency, hardening idempotent webhook pipelines, and automating Docker CI/CD.",
     skills: [
-      { cat: "Languages & Backend", items: "Python, TypeScript, SQL, FastAPI, Node.js, REST APIs" },
-      { cat: "Data & Infrastructure", items: "PostgreSQL, Redis, Docker, GitHub Actions, Linux, Pytest" },
+      { cat: "Languages & Frameworks", items: "Python, TypeScript, SQL, FastAPI, Node.js, SQLAlchemy, Pydantic, REST APIs" },
+      { cat: "Data & Distributed Systems", items: "PostgreSQL, pgvector, Redis, ARQ Workers, S3 / Cloudflare R2, Alembic" },
+      { cat: "Infrastructure & Quality", items: "Docker, GitHub Actions CI/CD, Linux, Nginx, Pytest, OpenTelemetry, Prometheus" },
     ],
     experiences: [
       {
-        title: "Software Engineer",
+        title: "Software Engineer, Backend Platform",
         company: "CloudFlow Inc.",
         location: "Vancouver, BC",
         dates: "May 2024 - Present",
         bullets: [
-          "Engineered async <strong>Python</strong> and <strong>FastAPI</strong> microservices backed by <strong>PostgreSQL</strong> and <strong>Redis</strong>, reducing p95 API latency by <strong>42%</strong> across 25k active users.",
-          "Automated <strong>Docker</strong> and GitHub Actions CI/CD test suites across 4 staging environments, cutting release verification time from 45 minutes to 8 minutes.",
-          "Designed idempotent webhook ingestion workers with structured logging and retry backoff to process 120k daily events reliably.",
+          "Engineered async <strong>Python</strong> and <strong>FastAPI</strong> microservices backed by <strong>PostgreSQL</strong> and <strong>Redis</strong>, cutting p95 API latency from 310ms to 178ms (<strong>-42%</strong>) across 25k monthly active users.",
+          "Designed idempotent Stripe and partner webhook ingestion workers with HMAC signature verification and exponential retry backoff, processing <strong>120k daily events</strong> with zero duplicate writes.",
+          "Automated <strong>Docker</strong> and GitHub Actions CI/CD test suites across 4 staging environments, shortening release verification cycles from 45 minutes to <strong>8 minutes</strong>.",
+          "Built structured JSON observability with request-ID tracing and slow-query alerts, reducing mean time to diagnose production API incidents by <strong>55%</strong>.",
         ],
       },
       {
@@ -682,32 +685,46 @@ const HERO_EXAMPLES: Record<DemoRole, HeroResumeExample> = {
         location: "Burnaby, BC",
         dates: "Sep 2023 - Apr 2024",
         bullets: [
-          "Built internal analytics endpoints in <strong>Python</strong> and <strong>PostgreSQL</strong>, indexing reporting queries to cut dashboard load times by <strong>60%</strong>.",
-          "Collaborated with 5 engineers on API schema contracts, automated unit tests, and production incident triage.",
+          "Built internal analytics endpoints in <strong>Python</strong> and <strong>PostgreSQL</strong>, adding composite B-tree indexes that cut executive dashboard query times by <strong>60%</strong> across 4M+ event rows.",
+          "Refactored legacy synchronous CSV import jobs into batched async background workers, increasing ingestion throughput <strong>3.4x</strong> while capping container RAM usage under 512MB.",
+          "Authored 48 automated <strong>Pytest</strong> integration tests and OpenAPI schema contracts across 5 engineers, catching 14 breaking payload regressions prior to production deploys.",
         ],
       },
     ],
     projectSectionTitle: "Technical Projects",
-    project: {
-      name: "QueuePulse",
-      meta: "Python, FastAPI, Redis, PostgreSQL, Docker",
-      date: "2025",
-      bullets: [
-        "Built a distributed background task scheduler with dead-letter queues and Prometheus metrics handling 5,000 jobs/sec in load tests.",
-      ],
-    },
+    projects: [
+      {
+        name: "QueuePulse",
+        meta: "Python, FastAPI, Redis Streams, PostgreSQL, Docker",
+        date: "2025",
+        bullets: [
+          "Architected a distributed background task scheduler with dead-letter queues, priority lanes, and Prometheus metrics sustaining <strong>5,000 jobs/sec</strong> in k6 load benchmarks.",
+          "Implemented lease-based worker heartbeats and automatic stale-job recovery so abrupt container restarts lose zero queued tasks.",
+        ],
+      },
+      {
+        name: "VectorDoc Search",
+        meta: "FastAPI, PostgreSQL pgvector, TypeScript, Next.js",
+        date: "2024",
+        bullets: [
+          "Built a hybrid BM25 + HNSW vector search engine over 180k technical documentation chunks delivering <strong>sub-14ms p95 retrieval</strong> with citation highlighting.",
+          "Added incremental document re-indexing and content-hash deduplication to cut embedding API spend by <strong>68%</strong> on repeat syncs.",
+        ],
+      },
+    ],
     education: {
       school: "Simon Fraser University",
-      degree: "B.Sc. in Computer Science - GPA: 3.84/4.0",
+      degree: "B.Sc. in Computer Science (Honours) - GPA: 3.84 / 4.00",
       location: "Burnaby, BC",
       dates: "Sep 2020 - Apr 2025",
-      coursework: "Distributed Systems, Database Systems, Operating Systems, Algorithms",
+      coursework: "Distributed Systems, Database Systems, Operating Systems, Computer Networks, Algorithms",
+      honors: "Dean's Honour Roll (6 terms) · Undergraduate Teaching Assistant (CMPT 354 Database Systems)",
     },
     certifications: ["AWS Certified Developer - Associate", "Docker Certified Associate"],
     originalBullet:
       "Built Python and FastAPI backend services using PostgreSQL and Redis that cut p95 API latency by 42% for 25k users.",
     tailoredBulletHtml:
-      "Engineered async <strong>Python</strong> and <strong>FastAPI</strong> microservices backed by <strong>PostgreSQL</strong> and <strong>Redis</strong>, reducing p95 API latency by <strong>42%</strong> across 25k active users.",
+      "Engineered async <strong>Python</strong> and <strong>FastAPI</strong> microservices backed by <strong>PostgreSQL</strong> and <strong>Redis</strong>, cutting p95 API latency from 310ms to 178ms (<strong>-42%</strong>) across 25k monthly active users.",
     matchedKeywords: ["Python", "FastAPI", "PostgreSQL", "Redis", "Docker", "CI/CD"],
     honestGap: "Kubernetes (kept off resume)",
   },
@@ -720,27 +737,32 @@ const HERO_EXAMPLES: Record<DemoRole, HeroResumeExample> = {
     atsBefore: 54,
     atsAfter: 90,
     summary:
-      "Detail-oriented operations associate with proven strengths in <strong>inventory accuracy</strong>, high-volume <strong>replenishment</strong>, POS operations, and customer-first floor execution.",
+      "Detail-oriented retail operations specialist with 3+ years of high-volume store execution, proven strengths in <strong>99.3% inventory accuracy</strong>, automated <strong>replenishment</strong>, omnichannel fulfillment, and associate onboarding.",
     skills: [
       {
-        cat: "Operations & Inventory",
-        items: "Inventory Accuracy, Cycle Counts, Replenishment, Order Fulfillment, Shipping & Receiving",
+        cat: "Inventory & Supply Operations",
+        items: "Cycle Counts, Inventory Accuracy, RFID Scanning, Replenishment, Shipping & Receiving, Loss Prevention",
       },
       {
-        cat: "Floor & Customer Experience",
-        items: "POS Systems, Merchandising Floor Sets, Team Onboarding, Customer Service",
+        cat: "Store & Omnichannel Execution",
+        items: "POS Systems, BOPIS Order Fulfillment, Merchandising Floor Sets, Shrink Reduction, Vendor Audits",
+      },
+      {
+        cat: "Leadership & Tools",
+        items: "Shift Coordination, New-Hire Training, Excel / Google Sheets Reporting, WHMIS Safety Compliance",
       },
     ],
     experiences: [
       {
-        title: "Sales & Operations Associate",
+        title: "Senior Sales & Operations Associate",
         company: "Pacific Sporting Goods",
         location: "Burnaby, BC",
         dates: "Jan 2024 - Present",
         bullets: [
-          "Executed daily <strong>replenishment</strong> and <strong>inventory accuracy</strong> counts at <strong>99%</strong> across 3 departments while assisting 60+ customers per shift.",
-          "Coordinated seasonal <strong>merchandising</strong> floor sets and backroom organization ahead of peak weekend promotions, reducing stockroom retrieval time by <strong>30%</strong>.",
-          "Processed high-volume <strong>POS</strong> checkouts, returns, and online-to-store <strong>order fulfillment</strong> with zero cash drawer discrepancies.",
+          "Executed daily <strong>replenishment</strong> and RFID cycle counts at <strong>99.3% inventory accuracy</strong> across 3 flagship departments ($2.4M annual volume) while assisting 60+ guests per shift.",
+          "Coordinated seasonal <strong>merchandising</strong> floor sets and backroom zone reorganization ahead of peak holiday promotions, reducing stockroom retrieval times by <strong>30%</strong>.",
+          "Processed high-volume <strong>POS</strong> checkouts, returns, and same-day online-to-store <strong>order fulfillment</strong> (120+ weekly BOPIS orders) with zero cash drawer discrepancies.",
+          "Partnered with store leadership to audit high-shrink SKU aisles weekly, helping cut annual inventory shrink by <strong>18%</strong> year-over-year.",
         ],
       },
       {
@@ -749,32 +771,44 @@ const HERO_EXAMPLES: Record<DemoRole, HeroResumeExample> = {
         location: "Vancouver, BC",
         dates: "May 2022 - Dec 2023",
         bullets: [
-          "Received and logged 400+ weekly inbound SKU cartons while maintaining safe backroom staging standards.",
-          "Trained 6 new seasonal associates on scanner workflows, shelf tagging, and store opening procedures.",
+          "Received, verified, and logged <strong>400+ weekly inbound SKU cartons</strong> against vendor manifests while maintaining zero-incident backroom safety standards.",
+          "Trained 6 seasonal associates on handheld scanner workflows, price-change audits, and rapid store opening procedures, cutting onboarding ramp time in half.",
+          "Resolved 25+ daily order inquiries and exchange requests on the sales floor, maintaining a <strong>96% post-visit satisfaction</strong> rating across quarterly surveys.",
         ],
       },
     ],
-    projectSectionTitle: "Leadership & Community",
-    project: {
-      name: "Campus Orientation Logistics Lead",
-      meta: "Event Operations & Volunteer Coordination",
-      date: "2024",
-      bullets: [
-        "Managed supply check-in and schedule coordination for 18 volunteers supporting 450+ incoming students.",
-      ],
-    },
+    projectSectionTitle: "Leadership & Operations Initiatives",
+    projects: [
+      {
+        name: "Backroom Bin-Labeling & Restock Playbook",
+        meta: "Pacific Sporting Goods · Process Improvement",
+        date: "2024",
+        bullets: [
+          "Redesigned 14 footwear and apparel stock bays with barcode zone maps and top-mover restock lists, shaving 40 minutes off daily closing recovery shifts.",
+        ],
+      },
+      {
+        name: "Campus Orientation Logistics Lead",
+        meta: "Langara College · Event Operations & Volunteer Coordination",
+        date: "2024",
+        bullets: [
+          "Managed supply staging, check-in queues, and shift schedules for 18 student volunteers supporting <strong>450+ incoming students</strong> across 2 campus buildings.",
+        ],
+      },
+    ],
     education: {
       school: "Langara College",
-      degree: "Diploma in Business Operations - GPA: 3.7/4.0",
+      degree: "Diploma in Business Operations - GPA: 3.72 / 4.00",
       location: "Vancouver, BC",
       dates: "Sep 2022 - Apr 2024",
-      coursework: "Supply Chain Fundamentals, Retail Merchandising, Business Analytics",
+      coursework: "Supply Chain Fundamentals, Retail Merchandising, Business Analytics, Operations Management",
+      honors: "Dean's List (3 semesters) · Student Business Operations Association",
     },
     certifications: ["Occupational First Aid Level 1", "WHMIS Workplace Safety"],
     originalBullet:
       "Restocked shelves, ran inventory counts at 99% accuracy across 3 departments, and helped 60+ daily customers on the floor.",
     tailoredBulletHtml:
-      "Executed daily <strong>replenishment</strong> and <strong>inventory accuracy</strong> counts at <strong>99%</strong> across 3 departments while assisting 60+ customers per shift.",
+      "Executed daily <strong>replenishment</strong> and RFID cycle counts at <strong>99.3% inventory accuracy</strong> across 3 flagship departments ($2.4M annual volume) while assisting 60+ guests per shift.",
     matchedKeywords: ["Replenishment", "Inventory Accuracy", "Merchandising", "POS Systems", "Order Fulfillment"],
     honestGap: "Forklift Certification (kept off resume)",
   },
@@ -799,15 +833,15 @@ function buildHeroResumeHtml(ex: HeroResumeExample, template: DemoTemplate): str
     }
   > = {
     latex_swe: {
-      font: "'Georgia', 'Times New Roman', serif",
+      font: "'Cambria', 'Times New Roman', Georgia, serif",
       accent: "#0f172a",
       headerAlign: "center",
-      border: "1.5px solid #0f172a",
+      border: "1px solid #0f172a",
       headerBg: "transparent",
-      headerPad: "0",
+      headerPad: "0 0 2px 0",
       headerBorder: "none",
       headerRadius: "0",
-      h2Variant: "normal",
+      h2Variant: "small-caps",
       h2Bg: "transparent",
       h2Pad: "0 0 2px 0",
       topBar: "none",
@@ -818,7 +852,7 @@ function buildHeroResumeHtml(ex: HeroResumeExample, template: DemoTemplate): str
       headerAlign: "center",
       border: "2.5px double #111111",
       headerBg: "transparent",
-      headerPad: "0 0 8px 0",
+      headerPad: "0 0 6px 0",
       headerBorder: "border-bottom: 3px double #111111;",
       headerRadius: "0",
       h2Variant: "small-caps",
@@ -828,31 +862,31 @@ function buildHeroResumeHtml(ex: HeroResumeExample, template: DemoTemplate): str
     },
     modern: {
       font: "'Inter', -apple-system, BlinkMacSystemFont, sans-serif",
-      accent: "#4F46E5",
+      accent: "#4338ca",
       headerAlign: "left",
-      border: "2px solid #4F46E5",
+      border: "1.5px solid #4338ca",
       headerBg: "#EEF2FF",
-      headerPad: "12px 16px",
-      headerBorder: "border-left: 5px solid #4F46E5;",
-      headerRadius: "8px",
+      headerPad: "10px 14px",
+      headerBorder: "border-left: 4px solid #4338ca;",
+      headerRadius: "6px",
       h2Variant: "normal",
       h2Bg: "#F8FAFC",
-      h2Pad: "3px 8px",
+      h2Pad: "2px 7px",
       topBar: "none",
     },
     classic: {
       font: "'Helvetica Neue', Arial, sans-serif",
-      accent: "#334155",
+      accent: "#1e293b",
       headerAlign: "left",
-      border: "1px solid #CBD5E1",
+      border: "1px solid #cbd5e1",
       headerBg: "transparent",
-      headerPad: "0 0 8px 0",
-      headerBorder: "border-bottom: 2px solid #334155;",
+      headerPad: "0 0 6px 0",
+      headerBorder: "border-bottom: 2px solid #1e293b;",
       headerRadius: "0",
       h2Variant: "normal",
       h2Bg: "transparent",
       h2Pad: "0 0 2px 0",
-      topBar: "5px solid #334155",
+      topBar: "4px solid #1e293b",
     },
   };
 
@@ -870,6 +904,18 @@ function buildHeroResumeHtml(ex: HeroResumeExample, template: DemoTemplate): str
       </div>`
     )
     .join("");
+  const projHtml = ex.projects
+    .map(
+      (p) => `
+      <div class="entry">
+        <div class="entry-head">
+          <span>${p.name} <span class="sep">|</span> <span class="meta">${p.meta}</span></span>
+          <span class="date">${p.date}</span>
+        </div>
+        <ul>${p.bullets.map((b) => `<li>${b}</li>`).join("")}</ul>
+      </div>`
+    )
+    .join("");
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -881,26 +927,26 @@ function buildHeroResumeHtml(ex: HeroResumeExample, template: DemoTemplate): str
   html, body { background: #ffffff !important; color: #111827 !important; overflow: hidden; }
   body {
     font-family: ${s.font};
-    font-size: 9.8pt;
-    line-height: 1.38;
+    font-size: 9.1pt;
+    line-height: 1.33;
     width: 816px;
-    height: 980px;
-    padding: 30px 42px;
+    height: 1030px;
+    padding: 26px 38px;
     border-top: ${s.topBar};
   }
   header {
     text-align: ${s.headerAlign};
-    margin-bottom: 11px;
+    margin-bottom: 8px;
     background: ${s.headerBg};
     padding: ${s.headerPad};
     border-radius: ${s.headerRadius};
     ${s.headerBorder}
   }
-  h1 { font-size: 20pt; color: ${s.accent}; letter-spacing: -0.02em; font-weight: 700; }
-  .contact { font-size: 8.8pt; color: #475569; margin-top: 3px; }
-  section { margin-top: 10px; }
+  h1 { font-size: 20pt; color: ${s.accent}; letter-spacing: -0.015em; font-weight: 700; line-height: 1.1; }
+  .contact { font-size: 8.5pt; color: #475569; margin-top: 3px; }
+  section { margin-top: 8.5px; }
   h2 {
-    font-size: 10pt;
+    font-size: 9.6pt;
     text-transform: uppercase;
     font-variant: ${s.h2Variant};
     letter-spacing: 0.06em;
@@ -908,17 +954,21 @@ function buildHeroResumeHtml(ex: HeroResumeExample, template: DemoTemplate): str
     border-bottom: ${s.border};
     background: ${s.h2Bg};
     padding: ${s.h2Pad};
-    margin-bottom: 5px;
+    margin-bottom: 4.5px;
     font-weight: 700;
   }
-  .entry { margin-bottom: 7px; }
-  .entry-head { display: flex; justify-content: space-between; gap: 12px; font-weight: 700; font-size: 9.8pt; }
+  .entry { margin-bottom: 6px; }
+  .entry:last-child { margin-bottom: 0; }
+  .entry-head { display: flex; justify-content: space-between; gap: 12px; font-weight: 700; font-size: 9.3pt; }
   .entry-head .date { font-weight: 500; font-style: italic; color: #334155; white-space: nowrap; }
-  .entry-head .meta { font-weight: 400; font-style: italic; color: #475569; }
-  .entry-sub { display: flex; justify-content: space-between; font-size: 9pt; color: #475569; font-style: italic; }
-  ul { margin-left: 16px; margin-top: 2.5px; }
+  .entry-head .sep { font-weight: 400; color: #94a3b8; margin: 0 2px; }
+  .entry-head .meta { font-weight: 400; font-style: italic; color: #475569; font-size: 8.8pt; }
+  .entry-sub { display: flex; justify-content: space-between; font-size: 8.8pt; color: #475569; font-style: italic; margin-top: 0.5px; }
+  ul { margin-left: 15px; margin-top: 2px; }
   li { margin-bottom: 2px; }
-  .skills-row { margin-bottom: 2.5px; }
+  li:last-child { margin-bottom: 0; }
+  .skills-row { margin-bottom: 2px; }
+  .skills-row:last-child { margin-bottom: 0; }
   strong { font-weight: 700; color: #0f172a; }
 </style>
 </head>
@@ -932,7 +982,7 @@ function buildHeroResumeHtml(ex: HeroResumeExample, template: DemoTemplate): str
     <p>${ex.summary}</p>
   </section>
   <section>
-    <h2>Skills</h2>
+    <h2>Technical Skills</h2>
     ${skillsHtml}
   </section>
   <section>
@@ -941,20 +991,17 @@ function buildHeroResumeHtml(ex: HeroResumeExample, template: DemoTemplate): str
   </section>
   <section>
     <h2>${ex.projectSectionTitle}</h2>
-    <div class="entry">
-      <div class="entry-head">
-        <span>${ex.project.name} | <span class="meta">${ex.project.meta}</span></span>
-        <span class="date">${ex.project.date}</span>
-      </div>
-      <ul>${ex.project.bullets.map((b) => `<li>${b}</li>`).join("")}</ul>
-    </div>
+    ${projHtml}
   </section>
   <section>
     <h2>Education</h2>
     <div class="entry">
       <div class="entry-head"><span>${ex.education.school}</span><span class="date">${ex.education.dates}</span></div>
       <div class="entry-sub"><span>${ex.education.degree}</span><span>${ex.education.location}</span></div>
-      <ul><li><strong>Relevant Coursework:</strong> ${ex.education.coursework}</li></ul>
+      <ul>
+        <li><strong>Honors &amp; Teaching:</strong> ${ex.education.honors}</li>
+        <li><strong>Relevant Coursework:</strong> ${ex.education.coursework}</li>
+      </ul>
     </div>
   </section>
   <section>
@@ -966,7 +1013,7 @@ function buildHeroResumeHtml(ex: HeroResumeExample, template: DemoTemplate): str
 }
 
 const SHEET_W = 816;
-const SHEET_H = 980;
+const SHEET_H = 1030;
 
 export function HeroResumeDemo() {
   const [roleKey, setRoleKey] = useState<DemoRole>("swe");

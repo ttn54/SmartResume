@@ -257,22 +257,7 @@ export default function HomePage() {
           </div>
 
           <h1 className="mt-7 font-display text-5xl font-extrabold leading-[0.98] tracking-[-0.045em] text-[#edeae1] sm:text-7xl lg:text-[84px]">
-            <span>Stop </span>
-            <span className="relative inline-block text-[#edeae1]/95">
-              rewriting
-              {/* Signature dotted strikethrough accent */}
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute left-[-2%] right-[-2%] top-[54%] flex -translate-y-1/2 items-center justify-between gap-1.5 px-1"
-              >
-                {Array.from({ length: 13 }).map((_, i) => (
-                  <span
-                    key={i}
-                    className="h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,0.75)] sm:h-2.5 sm:w-2.5"
-                  />
-                ))}
-              </span>
-            </span>
+            <span>Stop rewriting</span>
             <br />
             <span>Start </span>
             <span className="mt-1.5 inline-block rounded-md bg-[#262a31] px-4 pb-1 pt-0.5 text-[#f4f2ec] shadow-inner sm:px-5">
