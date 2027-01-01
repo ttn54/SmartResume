@@ -150,7 +150,11 @@ class ModelRouter:
 
     def select_model(self, tier: Literal["fast", "strong"] = "fast") -> str:
         if self.cfg.primary_llm_provider == "deepseek":
-            # Always use DeepSeek's cheapest flash model (deepseek-flash -> DeepSeek-V4.1-Flash-1214)
+            # Hybrid cost-optimized routing:
+            # - tier="strong" (CV Parse, GitHub Bullets, Resume Tailoring, Bullet Rewriter, Cover Letters) -> DeepSeek
+            # - tier="fast" (Interview Practice, Reply Assistant, Answer Library) -> Free Gemini when configured
+            if tier == "fast" and self.cfg.all_gemini_api_keys:
+                return self.cfg.default_fast_model
             return self.cfg.deepseek_model or "deepseek-flash"
         return self.cfg.default_fast_model if tier == "fast" else self.cfg.default_strong_model
 
@@ -167,6 +171,33 @@ class ModelRouter:
         started = time.perf_counter()
         if self.cfg.primary_llm_provider == "deepseek":
             ds_model = self.cfg.deepseek_model or "deepseek-flash"
+            # High-frequency helper tasks (Interview Practice, Inbox, Answer Library) use free Gemini first
+            if tier == "fast" and self.cfg.all_gemini_api_keys:
+                try:
+                    return await self._call_gemini_structured(
+                        system_prompt=system_prompt,
+                        user_prompt=user_prompt,
+                        response_model=response_model,
+                        model=self.cfg.default_fast_model,
+                        temperature=temperature,
+                        started=started,
+                    )
+                except Exception as gem_exc:
+                    if self.cfg.deepseek_api_key:
+                        logger.warning("gemini_fast_failed_falling_back_to_deepseek", error=str(gem_exc))
+                        return await self._call_openai_compat_json(
+                            client=self._get_deepseek(),
+                            provider="deepseek",
+                            system_prompt=system_prompt,
+                            user_prompt=user_prompt,
+                            response_model=response_model,
+                            model=ds_model,
+                            temperature=temperature,
+                            started=started,
+                        )
+                    raise
+
+            # Core resume-quality pipeline (CV Parse, GitHub Bullets, Tailoring, Bullet Rewriter, Cover Letters) -> DeepSeek
             try:
                 return await self._call_openai_compat_json(
                     client=self._get_deepseek(),

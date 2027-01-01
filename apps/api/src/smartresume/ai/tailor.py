@@ -1484,7 +1484,7 @@ class TailorEngine:
                 system_prompt=system_prompt,
                 user_prompt=f"RAW RESUME TEXT:\n{raw_text[:14000]}",
                 response_model=ExperienceGraphData,
-                tier="fast",
+                tier="strong",
                 temperature=0.1,
             )
             return parsed, meta.model_name
@@ -1843,7 +1843,7 @@ class TailorEngine:
                     system_prompt=system_prompt,
                     user_prompt=user_prompt,
                     response_model=_BulletVariants,
-                    tier="fast",
+                    tier="strong",
                     temperature=0.45,
                 )
                 variants = [_scrub_em_dash(str(v).strip()) for v in parsed.variants if str(v).strip()]

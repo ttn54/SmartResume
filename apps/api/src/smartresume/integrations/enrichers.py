@@ -1510,7 +1510,7 @@ async def _fetch_single_repo_details(
                         f"README:\n{focused_readme}"
                     ),
                     response_model=_GitHubBulletsOutput,
-                    tier="fast",
+                    tier="strong",
                     temperature=0.2,
                 )
 
