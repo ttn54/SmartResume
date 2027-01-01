@@ -177,6 +177,64 @@ async def test_model_router_deepseek_uses_cheapest_flash_model_only() -> None:
 
 
 @pytest.mark.asyncio
+async def test_model_router_hybrid_deepseek_strong_and_gemini_fast() -> None:
+    cfg = Settings(
+        app_env="test",
+        primary_llm_provider="deepseek",
+        deepseek_api_key="sk-test-deepseek",
+        deepseek_model="deepseek-flash",
+        gemini_api_key="fake-gemini-key",
+        gemini_api_key_2="",
+        gemini_api_key_3="",
+        gemini_api_keys="",
+        default_fast_model="gemini-3.5-flash-lite",
+    )
+    router = ModelRouter(cfg)
+    assert router.select_model("strong") == "deepseek-flash"
+    assert router.select_model("fast") == "gemini-3.5-flash-lite"
+
+    ds_calls: list[str] = []
+    gem_calls: list[str] = []
+
+    class _FakeCompletions:
+        async def create(self, *, model: str, **kwargs):
+            ds_calls.append(model)
+            return SimpleNamespace(
+                choices=[SimpleNamespace(message=SimpleNamespace(content='{"score": 93, "summary": "DeepSeek strong"}'))],
+                usage=SimpleNamespace(prompt_tokens=60, completion_tokens=20),
+            )
+
+    class _FakeGemModels:
+        def generate_content(self, *, model: str, contents: str, config: object):
+            gem_calls.append(model)
+            return SimpleNamespace(
+                text='{"score": 88, "summary": "Gemini fast"}',
+                usage_metadata=SimpleNamespace(prompt_token_count=40, candidates_token_count=15),
+            )
+
+    router._deepseek_client = SimpleNamespace(chat=SimpleNamespace(completions=_FakeCompletions()))
+    router._gemini_client = SimpleNamespace(models=_FakeGemModels())
+
+    # Strong tier (Resume Tailoring & Cover Letters) -> DeepSeek
+    p_strong, m_strong = await router.generate_structured(
+        system_prompt="Tailor", user_prompt="JD", response_model=_DummyOutput, tier="strong"
+    )
+    assert p_strong.score == 93
+    assert m_strong.provider == "deepseek"
+    assert ds_calls == ["deepseek-flash"]
+    assert gem_calls == []
+
+    # Fast tier (Interview, Inbox, CV parse, GitHub, Answer Library) -> Free Gemini
+    p_fast, m_fast = await router.generate_structured(
+        system_prompt="Interview", user_prompt="Answer", response_model=_DummyOutput, tier="fast"
+    )
+    assert p_fast.score == 88
+    assert m_fast.provider == "gemini"
+    assert gem_calls == ["gemini-3.5-flash-lite"]
+    assert ds_calls == ["deepseek-flash"]
+
+
+@pytest.mark.asyncio
 async def test_model_router_gemini_504_skips_slow_model_immediately() -> None:
     from smartresume.ai.router import _RATE_LIMITED_UNTIL
 

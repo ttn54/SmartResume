@@ -23,6 +23,20 @@ from smartresume.integrations.enrichers import (
 router = APIRouter(prefix="/tools", tags=["public_tools"])
 
 
+def _public_free_router(router_ai: ModelRouter) -> ModelRouter:
+    """Keep anonymous/no-login public tools on free Gemini keys so they never spend paid DeepSeek credits."""
+    if router_ai.cfg.primary_llm_provider == "deepseek" and router_ai.cfg.all_gemini_api_keys:
+        free_cfg = router_ai.cfg.model_copy(
+            update={
+                "primary_llm_provider": "gemini",
+                "deepseek_api_key": "",
+                "default_strong_model": router_ai.cfg.default_fast_model,
+            }
+        )
+        return ModelRouter(free_cfg)
+    return router_ai
+
+
 class ATSScanRequest(BaseModel):
     resume_text: str = Field(..., min_length=30)
     job_description: str = Field(..., min_length=30)
@@ -198,7 +212,7 @@ async def public_cover_letter(
     router_ai: ModelRouter = Depends(get_model_router),
 ) -> dict:
     graph = parse_cv_text_deterministic(payload.experience_summary)
-    out = await TailorEngine(router_ai).generate_cover_letter(
+    out = await TailorEngine(_public_free_router(router_ai)).generate_cover_letter(
         graph=graph,
         candidate_name=payload.candidate_name,
         role=payload.role,
@@ -230,7 +244,7 @@ async def public_bullet_rewriter(
     payload: BulletRewriteRequest,
     router_ai: ModelRouter = Depends(get_model_router),
 ) -> dict:
-    variants = await TailorEngine(router_ai).rewrite_single_bullet(
+    variants = await TailorEngine(_public_free_router(router_ai)).rewrite_single_bullet(
         bullet_text=payload.bullet,
         original_text=payload.bullet,
         role=payload.target_role,
@@ -259,7 +273,7 @@ async def instant_onboarding_preview(
         company=payload.company,
         job_description=payload.job_description,
         template_name=payload.template_name,
-        router_ai=router_ai,
+        router_ai=_public_free_router(router_ai),
     )
 
 
@@ -295,5 +309,5 @@ async def instant_onboarding_preview_file(
         company=company,
         job_description=job_description,
         template_name=template_name,
-        router_ai=router_ai,
+        router_ai=_public_free_router(router_ai),
     )
