@@ -45,13 +45,13 @@ export default function SignupPage() {
           fd.append("file", new Blob([pendingCv], { type: "text/plain" }), "demo_resume.txt");
           await apiFetch("/api/v1/experience-graph/upload-cv", { method: "POST", body: fd });
           window.sessionStorage.removeItem("sr_demo_resume_text");
-          router.push("/app/resumes");
+          router.push("/app?onboarding=kit");
           return;
         } catch {
           // Proceed normally if auto-import fails
         }
       }
-      router.push("/app");
+      router.push("/app?onboarding=1");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Signup failed");
     } finally {

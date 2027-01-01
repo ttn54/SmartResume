@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { BrandMark } from "@/components/BrandMark";
 import { ThemeToggle } from "@/components/Navbar";
+import { OnboardingModal } from "@/components/OnboardingModal";
 import { UpgradeModal } from "@/components/UpgradeModal";
 import { apiFetch, setStoredToken } from "@/lib/api";
 import { resetSessionCache } from "@/lib/session";
@@ -68,17 +69,57 @@ export default function AppWorkspaceLayout({ children }: { children: React.React
   const [planCode, setPlanCode] = useState<string>("free");
   const [checked, setChecked] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [onboardingOpen, setOnboardingOpen] = useState(false);
+  const [onboardingStartKit, setOnboardingStartKit] = useState(false);
+  const [initialGraph, setInitialGraph] = useState<Record<string, unknown> | null>(null);
+  const [onboardingChecked, setOnboardingChecked] = useState(false);
+
+  const refreshProfile = () => {
+    apiFetch<{ plan_code?: string; full_name?: string }>("/api/v1/profile")
+      .then((p) => {
+        if (p.plan_code) setPlanCode(p.plan_code);
+        if (p.full_name) setFullName(p.full_name);
+      })
+      .catch(() => undefined);
+  };
 
   useEffect(() => {
+    let activeEmail = "";
     apiFetch<{ email: string; full_name?: string }>("/api/v1/auth/me")
       .then((u) => {
+        activeEmail = u.email;
         setUserEmail(u.email);
         setFullName(u.full_name || "");
-        return apiFetch<{ plan_code?: string }>("/api/v1/profile");
+        return apiFetch<{ plan_code?: string; full_name?: string }>("/api/v1/profile");
       })
       .then((p) => {
         setPlanCode(p.plan_code || "free");
+        if (p.full_name) setFullName(p.full_name);
         setChecked(true);
+
+        if (onboardingChecked || typeof window === "undefined") return;
+        setOnboardingChecked(true);
+
+        const params = new URLSearchParams(window.location.search);
+        const paramMode = params.get("onboarding");
+        const dismissKey = `sr_onboarding_done_${activeEmail.toLowerCase()}`;
+        const dismissed = window.localStorage.getItem(dismissKey) === "1";
+
+        if (paramMode === "1" || paramMode === "kit" || !dismissed) {
+          apiFetch<{ has_cv?: boolean; graph?: Record<string, unknown> }>("/api/v1/experience-graph/meta")
+            .then((meta) => {
+              if (paramMode === "kit" && meta.has_cv) {
+                setInitialGraph(meta.graph || null);
+                setOnboardingStartKit(true);
+                setOnboardingOpen(true);
+              } else if (paramMode === "1" || (!meta.has_cv && !dismissed)) {
+                setInitialGraph(meta.graph || null);
+                setOnboardingStartKit(Boolean(meta.has_cv));
+                setOnboardingOpen(true);
+              }
+            })
+            .catch(() => undefined);
+        }
       })
       .catch(() => {
         setChecked(true);
@@ -92,7 +133,20 @@ export default function AppWorkspaceLayout({ children }: { children: React.React
             : "/login";
         router.replace(loginTarget);
       });
-  }, [pathname, router]);
+  }, [pathname, router, onboardingChecked]);
+
+  const finishOnboarding = (markDone: boolean) => {
+    setOnboardingOpen(false);
+    if (typeof window !== "undefined") {
+      if (markDone && userEmail) {
+        window.localStorage.setItem(`sr_onboarding_done_${userEmail.toLowerCase()}`, "1");
+      }
+      if (window.location.search.includes("onboarding=")) {
+        window.history.replaceState({}, "", window.location.pathname);
+      }
+    }
+    refreshProfile();
+  };
 
   useEffect(() => {
     setMobileOpen(false);
@@ -275,6 +329,15 @@ export default function AppWorkspaceLayout({ children }: { children: React.React
         <main className="min-w-0 flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">{children}</main>
       </div>
       <UpgradeModal />
+      <OnboardingModal
+        open={onboardingOpen}
+        userEmail={userEmail}
+        initialFullName={fullName}
+        initialGraph={initialGraph}
+        startAtKit={onboardingStartKit}
+        onDismiss={() => finishOnboarding(true)}
+        onCompleted={() => finishOnboarding(true)}
+      />
     </div>
   );
 }
