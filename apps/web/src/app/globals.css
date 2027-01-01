@@ -43,8 +43,65 @@ body {
   font-family: var(--font-jetbrains), ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
+.font-display {
+  font-family: "Plus Jakarta Sans", var(--font-sans), -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+@keyframes sr-float {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-7px);
+  }
+}
+
+@keyframes sr-float-slow {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(6px);
+  }
+}
+
+@keyframes sr-marquee {
+  0% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.animate-sr-float {
+  animation: sr-float 6.5s ease-in-out infinite;
+}
+
+.animate-sr-float-slow {
+  animation: sr-float-slow 8s ease-in-out infinite;
+}
+
+.animate-sr-marquee {
+  display: flex;
+  width: max-content;
+  animation: sr-marquee 30s linear infinite;
+}
+
+.animate-sr-marquee:hover {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-sr-float,
+  .animate-sr-float-slow,
+  .animate-sr-marquee {
+    animation: none;
+  }
 }
 
 /* Enterprise primary CTA - crisp obsidian surface in light mode, stark white in dark mode. Zero neon gradients. */
