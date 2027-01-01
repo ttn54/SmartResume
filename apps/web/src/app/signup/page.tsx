@@ -69,7 +69,7 @@ export default function SignupPage() {
             Create your account
           </h1>
           <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
-            Includes 10 free tailored resumes/month, 5 cover letters, and 2 STAR mock interviews. No credit card required.
+            Includes 5 free tailored resumes/month, 5 cover letters, and 2 STAR mock interviews. No credit card required.
           </p>
 
           {(oauth.google || oauth.github) && (

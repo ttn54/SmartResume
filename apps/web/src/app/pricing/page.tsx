@@ -6,11 +6,11 @@ import { PricingActionLink } from "@/components/PricingActionLink";
 export const metadata: Metadata = {
   title: "Pricing",
   description:
-    "Simple transparent pricing for SmartResume: Free Beta (10 tailored resumes/month) and Pro ($10/month unlimited). Cancel anytime with permanent export access.",
+    "Simple transparent pricing for SmartResume: Free Beta (5 tailored resumes/month) and Pro ($10/month unlimited). Cancel anytime with permanent export access.",
   openGraph: {
     title: "Pricing | SmartResume",
     description:
-      "Start free with 10 tailored resumes/month or upgrade to Pro ($10/mo, $8/mo annual) for unlimited resumes, cover letters, hosted links, and mock interviews.",
+      "Start free with 5 tailored resumes/month or upgrade to Pro ($10/mo, $8/mo annual) for unlimited resumes, cover letters, hosted links, and mock interviews.",
     url: "https://smartresume.dev/pricing",
   },
 };
@@ -26,7 +26,7 @@ const PLANS = [
     cta: "Start Free",
     featured: false,
     features: [
-      "10 fact-grounded tailored resumes / month",
+      "5 fact-grounded tailored resumes / month",
       "5 formal 1-page cover letters / month",
       "2 AI STAR Mock Interviews / month",
       "Unlimited job search, Match Evidence & Kanban tracker",

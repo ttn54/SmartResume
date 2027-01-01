@@ -59,7 +59,7 @@ const HOME_PLANS = [
     cta: "Start Free",
     featured: false,
     features: [
-      "10 fact-grounded tailored resumes / month",
+      "5 fact-grounded tailored resumes / month",
       "5 formal 1-page cover letters / month",
       "2 AI STAR Mock Interviews / month (voice or text)",
       "Unlimited live job search, Match Evidence & Kanban tracker",
@@ -107,7 +107,7 @@ const FAQS = [
   },
   {
     q: "What is included in Free vs Pro ($10/month)?",
-    a: "Free gives you 10 tailored resumes, 5 cover letters, 2 mock interviews per month, plus unlimited job search, Kanban tracking, Reply Assistant, Answer Library, and manual inline edits. Pro ($10/mo or $8/mo annual) unlocks unlimited usage plus Direct Job URL extraction, AI bullet rewrites, 5-file Packet .zip exports, and hosted /r/{slug} links with recruiter analytics.",
+    a: "Free gives you 5 tailored resumes, 5 cover letters, 2 mock interviews per month, plus unlimited job search, Kanban tracking, Reply Assistant, Answer Library, and manual inline edits. Pro ($10/mo or $8/mo annual) unlocks unlimited usage plus Direct Job URL extraction, AI bullet rewrites, 5-file Packet .zip exports, and hosted /r/{slug} links with recruiter analytics.",
   },
   {
     q: "Can I cancel anytime and export or delete my data?",
@@ -275,7 +275,7 @@ export default function HomePage() {
           <div className="mt-8 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-xs text-zinc-500">
             <span className="inline-flex items-center gap-1.5">
               <Check className="h-3.5 w-3.5 text-emerald-400" />
-              10 free tailored resumes / month
+              5 free tailored resumes / month
             </span>
             <span className="inline-flex items-center gap-1.5">
               <Check className="h-3.5 w-3.5 text-emerald-400" />

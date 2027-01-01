@@ -273,7 +273,7 @@ export default function BillingPage() {
               </div>
               <ul className="mt-4 space-y-2 text-xs text-zinc-600 dark:text-zinc-300">
                 {[
-                  "10 tailored 1-page resumes / month",
+                  "5 tailored 1-page resumes / month",
                   "5 formal 1-page Cover Letters / month",
                   "2 AI STAR Mock Interviews / month",
                   "Unlimited Job Search, Kanban tracker & CSV export",
