@@ -70,7 +70,7 @@ export default function AppWorkspaceLayout({ children }: { children: React.React
   const [checked, setChecked] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
-  const [onboardingStartKit, setOnboardingStartKit] = useState(false);
+  const [onboardingStartReview, setOnboardingStartReview] = useState(false);
   const [initialGraph, setInitialGraph] = useState<Record<string, unknown> | null>(null);
   const [onboardingChecked, setOnboardingChecked] = useState(false);
 
@@ -105,16 +105,16 @@ export default function AppWorkspaceLayout({ children }: { children: React.React
         const dismissKey = `sr_onboarding_done_${activeEmail.toLowerCase()}`;
         const dismissed = window.localStorage.getItem(dismissKey) === "1";
 
-        if (paramMode === "1" || paramMode === "kit" || !dismissed) {
+        if (paramMode === "1" || paramMode === "review" || !dismissed) {
           apiFetch<{ has_cv?: boolean; graph?: Record<string, unknown> }>("/api/v1/experience-graph/meta")
             .then((meta) => {
-              if (paramMode === "kit" && meta.has_cv) {
+              if (paramMode === "review" && meta.has_cv) {
                 setInitialGraph(meta.graph || null);
-                setOnboardingStartKit(true);
+                setOnboardingStartReview(true);
                 setOnboardingOpen(true);
               } else if (paramMode === "1" || (!meta.has_cv && !dismissed)) {
                 setInitialGraph(meta.graph || null);
-                setOnboardingStartKit(Boolean(meta.has_cv));
+                setOnboardingStartReview(Boolean(meta.has_cv));
                 setOnboardingOpen(true);
               }
             })
@@ -334,7 +334,7 @@ export default function AppWorkspaceLayout({ children }: { children: React.React
         userEmail={userEmail}
         initialFullName={fullName}
         initialGraph={initialGraph}
-        startAtKit={onboardingStartKit}
+        startAtReview={onboardingStartReview}
         onDismiss={() => finishOnboarding(true)}
         onCompleted={() => finishOnboarding(true)}
       />

@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import {
   Check,
@@ -9,7 +8,6 @@ import {
   Github,
   Loader2,
   ShieldCheck,
-  Sparkles,
   Upload,
   X,
 } from "lucide-react";
@@ -23,6 +21,7 @@ interface ParsedGraph {
     location?: string;
     github_url?: string;
     linkedin_url?: string;
+    portfolio_url?: string;
   };
   summary?: string;
   skills?: Array<{ name: string }>;
@@ -31,55 +30,16 @@ interface ParsedGraph {
   educations?: Array<{ school?: string }>;
 }
 
-interface ExampleJobPreset {
-  label: string;
-  role: string;
-  company: string;
-  jd: string;
-}
-
-const EXAMPLE_JOBS: ExampleJobPreset[] = [
-  {
-    label: "Backend Software Engineer",
-    role: "Backend Software Engineer",
-    company: "Northstar Cloud",
-    jd: "We are hiring a Backend Software Engineer to build reliable Python/FastAPI or Node.js microservices backed by PostgreSQL and Redis. You will design clean REST APIs, optimize database queries, maintain Docker and CI/CD pipelines, write automated tests, and collaborate across engineering teams.",
-  },
-  {
-    label: "Full-Stack Developer",
-    role: "Full-Stack Software Engineer",
-    company: "Horizon Labs",
-    jd: "Looking for a Full-Stack Developer experienced in TypeScript, React / Next.js, and Python or Node.js backend APIs. Responsibilities include building responsive web interfaces, designing relational database schemas, improving performance, and shipping tested features quickly.",
-  },
-  {
-    label: "AI / ML Engineer",
-    role: "AI Software Engineer",
-    company: "Vertex AI Systems",
-    jd: "Join our applied AI engineering team building production LLM workflows, semantic vector search, structured data extraction pipelines, and automated evaluation suites in Python. Strong software engineering fundamentals, API design, and PostgreSQL experience required.",
-  },
-  {
-    label: "Data Scientist / Analyst",
-    role: "Data Analyst",
-    company: "Signal Metrics",
-    jd: "Seeking a Data Analyst to turn product and operational data into clear decisions using SQL, Python, dashboards, and statistical analysis. You will build reliable reporting pipelines, track conversion funnels, and partner directly with product and leadership teams.",
-  },
-  {
-    label: "Software Engineer Intern",
-    role: "Software Engineer Intern",
-    company: "CloudScale Co.",
-    jd: "We are looking for a Computer Science student or Software Engineer Intern passionate about backend or full-stack development. Work with Python, TypeScript, SQL, Git, and automated testing alongside senior mentors to ship production features.",
-  },
+const QUICK_TARGET_ROLES = [
+  "Software Engineer",
+  "Backend Software Engineer",
+  "Full-Stack Developer",
+  "AI / ML Engineer",
+  "Data Analyst",
+  "Software Engineer Intern",
 ];
 
-const TONE_STOPS: Array<{ label: string; apiTone: "friendly" | "professional" | "confident" }> = [
-  { label: "Casual", apiTone: "friendly" },
-  { label: "Friendly", apiTone: "friendly" },
-  { label: "Balanced", apiTone: "professional" },
-  { label: "Formal", apiTone: "professional" },
-  { label: "Confident", apiTone: "confident" },
-];
-
-type Stage = "import" | "analyzing" | "kit" | "generating";
+type Stage = "import" | "analyzing" | "review";
 type ImportMode = "upload" | "github";
 
 interface OnboardingModalProps {
@@ -87,9 +47,9 @@ interface OnboardingModalProps {
   userEmail: string;
   initialFullName: string;
   initialGraph?: ParsedGraph | null;
-  startAtKit?: boolean;
+  startAtReview?: boolean;
   onDismiss: () => void;
-  onCompleted: (kitCreated: boolean) => void;
+  onCompleted: () => void;
 }
 
 export function OnboardingModal({
@@ -97,14 +57,13 @@ export function OnboardingModal({
   userEmail,
   initialFullName,
   initialGraph,
-  startAtKit = false,
+  startAtReview = false,
   onDismiss,
   onCompleted,
 }: OnboardingModalProps) {
-  const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const [stage, setStage] = useState<Stage>(startAtKit ? "kit" : "import");
+  const [stage, setStage] = useState<Stage>(startAtReview ? "review" : "import");
   const [importMode, setImportMode] = useState<ImportMode>("upload");
   const [dragging, setDragging] = useState(false);
   const [githubUser, setGithubUser] = useState("");
@@ -112,69 +71,66 @@ export function OnboardingModal({
   const [error, setError] = useState("");
 
   // Analyzing progress animation
-  const [analyzePct, setAnalyzePct] = useState(18);
+  const [analyzePct, setAnalyzePct] = useState(20);
   const [analyzeStatus, setAnalyzeStatus] = useState("Reading your document structure...");
 
-  // Parsed autofilled user details for Step 2
+  // Autofilled user profile fields for Step 2 (Review & Confirm)
   const [parsedGraph, setParsedGraph] = useState<ParsedGraph | null>(initialGraph || null);
   const [parsedFilename, setParsedFilename] = useState<string>("");
-  const [targetRole, setTargetRole] = useState("");
-  const [targetCompany, setTargetCompany] = useState("");
-  const [jobDescription, setJobDescription] = useState("");
-  const [toneIndex, setToneIndex] = useState(3); // Formal default
-  const [templateName, setTemplateName] = useState<"latex_swe" | "harvard" | "modern" | "classic">("latex_swe");
+  const [fullName, setFullName] = useState(initialFullName);
+  const [headline, setHeadline] = useState("");
+  const [phone, setPhone] = useState("");
+  const [location, setLocation] = useState("");
+  const [githubUrl, setGithubUrl] = useState("");
+  const [linkedinUrl, setLinkedinUrl] = useState("");
+  const [saving, setSaving] = useState(false);
 
-  // Stage 3 live 4-step generation progress
-  const [genStep, setGenStep] = useState(1);
-  const [doneSteps, setDoneSteps] = useState<number[]>([]);
-  const [savingProfileOnly, setSavingProfileOnly] = useState(false);
+  const hydrateFromGraph = (graph: ParsedGraph) => {
+    setParsedGraph(graph);
+    const c = graph.contact;
+    if (c?.full_name?.trim()) setFullName(c.full_name.trim());
+    if (c?.phone?.trim()) setPhone(c.phone.trim());
+    if (c?.location?.trim()) setLocation(c.location.trim());
+    if (c?.github_url?.trim()) setGithubUrl(c.github_url.trim());
+    if (c?.linkedin_url?.trim()) setLinkedinUrl(c.linkedin_url.trim());
+    const latestRole = graph.work_experiences?.[0]?.title?.trim();
+    if (latestRole) setHeadline(latestRole);
+  };
 
-  // Sync autofilled role when parsedGraph updates
   useEffect(() => {
-    if (!parsedGraph) return;
-    const latestRole = parsedGraph.work_experiences?.[0]?.title?.trim();
-    if (latestRole && !targetRole) {
-      setTargetRole(latestRole);
+    if (initialFullName && !fullName) {
+      setFullName(initialFullName);
     }
-  }, [parsedGraph, targetRole]);
+  }, [initialFullName, fullName]);
 
   useEffect(() => {
-    if (initialGraph && startAtKit) {
-      setParsedGraph(initialGraph);
-      setStage("kit");
+    if (initialGraph && startAtReview) {
+      hydrateFromGraph(initialGraph);
+      setStage("review");
     }
-  }, [initialGraph, startAtKit]);
+  }, [initialGraph, startAtReview]);
 
   if (!open) return null;
-
-  const displayName = parsedGraph?.contact?.full_name?.trim() || initialFullName || userEmail.split("@")[0];
-  const displayHeadline =
-    targetRole.trim() || parsedGraph?.work_experiences?.[0]?.title?.trim() || "Verified Master Profile";
-  const displayContact = [
-    parsedGraph?.contact?.phone?.trim(),
-    parsedGraph?.contact?.location?.trim(),
-  ]
-    .filter(Boolean)
-    .join(" · ");
 
   const skillsCount = parsedGraph?.skills?.length ?? 0;
   const rolesCount = parsedGraph?.work_experiences?.length ?? 0;
   const projectsCount = parsedGraph?.projects?.length ?? 0;
+  const displayName = fullName.trim() || initialFullName || userEmail.split("@")[0];
 
   const runCvUpload = async (file: File, optionalGithub?: string) => {
     setError("");
     setStage("analyzing");
-    setAnalyzePct(22);
+    setAnalyzePct(24);
     setAnalyzeStatus("Extracting text, roles, and verified skills...");
 
     const tick1 = window.setTimeout(() => {
-      setAnalyzePct(58);
+      setAnalyzePct(60);
       setAnalyzeStatus("Building your structured ExperienceGraph...");
-    }, 900);
+    }, 850);
     const tick2 = window.setTimeout(() => {
-      setAnalyzePct(84);
-      setAnalyzeStatus("Autofilling contact details and profile headline...");
-    }, 2000);
+      setAnalyzePct(86);
+      setAnalyzeStatus("Autofilling your contact info and target role...");
+    }, 1850);
 
     try {
       const fd = new FormData();
@@ -200,12 +156,12 @@ export function OnboardingModal({
       window.clearTimeout(tick1);
       window.clearTimeout(tick2);
       setAnalyzePct(100);
-      setParsedGraph(graph);
+      hydrateFromGraph(graph);
+      if (optionalGithub && optionalGithub.trim() && !graph.contact?.github_url) {
+        setGithubUrl(`https://github.com/${optionalGithub.trim()}`);
+      }
 
-      const inferredRole = graph.work_experiences?.[0]?.title?.trim();
-      if (inferredRole) setTargetRole(inferredRole);
-
-      window.setTimeout(() => setStage("kit"), 350);
+      window.setTimeout(() => setStage("review"), 300);
     } catch (err) {
       window.clearTimeout(tick1);
       window.clearTimeout(tick2);
@@ -238,9 +194,10 @@ export function OnboardingModal({
           body: JSON.stringify({ github_username: githubUser.trim() }),
         });
         setAnalyzePct(100);
-        setParsedGraph(graph);
+        hydrateFromGraph(graph);
+        setGithubUrl(`https://github.com/${githubUser.trim()}`);
         setParsedFilename(`github.com/${githubUser.trim()}`);
-        window.setTimeout(() => setStage("kit"), 300);
+        window.setTimeout(() => setStage("review"), 300);
       } catch (err) {
         setStage("import");
         setError(err instanceof Error ? err.message : "Could not sync GitHub profile.");
@@ -250,137 +207,56 @@ export function OnboardingModal({
     setError("Paste your resume text or enter a GitHub username to continue.");
   };
 
-  const applyPreset = (preset: ExampleJobPreset) => {
-    setTargetRole(preset.role);
-    setTargetCompany(preset.company);
-    setJobDescription(preset.jd);
+  const saveAndEnterWorkspace = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
     setError("");
-  };
-
-  const saveProfileAndFinish = async () => {
-    setSavingProfileOnly(true);
-    try {
-      if (targetRole.trim()) {
-        await apiFetch("/api/v1/profile", {
-          method: "PATCH",
-          body: JSON.stringify({ headline: targetRole.trim() }),
-        }).catch(() => undefined);
-      }
-      onCompleted(false);
-    } finally {
-      setSavingProfileOnly(false);
-    }
-  };
-
-  const generateApplicationKit = async () => {
-    const cleanRole = targetRole.trim();
-    const cleanJd = jobDescription.trim();
-    if (cleanRole.length < 2) {
-      setError("Enter a target job title (or click one of the example roles below).");
-      return;
-    }
-    if (cleanJd.length < 20) {
-      setError("Paste a job description (at least 20 characters) or click an example role below.");
-      return;
-    }
-
-    setError("");
-    setStage("generating");
-    setGenStep(1);
-    setDoneSteps([]);
-
-    const selectedTone = TONE_STOPS[toneIndex]?.apiTone || "professional";
-    const company = targetCompany.trim() || "Target Company";
-
-    // Step 1: Autofill profile headline & search preferences
     try {
       await apiFetch("/api/v1/profile", {
         method: "PATCH",
-        body: JSON.stringify({ headline: cleanRole }),
-      }).catch(() => undefined);
-      const prefs = await apiFetch<Record<string, unknown>>("/api/v1/preferences").catch(() => null);
-      if (prefs) {
-        const existingRoles = Array.isArray(prefs.target_roles) ? (prefs.target_roles as string[]) : [];
-        const nextRoles = Array.from(new Set([cleanRole, ...existingRoles])).slice(0, 8);
-        await apiFetch("/api/v1/preferences", {
-          method: "PUT",
-          body: JSON.stringify({ ...prefs, target_roles: nextRoles }),
-        }).catch(() => undefined);
-      }
-    } finally {
-      setDoneSteps([1]);
-      setGenStep(2);
-    }
-
-    // Step 2: Generate tailored 1-page resume kit
-    let createdKitId: string | null = null;
-    try {
-      const kit = await apiFetch<{ id: string }>("/api/v1/kits/tailor", {
-        method: "POST",
         body: JSON.stringify({
-          role: cleanRole,
-          company,
-          job_description: cleanJd,
-          template_name: templateName,
-          tailor_mode: "grounded",
+          full_name: fullName.trim() || undefined,
+          headline: headline.trim() || undefined,
+          phone: phone.trim() || undefined,
+          location: location.trim() || undefined,
+          github_url: githubUrl.trim() || undefined,
+          linkedin_url: linkedinUrl.trim() || undefined,
         }),
       });
-      createdKitId = kit.id;
-      setDoneSteps([1, 2]);
-      setGenStep(3);
-    } catch (err) {
-      setStage("kit");
-      setError(err instanceof Error ? err.message : "Could not generate tailored resume.");
-      return;
-    }
 
-    // Step 3: Generate matching cover letter
-    if (createdKitId) {
-      try {
-        await apiFetch(`/api/v1/kits/${createdKitId}/cover-letter`, {
-          method: "POST",
-          body: JSON.stringify({
-            job_description: cleanJd,
-            tone: selectedTone,
-          }),
-        });
-      } catch {
-        // Non-fatal: resume kit is already created
+      if (headline.trim()) {
+        const prefs = await apiFetch<Record<string, unknown>>("/api/v1/preferences").catch(() => null);
+        if (prefs) {
+          const existingRoles = Array.isArray(prefs.target_roles) ? (prefs.target_roles as string[]) : [];
+          const nextRoles = Array.from(new Set([headline.trim(), ...existingRoles])).slice(0, 8);
+          await apiFetch("/api/v1/preferences", {
+            method: "PUT",
+            body: JSON.stringify({ ...prefs, target_roles: nextRoles }),
+          }).catch(() => undefined);
+        }
       }
-    }
-    setDoneSteps([1, 2, 3]);
-    setGenStep(4);
 
-    // Step 4: Pre-load matching jobs for the workspace
-    try {
-      await apiFetch(`/api/v1/jobs?q=${encodeURIComponent(cleanRole)}&limit=20`);
-    } catch {
-      // Non-fatal
+      onCompleted();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save profile changes.");
+    } finally {
+      setSaving(false);
     }
-    setDoneSteps([1, 2, 3, 4]);
-
-    window.setTimeout(() => {
-      onCompleted(true);
-      router.push("/app/resumes");
-    }, 550);
   };
 
   const step1Active = stage === "import" || stage === "analyzing";
-  const step2Active = stage === "kit" || stage === "generating";
-  const genProgressPct = Math.round((doneSteps.length / 4) * 100);
+  const step2Active = stage === "review";
 
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="SmartResume Quick Setup"
+      aria-label="SmartResume Profile Autofill Setup"
       className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-[#0c0d10]/92 p-4 backdrop-blur-md"
     >
-      {/* Subtle emerald atmospheric glow */}
       <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(ellipse_55%_40%_at_50%_20%,rgba(16,185,129,0.12),transparent_70%)]" />
 
-      {/* Top-right Skip button */}
-      {stage !== "analyzing" && stage !== "generating" && (
+      {stage !== "analyzing" && (
         <button
           type="button"
           onClick={onDismiss}
@@ -392,39 +268,37 @@ export function OnboardingModal({
 
       <div className="relative z-10 my-auto w-full max-w-xl py-8">
         {/* Top 2-Step Pill Stepper */}
-        {stage !== "generating" && (
-          <div className="mb-7 flex items-center justify-center gap-3">
-            <div
-              className={`inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition ${
-                step1Active
-                  ? "border-emerald-400/40 bg-emerald-500/15 text-[#f4f2ec]"
-                  : "border-white/10 bg-white/[0.04] text-emerald-300"
-              }`}
-            >
-              {step2Active ? (
-                <Check className="h-3.5 w-3.5 text-emerald-400" />
-              ) : (
-                <span className="font-mono-code text-[11px] text-emerald-400">1</span>
-              )}
-              <span>Import</span>
-            </div>
-
-            <span className={`h-px w-8 ${step2Active ? "bg-emerald-400/60" : "bg-white/15"}`} />
-
-            <div
-              className={`inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition ${
-                step2Active
-                  ? "border-emerald-400/40 bg-emerald-500/15 text-[#f4f2ec]"
-                  : "border-white/10 bg-white/[0.03] text-zinc-500"
-              }`}
-            >
-              <span className={`font-mono-code text-[11px] ${step2Active ? "text-emerald-400" : "text-zinc-500"}`}>
-                2
-              </span>
-              <span>Application Kit</span>
-            </div>
+        <div className="mb-7 flex items-center justify-center gap-3">
+          <div
+            className={`inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition ${
+              step1Active
+                ? "border-emerald-400/40 bg-emerald-500/15 text-[#f4f2ec]"
+                : "border-white/10 bg-white/[0.04] text-emerald-300"
+            }`}
+          >
+            {step2Active ? (
+              <Check className="h-3.5 w-3.5 text-emerald-400" />
+            ) : (
+              <span className="font-mono-code text-[11px] text-emerald-400">1</span>
+            )}
+            <span>Import CV</span>
           </div>
-        )}
+
+          <span className={`h-px w-8 ${step2Active ? "bg-emerald-400/60" : "bg-white/15"}`} />
+
+          <div
+            className={`inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition ${
+              step2Active
+                ? "border-emerald-400/40 bg-emerald-500/15 text-[#f4f2ec]"
+                : "border-white/10 bg-white/[0.03] text-zinc-500"
+            }`}
+          >
+            <span className={`font-mono-code text-[11px] ${step2Active ? "text-emerald-400" : "text-zinc-500"}`}>
+              2
+            </span>
+            <span>Confirm Profile</span>
+          </div>
+        </div>
 
         {/* ================================================================ */}
         {/* STAGE 1: IMPORT YOUR DATA                                        */}
@@ -435,10 +309,9 @@ export function OnboardingModal({
               Import Your Data
             </h1>
             <p className="mt-2 text-sm text-zinc-400">
-              Upload your latest resume once to autofill your profile, skills, and project history.
+              Upload your latest resume once to autofill your contact details, target role, skills, and projects.
             </p>
 
-            {/* Mode Switcher */}
             <div className="mt-6 inline-flex items-center rounded-full border border-white/10 bg-[#17191d] p-1 text-xs">
               <button
                 type="button"
@@ -493,7 +366,7 @@ export function OnboardingModal({
                     setDragging(false);
                     onFileSelected(e.dataTransfer.files?.[0]);
                   }}
-                  className={`group flex min-h-[250px] cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed p-8 transition ${
+                  className={`group flex min-h-[240px] cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed p-8 transition ${
                     dragging
                       ? "border-emerald-400 bg-emerald-950/35"
                       : "border-emerald-400/25 bg-gradient-to-b from-[#171e1b] to-[#131618] hover:border-emerald-400/55 hover:from-[#1a2420]"
@@ -508,7 +381,6 @@ export function OnboardingModal({
                   <div className="mt-1.5 font-mono-code text-xs text-zinc-400">PDF, DOCX, TXT, or Photo (max 10MB)</div>
                 </div>
 
-                {/* Optional GitHub Enrichment Input */}
                 <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-[#17191d] px-3.5 py-2.5 text-left">
                   <Github className="h-4 w-4 shrink-0 text-zinc-400" />
                   <input
@@ -569,11 +441,9 @@ export function OnboardingModal({
               Analyzing Resume
             </h2>
             <p className="mx-auto mt-2.5 max-w-md text-sm text-zinc-400">
-              We are parsing your resume into a verified Master Profile so every future application stays accurate and
-              fits cleanly on 1 page.
+              We are parsing your resume and autofilling your Master Profile so you never have to re-type your history.
             </p>
 
-            {/* Smooth Progress Bar */}
             <div className="mx-auto mt-7 max-w-md">
               <div className="h-2.5 overflow-hidden rounded-full border border-white/10 bg-[#17191d]">
                 <div
@@ -587,14 +457,13 @@ export function OnboardingModal({
               </div>
             </div>
 
-            {/* Honest Grounding Promise Card */}
             <div className="mx-auto mt-10 max-w-md rounded-2xl border border-white/10 bg-[#17191d]/90 p-6">
               <div className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-400/30">
                 <ShieldCheck className="h-5 w-5" />
               </div>
               <p className="mt-4 text-sm leading-relaxed text-zinc-200">
                 Every tailored bullet, skill, and metric traces directly back to your parsed CV. Missing requirements
-                are flagged in an honest gap list instead of invented on your resume.
+                are flagged honestly instead of invented on your resume.
               </p>
               <div className="mt-4 flex flex-wrap items-center justify-center gap-2 font-mono-code text-[10px] text-zinc-400">
                 <span className="rounded-full border border-white/10 px-2.5 py-1">Zero fabricated skills</span>
@@ -606,43 +475,37 @@ export function OnboardingModal({
         )}
 
         {/* ================================================================ */}
-        {/* STAGE 2: WHAT ROLE ARE YOU APPLYING FOR? (AUTOFILLED KIT SETUP)  */}
+        {/* STAGE 2: REVIEW & CONFIRM AUTOFILLED PROFILE                     */}
         {/* ================================================================ */}
-        {stage === "kit" && (
-          <div>
+        {stage === "review" && (
+          <form onSubmit={saveAndEnterWorkspace}>
             <div className="text-center">
               <h2 className="font-display text-3xl font-bold tracking-[-0.03em] text-[#f4f2ec] sm:text-4xl">
-                What role are you applying for?
+                Confirm your autofilled profile
               </h2>
               <p className="mt-2 text-sm text-zinc-400">
-                Review your autofilled profile, enter your target role, and paste a job description to build your first
-                Application Kit.
+                We filled these details from your CV. Tweak anything below and jump straight into your workspace.
               </p>
             </div>
 
             <div className="mt-6 rounded-2xl border border-emerald-400/20 bg-gradient-to-b from-[#17211d] via-[#15181b] to-[#131518] p-5 shadow-2xl sm:p-6">
-              {/* Autofilled Resume Preview Card */}
-              <div className="flex items-center justify-between text-xs font-semibold text-[#f4f2ec]">
-                <span>Your Autofilled Resume</span>
-                <button
-                  type="button"
-                  onClick={() => setStage("import")}
-                  className="font-mono-code text-[10px] font-medium text-emerald-300 hover:underline"
-                >
-                  Re-upload CV
-                </button>
-              </div>
-
-              <div className="relative mt-2.5 rounded-xl border border-white/12 bg-[#111316]/90 p-4">
+              {/* Parsed CV Summary Strip */}
+              <div className="relative rounded-xl border border-white/12 bg-[#111316]/90 p-4">
                 <span className="absolute right-3 top-3 inline-flex h-5 w-5 items-center justify-center rounded-full bg-emerald-500/20 text-emerald-300">
                   <CheckCircle2 className="h-4 w-4" />
                 </span>
-                <div className="flex flex-wrap items-start justify-between gap-2 pr-7">
+                <div className="flex flex-wrap items-center justify-between gap-2 pr-7">
                   <div>
                     <div className="text-sm font-bold text-[#f4f2ec]">{displayName}</div>
-                    <div className="text-xs text-zinc-400">{displayHeadline}</div>
+                    <div className="text-xs text-zinc-400">{headline.trim() || "Master Profile Imported"}</div>
                   </div>
-                  {displayContact && <div className="font-mono-code text-[11px] text-zinc-400">{displayContact}</div>}
+                  <button
+                    type="button"
+                    onClick={() => setStage("import")}
+                    className="font-mono-code text-[10px] font-medium text-emerald-300 hover:underline"
+                  >
+                    Re-upload CV
+                  </button>
                 </div>
                 <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-white/8 pt-2.5 font-mono-code text-[10px] text-emerald-300">
                   <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/15 px-2 py-0.5">
@@ -654,111 +517,82 @@ export function OnboardingModal({
                 </div>
               </div>
 
-              {/* Target Role & Optional Company */}
-              <div className="mt-5 grid gap-3 sm:grid-cols-2">
+              {/* Autofilled Editable Profile Fields */}
+              <div className="mt-5 grid gap-3.5 sm:grid-cols-2">
                 <div>
-                  <label className="text-xs font-semibold text-[#f4f2ec]">Job Title</label>
+                  <label className="text-xs font-semibold text-[#f4f2ec]">Full Name</label>
                   <input
-                    value={targetRole}
-                    onChange={(e) => setTargetRole(e.target.value)}
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    placeholder="Alex Rivera"
+                    className="mt-1.5 w-full rounded-xl border border-white/12 bg-[#111316] px-3.5 py-2 text-sm text-[#f4f2ec] placeholder:text-zinc-500 focus:border-emerald-400/60 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-[#f4f2ec]">Target Role / Headline</label>
+                  <input
+                    value={headline}
+                    onChange={(e) => setHeadline(e.target.value)}
                     placeholder="e.g. Backend Software Engineer"
-                    className="mt-1.5 w-full rounded-xl border border-white/12 bg-[#111316] px-3.5 py-2.5 text-sm text-[#f4f2ec] placeholder:text-zinc-500 focus:border-emerald-400/60 focus:outline-none"
+                    className="mt-1.5 w-full rounded-xl border border-white/12 bg-[#111316] px-3.5 py-2 text-sm text-[#f4f2ec] placeholder:text-zinc-500 focus:border-emerald-400/60 focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="text-xs font-semibold text-[#f4f2ec]">Company (Optional)</label>
+                  <label className="text-xs font-semibold text-[#f4f2ec]">Phone</label>
                   <input
-                    value={targetCompany}
-                    onChange={(e) => setTargetCompany(e.target.value)}
-                    placeholder="e.g. Stripe, Databricks"
-                    className="mt-1.5 w-full rounded-xl border border-white/12 bg-[#111316] px-3.5 py-2.5 text-sm text-[#f4f2ec] placeholder:text-zinc-500 focus:border-emerald-400/60 focus:outline-none"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    placeholder="(604) 555-0192"
+                    className="mt-1.5 w-full rounded-xl border border-white/12 bg-[#111316] px-3.5 py-2 text-sm text-[#f4f2ec] placeholder:text-zinc-500 focus:border-emerald-400/60 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-[#f4f2ec]">Location</label>
+                  <input
+                    value={location}
+                    onChange={(e) => setLocation(e.target.value)}
+                    placeholder="Vancouver, BC"
+                    className="mt-1.5 w-full rounded-xl border border-white/12 bg-[#111316] px-3.5 py-2 text-sm text-[#f4f2ec] placeholder:text-zinc-500 focus:border-emerald-400/60 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-[#f4f2ec]">GitHub URL</label>
+                  <input
+                    value={githubUrl}
+                    onChange={(e) => setGithubUrl(e.target.value)}
+                    placeholder="https://github.com/username"
+                    className="mt-1.5 w-full rounded-xl border border-white/12 bg-[#111316] px-3.5 py-2 text-xs text-[#f4f2ec] placeholder:text-zinc-500 focus:border-emerald-400/60 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-[#f4f2ec]">LinkedIn URL</label>
+                  <input
+                    value={linkedinUrl}
+                    onChange={(e) => setLinkedinUrl(e.target.value)}
+                    placeholder="https://linkedin.com/in/username"
+                    className="mt-1.5 w-full rounded-xl border border-white/12 bg-[#111316] px-3.5 py-2 text-xs text-[#f4f2ec] placeholder:text-zinc-500 focus:border-emerald-400/60 focus:outline-none"
                   />
                 </div>
               </div>
 
-              {/* Job Description */}
+              {/* Quick Target Role Chips */}
               <div className="mt-4">
-                <label className="text-xs font-semibold text-[#f4f2ec]">Job Description for Application Kit</label>
-                <textarea
-                  rows={4}
-                  value={jobDescription}
-                  onChange={(e) => setJobDescription(e.target.value)}
-                  placeholder="Paste the job description here (or click one of the example roles below)..."
-                  className="mt-1.5 w-full rounded-xl border border-white/12 bg-[#111316] p-3.5 text-xs leading-relaxed text-[#f4f2ec] placeholder:text-zinc-500 focus:border-emerald-400/60 focus:outline-none"
-                />
-              </div>
-
-              {/* Quick Example Jobs */}
-              <div className="mt-3">
-                <div className="text-[11px] font-medium text-zinc-400">Or click an example role to autofill:</div>
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  {EXAMPLE_JOBS.map((preset) => (
+                <div className="text-[11px] font-medium text-zinc-400">Quick target role presets:</div>
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {QUICK_TARGET_ROLES.map((role) => (
                     <button
-                      key={preset.label}
+                      key={role}
                       type="button"
-                      onClick={() => applyPreset(preset)}
-                      className="rounded-full border border-white/10 bg-white/[0.05] px-3 py-1 text-[11px] font-medium text-zinc-200 transition hover:border-emerald-400/40 hover:bg-emerald-500/15 hover:text-white"
+                      onClick={() => setHeadline(role)}
+                      className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+                        headline === role
+                          ? "border-emerald-400/50 bg-emerald-500/20 text-emerald-200"
+                          : "border-white/10 bg-white/[0.04] text-zinc-300 hover:border-white/20 hover:text-white"
+                      }`}
                     >
-                      {preset.label}
+                      {role}
                     </button>
                   ))}
-                </div>
-              </div>
-
-              {/* Cover Letter Tone Slider + Template Quick Select */}
-              <div className="mt-5 border-t border-white/8 pt-4">
-                <div className="flex items-center justify-between text-[11px]">
-                  <span className="font-semibold text-zinc-200">Cover Letter Tone</span>
-                  <span className="font-mono-code text-emerald-300">{TONE_STOPS[toneIndex].label}</span>
-                </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={TONE_STOPS.length - 1}
-                  step={1}
-                  value={toneIndex}
-                  onChange={(e) => setToneIndex(Number(e.target.value))}
-                  aria-label="Cover letter tone"
-                  className="mt-2.5 h-1.5 w-full cursor-pointer appearance-none rounded-lg bg-white/15 accent-emerald-400"
-                />
-                <div className="mt-1.5 flex justify-between text-[10px] font-medium text-zinc-400">
-                  {TONE_STOPS.map((s, idx) => (
-                    <button
-                      key={s.label}
-                      type="button"
-                      onClick={() => setToneIndex(idx)}
-                      className={idx === toneIndex ? "text-emerald-300" : "hover:text-zinc-200"}
-                    >
-                      {s.label}
-                    </button>
-                  ))}
-                </div>
-
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[11px] font-semibold text-zinc-300">1-Page Template</span>
-                  <div className="flex flex-wrap gap-1">
-                    {(
-                      [
-                        ["latex_swe", "LaTeX SWE"],
-                        ["harvard", "Harvard"],
-                        ["modern", "Modern"],
-                        ["classic", "Classic"],
-                      ] as const
-                    ).map(([id, label]) => (
-                      <button
-                        key={id}
-                        type="button"
-                        onClick={() => setTemplateName(id)}
-                        className={`rounded-md px-2.5 py-1 text-[10px] font-semibold transition ${
-                          templateName === id
-                            ? "bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-400/40"
-                            : "bg-white/5 text-zinc-400 hover:text-zinc-200"
-                        }`}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
                 </div>
               </div>
 
@@ -769,99 +603,22 @@ export function OnboardingModal({
               )}
             </div>
 
-            {/* Bottom Actions */}
-            <div className="mt-5 flex flex-col items-center gap-2.5 sm:flex-row sm:justify-center">
+            <div className="mt-5 flex justify-center">
               <button
-                type="button"
-                onClick={generateApplicationKit}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#f4f2ec] px-8 py-3 text-sm font-semibold text-[#111214] shadow-lg transition hover:bg-white sm:w-auto"
+                type="submit"
+                disabled={saving}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#f4f2ec] px-8 py-3 text-sm font-semibold text-[#111214] shadow-lg transition hover:bg-white disabled:opacity-50 sm:w-auto"
               >
-                <Sparkles className="h-4 w-4" />
-                Generate Application Kit
-              </button>
-              <button
-                type="button"
-                disabled={savingProfileOnly}
-                onClick={saveProfileAndFinish}
-                className="inline-flex w-full items-center justify-center rounded-xl border border-white/12 bg-white/[0.04] px-5 py-3 text-xs font-medium text-zinc-300 transition hover:bg-white/10 hover:text-white disabled:opacity-50 sm:w-auto"
-              >
-                {savingProfileOnly ? "Saving..." : "Save Profile Only & Go to Dashboard"}
+                {saving ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" /> Saving profile...
+                  </>
+                ) : (
+                  "Save & Enter Workspace"
+                )}
               </button>
             </div>
-          </div>
-        )}
-
-        {/* ================================================================ */}
-        {/* STAGE 3: GENERATING YOUR APPLICATION KIT (4 LIVE STEPS)          */}
-        {/* ================================================================ */}
-        {stage === "generating" && (
-          <div className="text-center">
-            <div className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/30 bg-emerald-500/15 px-3.5 py-1 text-xs font-semibold text-emerald-300">
-              <Sparkles className="h-3.5 w-3.5" />
-              SmartResume is crafting your kit
-            </div>
-            <h2 className="mt-4 font-display text-3xl font-bold tracking-[-0.03em] text-[#f4f2ec] sm:text-4xl">
-              Generating your application kit
-            </h2>
-            <p className="mt-2 text-sm text-zinc-400">This usually takes about 15 to 25 seconds</p>
-
-            <div className="mt-7 rounded-2xl border border-emerald-400/20 bg-gradient-to-b from-[#17211d] to-[#131518] p-7 shadow-2xl">
-              <div className="mx-auto inline-flex h-12 w-12 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-300">
-                <Loader2 className="h-6 w-6 animate-spin" />
-              </div>
-
-              <div className="mt-4 text-sm font-semibold text-[#f4f2ec]">
-                {genStep === 1 && "Saving your target role & preferences"}
-                {genStep === 2 && "Tailoring your grounded 1-page resume"}
-                {genStep === 3 && "Drafting your formal cover letter"}
-                {genStep === 4 && "Finding matching live jobs"}
-              </div>
-
-              <div className="mt-5 h-2 overflow-hidden rounded-full bg-white/10">
-                <div
-                  className="h-full rounded-full bg-gradient-to-r from-indigo-500 via-emerald-400 to-teal-300 transition-all duration-500"
-                  style={{ width: `${Math.max(18, genProgressPct)}%` }}
-                />
-              </div>
-              <div className="mt-2 text-left font-mono-code text-[11px] text-zinc-400">
-                Step {Math.min(4, genStep)} of 4
-              </div>
-
-              <div className="mt-5 grid gap-2.5 text-left text-xs sm:grid-cols-2">
-                {[
-                  { id: 1, label: "Autofilling profile & preferences" },
-                  { id: 2, label: "Generating 1-page tailored resume" },
-                  { id: 3, label: "Generating formal cover letter" },
-                  { id: 4, label: "Finding matching live jobs" },
-                ].map((item) => {
-                  const done = doneSteps.includes(item.id);
-                  const current = genStep === item.id && !done;
-                  return (
-                    <div
-                      key={item.id}
-                      className={`flex items-center gap-2 ${
-                        done ? "text-emerald-300" : current ? "font-semibold text-[#f4f2ec]" : "text-zinc-500"
-                      }`}
-                    >
-                      {done ? (
-                        <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
-                      ) : current ? (
-                        <Loader2 className="h-4 w-4 shrink-0 animate-spin text-emerald-300" />
-                      ) : (
-                        <span className="inline-block h-4 w-4 shrink-0 rounded-full border border-white/20" />
-                      )}
-                      <span>{item.label}</span>
-                    </div>
-                  );
-                })}
-              </div>
-
-              <div className="mt-6 flex items-center justify-center gap-1.5 border-t border-white/8 pt-4 text-[11px] text-zinc-400">
-                <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
-                <span>Your data is processed securely and grounded in your real CV.</span>
-              </div>
-            </div>
-          </div>
+          </form>
         )}
       </div>
     </div>
