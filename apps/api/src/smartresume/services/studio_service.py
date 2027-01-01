@@ -626,10 +626,9 @@ class StudioService:
 
         pdf_bytes, _, _ = await self.render_kit_artifact(kit, "pdf")
         docx_bytes, _, _ = await self.render_kit_artifact(kit, "docx")
-        cl_pdf_bytes, _, _ = self.render_cover_letter_artifact(kit, "pdf")
-        cl_docx_bytes, _, _ = self.render_cover_letter_artifact(kit, "docx")
-
-        contact = kit.ai_json.get("contact") or await self._contact_dict(user)
+        contact = (kit.ai_json or {}).get("contact") or await self._contact_dict(user)
+        cl_pdf_bytes, _, _ = self.render_cover_letter_artifact(kit, "pdf", contact_override=contact)
+        cl_docx_bytes, _, _ = self.render_cover_letter_artifact(kit, "docx", contact_override=contact)
         role = kit.ai_json.get("role", "Role")
         company = kit.ai_json.get("company", "Company")
         payload = TailoredResumePayload.model_validate(kit.ai_json["payload"])
@@ -823,23 +822,43 @@ class StudioService:
         self,
         kit: ApplicationKit,
         fmt: Literal["pdf", "docx", "txt", "html"],
+        contact_override: dict[str, str] | None = None,
     ) -> tuple[bytes, str, str]:
         body = (kit.cover_letter_text or "").strip()
         if not body:
             raise ValueError("No cover letter generated for this kit yet.")
-        role = (kit.ai_json or {}).get("role", "")
-        company = (kit.ai_json or {}).get("company", "")
+        ai_json = kit.ai_json or {}
+        role = ai_json.get("role", "")
+        company = ai_json.get("company", "")
+        contact = contact_override or ai_json.get("contact") or None
+        tpl = kit.template_name or "latex_swe"
+        style_options = ai_json.get("style_options") or None
         if fmt == "pdf":
-            return render_cover_letter_pdf(body), "application/pdf", "cover_letter.pdf"
+            return (
+                render_cover_letter_pdf(body, contact=contact, template_name=tpl, style_options=style_options),
+                "application/pdf",
+                "cover_letter.pdf",
+            )
         if fmt == "docx":
             return (
-                render_cover_letter_docx(body),
+                render_cover_letter_docx(body, contact=contact, template_name=tpl, style_options=style_options),
                 "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                 "cover_letter.docx",
             )
         if fmt == "txt":
             return body.encode("utf-8"), "text/plain; charset=utf-8", "cover_letter.txt"
-        return render_cover_letter_html(body, role=role, company=company).encode("utf-8"), "text/html; charset=utf-8", "cover_letter.html"
+        return (
+            render_cover_letter_html(
+                body,
+                role=role,
+                company=company,
+                contact=contact,
+                template_name=tpl,
+                style_options=style_options,
+            ).encode("utf-8"),
+            "text/html; charset=utf-8",
+            "cover_letter.html",
+        )
 
     async def toggle_hosted_resume(
         self,

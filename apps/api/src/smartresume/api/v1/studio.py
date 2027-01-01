@@ -477,9 +477,11 @@ async def download_kit_cover_letter(
     kit = res.scalar_one_or_none()
     if kit is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Application kit not found.")
+    svc = StudioService(session, storage, router_ai)
+    contact = (kit.ai_json or {}).get("contact") or await svc._contact_dict(current_user)
     try:
-        content, media_type, filename = StudioService(session, storage, router_ai).render_cover_letter_artifact(
-            kit, fmt
+        content, media_type, filename = svc.render_cover_letter_artifact(
+            kit, fmt, contact_override=contact
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc

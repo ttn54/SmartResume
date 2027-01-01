@@ -592,3 +592,53 @@ def test_github_enricher_and_validator_block_mako_and_future_dates() -> None:
     assert "Technical Skills" not in cleaned.skills_by_category
     assert "Mako" not in cleaned.projects[0].tech_stack
     assert cleaned.projects[0].date == "Nov 2026 - Present"
+
+
+def test_cover_letter_renders_matching_resume_header_in_html_pdf_and_docx() -> None:
+    from docx import Document
+
+    from smartresume.documents.renderer import (
+        render_cover_letter_docx,
+        render_cover_letter_html,
+        render_cover_letter_pdf,
+    )
+
+    contact = {
+        "full_name": "Zen Nguyen",
+        "phone": "(672) 673-2613",
+        "email": "ttn54@sfu.ca",
+        "linkedin_url": "https://linkedin.com/in/zennguyen1305",
+        "github_url": "https://github.com/ttn54",
+        "portfolio_url": "https://zennguyen.me",
+    }
+    body = (
+        "January 1, 2027\n\n"
+        "Hiring Manager\nMetanoya Marketing\nRemote, Canada\n\n"
+        "Re: Software Developer Intern - AI & Integrations\n\n"
+        "Dear Hiring Manager,\n\n"
+        "I am excited to apply for the Software Developer Intern role.\n\n"
+        "Sincerely,\n\nZen Nguyen"
+    )
+
+    html = render_cover_letter_html(body, role="SWE Intern", company="Metanoya", contact=contact, template_name="latex_swe")
+    assert "<h1>Zen Nguyen</h1>" in html
+    assert 'href="mailto:ttn54@sfu.ca"' in html
+    assert ">linkedin.com/in/zennguyen1305</a>" in html
+    assert ">github.com/ttn54</a>" in html
+    assert ">zennguyen.me</a>" in html
+
+    pdf_bytes = render_cover_letter_pdf(body, contact=contact, template_name="latex_swe")
+    with pdfplumber.open(io.BytesIO(pdf_bytes)) as pdf:
+        assert len(pdf.pages) == 1
+        text = pdf.pages[0].extract_text() or ""
+        assert "Zen Nguyen" in text
+        assert "(672) 673-2613" in text
+        assert "ttn54@sfu.ca" in text
+        assert "linkedin.com/in/zennguyen1305" in text
+        assert "zennguyen.me" in text
+
+    docx_bytes = render_cover_letter_docx(body, contact=contact, template_name="latex_swe")
+    doc = Document(io.BytesIO(docx_bytes))
+    full_docx_text = "\n".join(p.text for p in doc.paragraphs)
+    assert "Zen Nguyen" in full_docx_text
+    assert "(672) 673-2613 | ttn54@sfu.ca | linkedin.com/in/zennguyen1305 | github.com/ttn54 | zennguyen.me" in full_docx_text

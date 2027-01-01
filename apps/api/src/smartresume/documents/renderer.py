@@ -1153,29 +1153,42 @@ _COVER_LETTER_HTML_TEMPLATE = """<!DOCTYPE html>
 <meta name="color-scheme" content="light" />
 <title>Cover Letter - {{ role }} at {{ company }}</title>
 <style>
-  @page { size: letter; margin: 0.85in 0.9in; }
+  @page { size: letter; margin: 0.65in 0.8in; }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { background: #ffffff; color: #111827; }
   body {
-    font-family: 'Times New Roman', Georgia, serif;
-    font-size: 11pt;
-    line-height: 1.55;
+    font-family: {{ style.font }};
+    font-size: 10.6pt;
+    line-height: 1.5;
     max-width: 816px;
     min-height: 1056px;
     margin: 0 auto;
-    padding: 64px 74px 48px;
+    padding: 42px 62px 40px;
+    border-top: {{ style.top_bar }};
     display: flex;
     flex-direction: column;
     justify-content: space-between;
   }
+  header {
+    text-align: {{ style.header_align }};
+    margin-bottom: 20px;
+    background: {{ style.header_bg }};
+    padding: {{ style.header_pad }};
+    border-radius: {{ style.header_radius }};
+    {{ header_divider }}
+  }
+  h1 { font-size: {{ style.h1_size }}; color: {{ style.accent }}; letter-spacing: -0.02em; line-height: 1.15; }
+  .contact { font-size: 9pt; color: #475569; margin-top: 3px; }
+  .contact a { color: inherit; text-decoration: none; border-bottom: 1px solid #cbd5e1; }
+  .contact a:hover { color: {{ style.accent }}; border-bottom-color: {{ style.accent }}; }
   .letter-body { flex: 1; }
-  .block { margin-bottom: 14px; white-space: pre-line; }
-  .block.re-line { font-weight: 600; margin-top: 6px; margin-bottom: 16px; }
+  .block { margin-bottom: 13px; white-space: pre-line; }
+  .block.re-line { font-weight: 600; margin-top: 4px; margin-bottom: 14px; }
   .page-num {
     text-align: center;
     font-size: 9.5pt;
     color: #475569;
-    margin-top: 28px;
+    margin-top: 22px;
   }
   @media print {
     body { padding: 0; min-height: auto; max-width: none; }
@@ -1184,6 +1197,19 @@ _COVER_LETTER_HTML_TEMPLATE = """<!DOCTYPE html>
 </head>
 <body>
   <div class="letter-body">
+    {% if has_header %}
+    <header>
+      <h1>{{ contact.full_name or 'Candidate Name' }}</h1>
+      {% if contact_items %}
+      <div class="contact">
+        {%- for label, href in contact_items -%}
+          {%- if not loop.first %} | {% endif -%}
+          {%- if href -%}<a href="{{ href }}" target="_blank" rel="noreferrer">{{ label }}</a>{%- else -%}{{ label }}{%- endif -%}
+        {%- endfor -%}
+      </div>
+      {% endif %}
+    </header>
+    {% endif %}
     {% for block in blocks %}
     <p class="block{% if block.startswith('Re:') %} re-line{% endif %}">{{ block }}</p>
     {% endfor %}
@@ -1194,20 +1220,100 @@ _COVER_LETTER_HTML_TEMPLATE = """<!DOCTYPE html>
 """
 
 
-def render_cover_letter_html(body: str, role: str = "", company: str = "") -> str:
+def render_cover_letter_html(
+    body: str,
+    role: str = "",
+    company: str = "",
+    contact: dict[str, str] | None = None,
+    template_name: str = "latex_swe",
+    style_options: dict[str, object] | None = None,
+) -> str:
     clean_body = _scrub_em_dash(body)
     blocks = [b.strip() for b in re.split(r"\n\s*\n", clean_body.strip()) if b.strip()]
+    style = dict(_TEMPLATE_STYLES.get(template_name, _TEMPLATE_STYLES["latex_swe"]))
+    opts = style_options or {}
+    accent = str(opts.get("accent_color") or "").strip()
+    if re.fullmatch(r"#[0-9a-fA-F]{6}", accent):
+        style["accent"] = accent
+        if template_name == "modern":
+            style["header_border"] = f"border-left: 5px solid {accent};"
+        elif template_name == "classic":
+            style["header_border"] = f"border-bottom: 2px solid {accent};"
+            style["top_bar"] = f"4px solid {accent}"
+
+    contact_dict = contact or {}
+    c_items = _contact_items(contact_dict)
+    has_header = bool((contact_dict.get("full_name") or "").strip() or c_items)
+    if style.get("header_border") and style["header_border"] != "none":
+        header_divider = style["header_border"]
+    else:
+        header_divider = f"padding-bottom: 10px; border-bottom: 1px solid {style['accent']};"
+
     tpl = _jinja.from_string(_COVER_LETTER_HTML_TEMPLATE)
-    return _scrub_em_dash(tpl.render(blocks=blocks, role=role, company=company))
+    return _scrub_em_dash(
+        tpl.render(
+            blocks=blocks,
+            role=role,
+            company=company,
+            contact=contact_dict,
+            contact_items=c_items,
+            has_header=has_header,
+            style=style,
+            header_divider=header_divider,
+        )
+    )
 
 
-def render_cover_letter_docx(body: str) -> bytes:
+def render_cover_letter_docx(
+    body: str,
+    contact: dict[str, str] | None = None,
+    template_name: str = "latex_swe",
+    style_options: dict[str, object] | None = None,
+) -> bytes:
     doc = Document()
     for sec in doc.sections:
-        sec.top_margin = Inches(0.75)
-        sec.bottom_margin = Inches(0.75)
-        sec.left_margin = Inches(0.85)
-        sec.right_margin = Inches(0.85)
+        sec.top_margin = Inches(0.6)
+        sec.bottom_margin = Inches(0.65)
+        sec.left_margin = Inches(0.8)
+        sec.right_margin = Inches(0.8)
+
+    use_serif = template_name in {"latex_swe", "harvard"}
+    font_name = "Georgia" if template_name == "latex_swe" else ("Times New Roman" if template_name == "harvard" else "Calibri")
+    accent_hex_map = {"latex_swe": "0F172A", "harvard": "111111", "modern": "4F46E5", "classic": "334155"}
+    opts = style_options or {}
+    custom_rgb = _parse_hex_rgb(str(opts.get("accent_color") or ""))
+    accent_hex = (
+        f"{custom_rgb[0]:02X}{custom_rgb[1]:02X}{custom_rgb[2]:02X}"
+        if custom_rgb
+        else accent_hex_map.get(template_name, "0F172A")
+    )
+    accent_rgb = RGBColor.from_string(accent_hex)
+
+    contact_dict = contact or {}
+    c_items = _contact_items(contact_dict)
+    has_header = bool((contact_dict.get("full_name") or "").strip() or c_items)
+    if has_header:
+        p_name = doc.add_paragraph()
+        p_name.alignment = WD_ALIGN_PARAGRAPH.CENTER if use_serif else WD_ALIGN_PARAGRAPH.LEFT
+        p_name.paragraph_format.space_before = Pt(0)
+        p_name.paragraph_format.space_after = Pt(2)
+        r_name = p_name.add_run(_scrub_em_dash(contact_dict.get("full_name") or "Candidate Name"))
+        r_name.bold = True
+        r_name.font.name = font_name
+        r_name.font.size = Pt(18)
+        r_name.font.color.rgb = accent_rgb
+
+        p_contact = doc.add_paragraph()
+        p_contact.alignment = WD_ALIGN_PARAGRAPH.CENTER if use_serif else WD_ALIGN_PARAGRAPH.LEFT
+        p_contact.paragraph_format.space_before = Pt(0)
+        p_contact.paragraph_format.space_after = Pt(12)
+        if c_items:
+            r_contact = p_contact.add_run(" | ".join(label for label, _ in c_items))
+            r_contact.font.name = font_name
+            r_contact.font.size = Pt(9.2)
+            r_contact.font.color.rgb = RGBColor(71, 85, 105)
+        _set_paragraph_bottom_border(p_contact, accent_hex)
+
     clean_body = _scrub_em_dash(body)
     blocks = [b.strip() for b in re.split(r"\n\s*\n", clean_body.strip()) if b.strip()]
     for block in blocks:
@@ -1216,8 +1322,8 @@ def render_cover_letter_docx(body: str) -> bytes:
         p.paragraph_format.space_after = Pt(8)
         p.paragraph_format.line_spacing = 1.15
         for run in p.runs:
-            run.font.name = "Times New Roman"
-            run.font.size = Pt(11)
+            run.font.name = font_name if has_header else "Times New Roman"
+            run.font.size = Pt(10.5 if has_header else 11)
             if block.startswith("Re:"):
                 run.bold = True
     buf = io.BytesIO()
@@ -1225,27 +1331,137 @@ def render_cover_letter_docx(body: str) -> bytes:
     return buf.getvalue()
 
 
-def render_cover_letter_pdf(body: str) -> bytes:
-    """Render a formal, crisp 1-page Times New Roman business cover letter PDF matching standard co-op/SWE format."""
-    blocks = [b.strip() for b in re.split(r"\n\s*\n", body.strip()) if b.strip()]
+def render_cover_letter_pdf(
+    body: str,
+    contact: dict[str, str] | None = None,
+    template_name: str = "latex_swe",
+    style_options: dict[str, object] | None = None,
+) -> bytes:
+    """Render a formal, crisp 1-page business cover letter PDF with optional matching resume letterhead."""
+    clean_body = _scrub_em_dash(body)
+    blocks = [b.strip() for b in re.split(r"\n\s*\n", clean_body.strip()) if b.strip()]
 
-    # Adaptive 1-page profiles (standard 11pt -> compact 10pt -> tight 9.4pt if long)
+    contact_dict = contact or {}
+    c_items = _contact_items(contact_dict)
+    has_header = bool((contact_dict.get("full_name") or "").strip() or c_items)
+
+    use_serif = template_name in {"latex_swe", "harvard"}
+    opts = style_options or {}
+    accent_map = {
+        "latex_swe": (15, 23, 42),
+        "harvard": (17, 17, 17),
+        "modern": (79, 70, 229),
+        "classic": (51, 65, 85),
+    }
+    accent = _parse_hex_rgb(str(opts.get("accent_color") or "")) or accent_map.get(template_name, (15, 23, 42))
+
+    # Adaptive 1-page profiles: (margin_x, margin_y, name_pt, font_pt, line_h, para_gap)
     profiles = [
-        (68.0, 62.0, 11.0, 16.5, 11.0),
-        (60.0, 52.0, 10.4, 15.0, 9.5),
-        (54.0, 44.0, 9.8, 13.8, 8.0),
-        (48.0, 38.0, 9.2, 12.8, 6.5),
+        (60.0, 44.0, 20.0, 10.6, 15.6, 10.0),
+        (56.0, 40.0, 19.0, 10.2, 14.6, 9.0),
+        (52.0, 36.0, 18.0, 9.7, 13.6, 8.0),
+        (48.0, 32.0, 17.5, 9.2, 12.6, 7.0),
+        (44.0, 28.0, 16.5, 8.7, 11.8, 5.5),
     ]
 
     best_bytes = b""
-    for margin_x, margin_y, font_pt, line_h, para_gap in profiles:
+    for margin_x, margin_y, name_pt, font_pt, line_h, para_gap in profiles:
         pdf = FPDF(orientation="P", unit="pt", format="Letter")
         pdf.set_auto_page_break(auto=True, margin=margin_y + 18)
         pdf.set_margins(margin_x, margin_y, margin_x)
         pdf.add_page()
-        font_family, is_unicode = _configure_pdf_fonts(pdf, use_serif=True)
-        pdf.set_text_color(17, 24, 39)
+        font_family, is_unicode = _configure_pdf_fonts(pdf, use_serif=use_serif if has_header else True)
 
+        if has_header:
+            if template_name == "classic":
+                pdf.set_fill_color(*accent)
+                pdf.rect(0, 0, pdf.w, 6, style="F")
+
+            contact_pt = max(8.0, font_pt - 1.2)
+            contact_line_h = max(11.5, line_h - 2.0)
+            pdf.set_font(font_family, "", contact_pt)
+            sep = "  |  "
+            sep_w = pdf.get_string_width(sep)
+            max_contact_w = pdf.epw - (20.0 if template_name == "modern" else 0.0)
+            contact_rows: list[list[tuple[str, str | None]]] = []
+            cur_row: list[tuple[str, str | None]] = []
+            cur_w = 0.0
+            for item in c_items:
+                w_item = pdf.get_string_width(_pdf_text(item[0], is_unicode))
+                needed = w_item if not cur_row else sep_w + w_item
+                if cur_row and cur_w + needed > max_contact_w:
+                    contact_rows.append(cur_row)
+                    cur_row = [item]
+                    cur_w = w_item
+                else:
+                    cur_row.append(item)
+                    cur_w += needed
+            if cur_row:
+                contact_rows.append(cur_row)
+
+            if template_name == "modern":
+                box_y = pdf.get_y() - 4
+                box_h = name_pt + max(1, len(contact_rows)) * contact_line_h + 14
+                pdf.set_fill_color(238, 242, 255)
+                pdf.rect(pdf.l_margin, box_y, pdf.epw, box_h, style="F")
+                pdf.set_fill_color(*accent)
+                pdf.rect(pdf.l_margin, box_y, 4, box_h, style="F")
+                pdf.set_xy(pdf.l_margin + 12, box_y + 5)
+
+            pdf.set_text_color(*accent)
+            pdf.set_font(font_family, "B", name_pt)
+            pdf.cell(
+                0,
+                name_pt + 2,
+                _pdf_text(contact_dict.get("full_name") or "Candidate Name", is_unicode),
+                new_x="LMARGIN",
+                new_y="NEXT",
+                align="C" if use_serif else "L",
+            )
+
+            pdf.set_text_color(51, 65, 85)
+            pdf.set_font(font_family, "", contact_pt)
+            for row_items in contact_rows:
+                total_w = (
+                    sum(pdf.get_string_width(_pdf_text(lbl, is_unicode)) for lbl, _ in row_items)
+                    + sep_w * max(0, len(row_items) - 1)
+                )
+                if use_serif:
+                    start_x = pdf.l_margin + max(0.0, (pdf.epw - total_w) / 2.0)
+                elif template_name == "modern":
+                    start_x = pdf.l_margin + 12
+                else:
+                    start_x = pdf.l_margin
+                pdf.set_x(start_x)
+                for idx_c, (lbl, href) in enumerate(row_items):
+                    if idx_c > 0:
+                        pdf.cell(sep_w, contact_line_h, sep)
+                    safe_lbl = _pdf_text(lbl, is_unicode)
+                    w_lbl = pdf.get_string_width(safe_lbl)
+                    if href:
+                        pdf.cell(w_lbl, contact_line_h, safe_lbl, link=href)
+                    else:
+                        pdf.cell(w_lbl, contact_line_h, safe_lbl)
+                pdf.ln(contact_line_h)
+
+            if template_name == "harvard":
+                y_hdr = pdf.get_y() + 3
+                pdf.set_draw_color(*accent)
+                pdf.set_line_width(1.2)
+                pdf.line(pdf.l_margin, y_hdr, pdf.w - pdf.r_margin, y_hdr)
+                pdf.set_line_width(0.4)
+                pdf.line(pdf.l_margin, y_hdr + 2.5, pdf.w - pdf.r_margin, y_hdr + 2.5)
+                pdf.ln(14)
+            elif template_name == "modern":
+                pdf.ln(14)
+            else:
+                y_hdr = pdf.get_y() + 4
+                pdf.set_draw_color(*accent)
+                pdf.set_line_width(0.9 if template_name == "latex_swe" else 1.2)
+                pdf.line(pdf.l_margin, y_hdr, pdf.w - pdf.r_margin, y_hdr)
+                pdf.ln(14)
+
+        pdf.set_text_color(17, 24, 39)
         for block in blocks:
             is_re = block.startswith("Re:")
             pdf.set_x(pdf.l_margin)
@@ -1262,7 +1478,7 @@ def render_cover_letter_pdf(body: str) -> bytes:
         # Centered footer page number "1" at bottom of page 1
         if pdf.page_no() == 1:
             pdf.set_auto_page_break(auto=False)
-            pdf.set_xy(pdf.l_margin, pdf.h - 36)
+            pdf.set_xy(pdf.l_margin, pdf.h - 34)
             pdf.set_font(font_family, "B", 9.5)
             pdf.set_text_color(71, 85, 105)
             pdf.cell(pdf.epw, 12, "1", align="C")
