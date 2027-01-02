@@ -192,10 +192,13 @@ async def test_free_quota_enforced_and_pro_unlimited(client: AsyncClient) -> Non
 
 
 @pytest.mark.asyncio
-async def test_admin_email_automatically_has_power_plan_and_unlimited_quotas(client: AsyncClient) -> None:
+async def test_admin_email_automatically_has_power_plan_and_unlimited_quotas(
+    client: AsyncClient, test_settings: Settings
+) -> None:
+    test_settings.admin_emails = "admin@smartresume.dev"
     reg = await client.post(
         "/api/v1/auth/register",
-        json={"email": "tat.tung1305@gmail.com", "password": "AdminPassword123!", "full_name": "Tung Admin"},
+        json={"email": "admin@smartresume.dev", "password": "AdminPassword123!", "full_name": "Site Admin"},
     )
     assert reg.status_code == 201
 

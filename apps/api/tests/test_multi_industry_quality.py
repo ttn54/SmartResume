@@ -124,7 +124,7 @@ def test_cid_and_wingdings_cleanup_and_explicit_skill_parsing() -> None:
                 "PROFILE\n"
                 "My legal name is Dat To, I prefer to call by Peter. Dedicated student with strong math skills.\n"
                 "CONTACT\n"
-                "(306)-520 8263 | tat.tung1305@gmail.com | Regina, Saskatchewan\n"
+                "(306)-520 8263 | peter.to@example.com | Regina, Saskatchewan\n"
                 "EDUCATION\n"
                 "Winston Knoll Collegiate 2022 - 2025\n"
                 "High School Diploma\n"

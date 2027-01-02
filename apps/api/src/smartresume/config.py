@@ -33,7 +33,7 @@ class Settings(BaseSettings):
     app_base_url: str = "http://localhost:3000"
     api_base_url: str = "http://localhost:8000"
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
-    admin_emails: str = "tat.tung1305@gmail.com"
+    admin_emails: str = ""
 
     # ── Database ─────────────────────────────────────────────────────────────
     database_url: str = Field(
