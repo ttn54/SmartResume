@@ -235,6 +235,49 @@ async def test_model_router_hybrid_deepseek_strong_and_gemini_fast() -> None:
 
 
 @pytest.mark.asyncio
+async def test_model_router_shares_cooldown_state_via_redis() -> None:
+    from smartresume.ai.router import _RATE_LIMITED_UNTIL
+
+    _RATE_LIMITED_UNTIL.clear()
+    store: dict[str, str] = {}
+
+    class _FakeRedis:
+        async def setex(self, key: str, ttl: int, val: str) -> None:
+            assert ttl > 0
+            store[key] = val
+
+        async def mget(self, keys: list[str]) -> list[str | None]:
+            return [store.get(k) for k in keys]
+
+    cfg = Settings(
+        app_env="test",
+        primary_llm_provider="gemini",
+        gemini_api_key="key-0",
+        gemini_api_key_2="key-1",
+        gemini_api_key_3="",
+        gemini_api_keys="",
+        deepseek_api_key="",
+        default_fast_model="gemini-3.5-flash-lite",
+    )
+    fake_redis = _FakeRedis()
+
+    # Worker 1 records a 429 cooldown on key 0 -> stored in Redis
+    worker1 = ModelRouter(cfg)
+    worker1._redis_override = fake_redis
+    await worker1._async_record_gemini_error_cooldown(0, "gemini-3.5-flash-lite", "429 RESOURCE_EXHAUSTED")
+    assert "sr:llm:cd:0:gemini-3.5-flash-lite" in store
+
+    # Worker 2 (fresh process RAM) sees key 0 cooled down via Redis and picks key 1 first
+    _RATE_LIMITED_UNTIL.clear()
+    worker2 = ModelRouter(cfg)
+    worker2._redis_override = fake_redis
+    attempts = await worker2._async_iter_gemini_attempts(["gemini-3.5-flash-lite"])
+    assert len(attempts) == 1
+    assert attempts[0][0] == 1
+    _RATE_LIMITED_UNTIL.clear()
+
+
+@pytest.mark.asyncio
 async def test_model_router_gemini_504_skips_slow_model_immediately() -> None:
     from smartresume.ai.router import _RATE_LIMITED_UNTIL
 

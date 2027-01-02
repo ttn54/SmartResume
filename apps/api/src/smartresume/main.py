@@ -13,6 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, PlainTextResponse
 
 from smartresume import __version__
+from smartresume.ai.router import close_router_redis
 from smartresume.api.rate_limit import close_rate_limit_redis
 from smartresume.api.v1 import auth, billing, health, inbox, interview, jobs, profile, studio, tools
 from smartresume.config import Settings, settings
@@ -31,6 +32,7 @@ def create_app(cfg: Settings | None = None) -> FastAPI:
         db_manager = init_db_manager(active_cfg)
         logger.info("smartresume_api_starting", env=active_cfg.app_env, version=__version__)
         yield
+        await close_router_redis()
         await close_rate_limit_redis()
         await db_manager.dispose()
         logger.info("smartresume_api_stopped")

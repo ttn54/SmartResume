@@ -26,12 +26,51 @@ _GEMINI_FALLBACK_CASCADE = (
     "gemma-4-31b-it",
 )
 
-# Process-wide cooldown keyed by (key_idx, model_name) so a 429/404/504 instantly fails over
+# Process-wide cooldown keyed by (key_idx, model_name) backed by Redis when available (local RAM fallback)
 _RATE_LIMITED_UNTIL: dict[tuple[int, str], float] = {}
+_ROUTER_REDIS_CLIENTS: dict[str, object] = {}
 _GEMINI_RR_COUNTER = itertools.count()
 _TOTAL_CASCADE_BUDGET_SECONDS = 60.0
 _MAX_CASCADE_ATTEMPTS = 4
 _SINGLE_ATTEMPT_TIMEOUT_SECONDS = 35.0
+
+
+async def close_router_redis() -> None:
+    """Close pooled router Redis clients cleanly on application shutdown."""
+    clients = list(_ROUTER_REDIS_CLIENTS.values())
+    _ROUTER_REDIS_CLIENTS.clear()
+    for client in clients:
+        try:
+            await client.aclose()  # type: ignore[attr-defined]
+        except Exception:
+            pass
+
+
+def _get_router_redis(redis_url: str):
+    client = _ROUTER_REDIS_CLIENTS.get(redis_url)
+    if client is None:
+        import redis.asyncio as aioredis
+
+        client = aioredis.from_url(
+            redis_url,
+            socket_connect_timeout=0.5,
+            socket_timeout=0.5,
+            decode_responses=True,
+        )
+        _ROUTER_REDIS_CLIENTS[redis_url] = client
+    return client
+
+
+def _cooldown_ttl_for_error(err_str: str) -> int:
+    if "404" in err_str or "NOT_FOUND" in err_str:
+        return 3600
+    if "429" in err_str or "RESOURCE_EXHAUSTED" in err_str:
+        return 45
+    if "504" in err_str or "DEADLINE_EXCEEDED" in err_str:
+        return 60
+    if "503" in err_str or "UNAVAILABLE" in err_str:
+        return 30
+    return 0
 
 
 @dataclass(frozen=True)
@@ -58,6 +97,17 @@ class ModelRouter:
         self._openai_client = None
         self._openrouter_client = None
         self._deepseek_client = None
+        self._redis_override = None
+
+    def _cooldown_redis(self):
+        if self._redis_override is not None:
+            return self._redis_override
+        if self.cfg.app_env != "test" and self.cfg.redis_url:
+            try:
+                return _get_router_redis(self.cfg.redis_url)
+            except Exception:
+                return None
+        return None
 
     def _get_gemini(self, api_key: str | None = None):
         if self._gemini_client is not None and api_key in (None, self.cfg.gemini_api_key):
@@ -99,14 +149,33 @@ class ModelRouter:
 
     @staticmethod
     def _record_gemini_error_cooldown(key_idx: int, model_name: str, err_str: str) -> None:
-        if "404" in err_str or "NOT_FOUND" in err_str:
-            _RATE_LIMITED_UNTIL[(key_idx, model_name)] = time.monotonic() + 3600.0
-        elif "429" in err_str or "RESOURCE_EXHAUSTED" in err_str:
-            _RATE_LIMITED_UNTIL[(key_idx, model_name)] = time.monotonic() + 45.0
-        elif "504" in err_str or "DEADLINE_EXCEEDED" in err_str:
-            _RATE_LIMITED_UNTIL[(key_idx, model_name)] = time.monotonic() + 60.0
-        elif "503" in err_str or "UNAVAILABLE" in err_str:
-            _RATE_LIMITED_UNTIL[(key_idx, model_name)] = time.monotonic() + 30.0
+        ttl = _cooldown_ttl_for_error(err_str)
+        if ttl > 0:
+            _RATE_LIMITED_UNTIL[(key_idx, model_name)] = time.monotonic() + float(ttl)
+
+    async def _async_iter_gemini_attempts(self, models: list[str]) -> list[tuple[int, str, str]]:
+        """Filter cooled-down (key, model) pairs using both local RAM and shared Redis across workers."""
+        all_pairs = self._iter_gemini_attempts(models)
+        redis_client = self._cooldown_redis()
+        if redis_client is None or not all_pairs:
+            return all_pairs
+        redis_keys = [f"sr:llm:cd:{k_idx}:{model}" for k_idx, _, model in all_pairs]
+        try:
+            flags = await redis_client.mget(redis_keys)
+            active = [pair for pair, flag in zip(all_pairs, flags, strict=False) if not flag]
+            return active or all_pairs
+        except Exception:
+            return all_pairs
+
+    async def _async_record_gemini_error_cooldown(self, key_idx: int, model_name: str, err_str: str) -> None:
+        self._record_gemini_error_cooldown(key_idx, model_name, err_str)
+        ttl = _cooldown_ttl_for_error(err_str)
+        redis_client = self._cooldown_redis()
+        if ttl > 0 and redis_client is not None:
+            try:
+                await redis_client.setex(f"sr:llm:cd:{key_idx}:{model_name}", ttl, "1")
+            except Exception:
+                pass
 
     def _get_openai(self):
         if self._openai_client is None:
@@ -344,7 +413,7 @@ class ModelRouter:
 
         seen: set[str] = set()
         cascade = [m for m in (model, *_GEMINI_FALLBACK_CASCADE) if not (m in seen or seen.add(m))]
-        attempts = self._iter_gemini_attempts(cascade)[:_MAX_CASCADE_ATTEMPTS]
+        attempts = (await self._async_iter_gemini_attempts(cascade))[:_MAX_CASCADE_ATTEMPTS]
         deadline = time.monotonic() + _TOTAL_CASCADE_BUDGET_SECONDS
 
         last_err: Exception | None = None
@@ -385,7 +454,7 @@ class ModelRouter:
             except Exception as exc:
                 last_err = exc
                 err_str = str(exc)
-                self._record_gemini_error_cooldown(key_idx, candidate, err_str)
+                await self._async_record_gemini_error_cooldown(key_idx, candidate, err_str)
                 if isinstance(exc, TimeoutError) or "504" in err_str or "DEADLINE_EXCEEDED" in err_str:
                     timed_out_models.add(candidate)
                 logger.warning("gemini_cascade_fallback", key_slot=key_idx + 1, model=candidate, error=err_str)
@@ -490,7 +559,7 @@ class ModelRouter:
 
         from google.genai import types as gtypes
 
-        attempts = self._iter_gemini_attempts([self.cfg.embedding_model])[:3]
+        attempts = (await self._async_iter_gemini_attempts([self.cfg.embedding_model]))[:3]
         deadline = time.monotonic() + 30.0
         last_err: Exception | None = None
         for key_idx, api_key, emb_model in attempts:
@@ -514,7 +583,7 @@ class ModelRouter:
                 return [list(emb.values) for emb in resp.embeddings]
             except Exception as exc:
                 last_err = exc
-                self._record_gemini_error_cooldown(key_idx, emb_model, str(exc))
+                await self._async_record_gemini_error_cooldown(key_idx, emb_model, str(exc))
                 logger.warning("gemini_embed_fallback", key_slot=key_idx + 1, model=emb_model, error=str(exc))
                 continue
         assert last_err is not None
@@ -541,7 +610,7 @@ class ModelRouter:
                 for m in (self.select_model("fast"), *_GEMINI_FALLBACK_CASCADE)
                 if "gemini" in m and not (m in seen or seen.add(m))
             ]
-            attempts = self._iter_gemini_attempts(cascade)[:_MAX_CASCADE_ATTEMPTS]
+            attempts = (await self._async_iter_gemini_attempts(cascade))[:_MAX_CASCADE_ATTEMPTS]
             deadline = time.monotonic() + _TOTAL_CASCADE_BUDGET_SECONDS
             last_err: Exception | None = None
             for key_idx, api_key, candidate in attempts:
@@ -567,7 +636,7 @@ class ModelRouter:
                         return txt
                 except Exception as exc:
                     last_err = exc
-                    self._record_gemini_error_cooldown(key_idx, candidate, str(exc))
+                    await self._async_record_gemini_error_cooldown(key_idx, candidate, str(exc))
                     logger.warning("gemini_vision_fallback", key_slot=key_idx + 1, model=candidate, error=str(exc))
             if last_err:
                 raise last_err
