@@ -26,8 +26,8 @@ SmartResume treats a candidate's background as **structured, verifiable data** (
 
 ## What It Does
 
-1. **Structured CV Ingestion & Master Profile (`ExperienceGraph`)** — Upload a PDF, DOCX, or photo of a resume once. SmartResume extracts work history, projects, education, and verified skills into an editable master profile.
-2. **Fact-Grounded Resume & Cover Letter Studio** — Paste any job description to generate a tailored 1-page resume and cover letter with matched/missing skill breakdowns, live multi-template preview, and ATS-selectable PDF, DOCX, or hosted recruiter link (`/r/{slug}`) exports.
+1. **Structured CV Ingestion & 2-Step Autofill Onboarding (`ExperienceGraph`)** — Upload a PDF, DOCX, or photo of a resume once right after signup. SmartResume extracts contact details, work history, projects, education, and verified skills into an editable master profile.
+2. **Fact-Grounded Resume & Matching Cover Letter Studio** — Paste any job description to generate a tailored 1-page resume and formal cover letter sharing the exact same candidate letterhead, with matched/missing skill breakdowns, live multi-template preview, and ATS-selectable PDF, DOCX, or hosted recruiter link (`/r/{slug}`) exports.
 3. **Live Job Discovery & Honest Match Scoring** — Ingests jobs directly from public ATS boards (Greenhouse, Lever, Ashby), normalizes salaries and sponsorship/clearance flags, and scores fit against verified candidate skills.
 4. **Application Tracker, Inbox & Interview Prep** — Tracks application status, surfaces follow-up reminders, and generates role-specific STAR interview practice sessions.
 5. **Zero-Signup Public Tools** — Includes standalone ATS keyword scanning, bullet rewriting, cover letter drafting, and a 60-second instant preview at `/start` and `/tools`.
@@ -47,7 +47,7 @@ flowchart LR
     redis --> worker["ARQ Async Workers (ATS Scout, Matching, Crons)"]
     worker --> pg
 
-    api --> llm["Multi-Provider LLM Router (Gemini / OpenRouter / OpenAI)"]
+    api --> llm["Hybrid LLM Router (DeepSeek Flash + Free Gemini)"]
     api --> stripe["Stripe Checkout, Portal & Webhooks"]
     worker --> ats["Direct ATS APIs (Greenhouse, Lever, Ashby)"]
 ```
@@ -56,12 +56,12 @@ flowchart LR
 
 ## Key Engineering Decisions
 
-- **Resilient Multi-Provider LLM Router (`apps/api/src/smartresume/ai/router.py`):** Routes structured JSON generations across Gemini, OpenRouter, and OpenAI with Pydantic schema validation, round-robin API key rotation, a multi-model fallback cascade, and process-wide `429` rate-limit cooldowns so a single throttled key fails over immediately.
-- **Deterministic Document Pipeline (`apps/api/src/smartresume/documents/renderer.py`):** Renders the same structured resume payload into multi-template HTML previews, ATS-selectable 1-page PDFs (`fpdf2`), native DOCX (`python-docx`), and plain text—avoiding fragile browser-print screenshots.
-- **Production-Grade Billing & Quotas (`apps/api/src/smartresume/services/billing_service.py`):** Integrates Stripe Checkout and Customer Portal with HMAC webhook signature verification, idempotent event deduplication (`stripe_events` table), an immutable double-entry credit ledger (`credit_ledger_entries`), and server-side `402 Payment Required` plan gating.
+- **Hybrid Cost-Optimized LLM Router (`apps/api/src/smartresume/ai/router.py`):** Routes core resume-quality tasks (CV parsing, GitHub bullet synthesis, tailoring, single-bullet rewrites, and formal cover letters) to **DeepSeek Flash**, while routing high-frequency helpers (Interview Coach, Reply Assistant, Answer Library, Vision OCR, embeddings, and no-login public tools) to free **Gemini** keys—backed by Pydantic schema validation, round-robin key rotation, automatic cross-provider failover, and **Redis-shared `429`/`504` cooldowns** across workers.
+- **Deterministic Document Pipeline (`apps/api/src/smartresume/documents/renderer.py`):** Renders the same structured resume and matching cover-letter letterhead into multi-template HTML previews, ATS-selectable 1-page PDFs (`fpdf2`), native DOCX (`python-docx`), and plain text—avoiding fragile browser-print screenshots.
+- **Production-Grade Billing & Quotas (`apps/api/src/smartresume/services/billing_service.py`):** Integrates Stripe Checkout and Customer Portal with HMAC webhook signature verification, idempotent event deduplication (`stripe_events` table), an immutable double-entry credit ledger (`credit_ledger_entries`), and strict server-side `402 Payment Required` quota gating (5 tailored resumes/month on Free Beta; unlimited on Pro).
 - **Direct ATS Ingestion & Normalization (`apps/api/src/smartresume/integrations/ats_collectors.py`):** Pulls structured postings directly from Greenhouse, Lever, and Ashby APIs with URL-hash deduplication, multi-currency salary normalization, and visa/clearance requirement extraction.
 - **Async Background Processing (`apps/api/src/smartresume/worker.py`):** Offloads board scouting, job matching, daily digests, follow-up reminders, and expired token cleanup to Redis + ARQ workers so API requests stay fast.
-- **Auth, Observability & Offline Test Suite:** Uses JWT access tokens with rotating refresh sessions and Google/GitHub OAuth, `structlog` JSON logging with `X-Request-ID` latency middleware, and **64 passing automated `pytest` tests** that run completely offline without external API keys.
+- **Auth, Observability & Offline Test Suite:** Uses JWT access tokens with rotating refresh sessions and Google/GitHub OAuth, `structlog` JSON logging with `X-Request-ID` latency middleware, and **70 passing automated `pytest` tests** that run completely offline without external API keys.
 
 ---
 
@@ -73,7 +73,7 @@ flowchart LR
 | **Backend API** | FastAPI, Python, SQLAlchemy 2.0 (Async), Pydantic v2, Alembic, `structlog` |
 | **Data & Queue** | PostgreSQL 16 + `pgvector`, Redis 7 + ARQ workers, RustFS / Cloudflare R2 (S3) |
 | **Documents & Integrations** | `fpdf2`, `python-docx`, Jinja2, Stripe API & Webhooks, Google/GitHub OAuth |
-| **Quality** | `pytest` (64 offline backend tests), `ruff`, TypeScript `tsc --noEmit` |
+| **Quality** | `pytest` (70 offline backend tests), `ruff`, TypeScript `tsc --noEmit` |
 
 ```text
 apps/
@@ -111,7 +111,7 @@ make worker
 **Verification checks:**
 ```bash
 make lint                       # ruff lint check
-make test                       # 64 offline pytest backend tests
+make test                       # 70 offline pytest backend tests
 cd apps/web && npx tsc --noEmit # TypeScript typecheck
 cd apps/web && npm run build    # Next.js production build
 ```
